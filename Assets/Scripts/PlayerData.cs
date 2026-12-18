@@ -32,6 +32,13 @@ namespace BaseballDynasty
         public bool IsAsianQuota;
         public int ForeignContractTotalUsd;
 
+        // 신인 지명·계약 및 히든 성장 상한 (0은 기존 선수의 미설정 값)
+        public int PotentialOverall;
+        public int DraftEntrySeason;
+        public int DraftRound;
+        public int DraftOverall;
+        public float DraftSigningBonusEok;
+
         // FA 인정연수 및 계약 이력 (정규시즌 등록일수 시스템 전까지 연 단위로 관리)
         public int ServiceSeasons;
         public bool IsCollegeGraduate;
@@ -82,7 +89,7 @@ namespace BaseballDynasty
             }
         }
 
-        public string SalaryLabel => SalaryEok.ToString("0.0") + "억";
+        public string SalaryLabel => SalaryEok.ToString("0.0#") + "억";
 
         public float AverageVelocityKmh
         {

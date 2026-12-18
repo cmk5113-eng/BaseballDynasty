@@ -58,6 +58,16 @@ namespace BaseballDynasty
             return total;
         }
 
+        private float GetPlayerPayrollForYear(RosterData roster, int year)
+        {
+            float total = 0f;
+            foreach (var player in roster.FirstTeam)
+                if (player.DraftEntrySeason <= year) total += player.SalaryEok;
+            foreach (var player in roster.SecondTeam)
+                if (player.DraftEntrySeason <= year) total += player.SalaryEok;
+            return total;
+        }
+
         public bool TrySpend(float amountEok)
         {
             if (amountEok <= 0f)
@@ -95,11 +105,11 @@ namespace BaseballDynasty
             return MonthlyFrontOfficeExpenseEok + staff.GetAnnualPayrollEok() / 12f;
         }
 
-        public float GetProjectedAnnualNet(RosterData roster, StaffData staff)
+        public float GetProjectedAnnualNet(RosterData roster, StaffData staff, int year = 2027)
         {
             float total = 0f;
             for (int month = 1; month <= 12; month++)
-                total += CalculateMonth(2027, month, roster, staff, false).NetIncomeEok;
+                total += CalculateMonth(year, month, roster, staff, false).NetIncomeEok;
 
             return total;
         }
@@ -147,7 +157,7 @@ namespace BaseballDynasty
             float sponsorshipRevenue = 5.5f;
             float merchandiseRevenue = regularSeason ? 3.5f : 2.2f;
 
-            float payroll = GetAnnualPlayerPayroll(roster) / 12f;
+            float payroll = GetPlayerPayrollForYear(roster, year) / 12f;
             float travel = regularSeason ? 1.9f : 0.4f;
 
             var report = new MonthlyFinanceReport

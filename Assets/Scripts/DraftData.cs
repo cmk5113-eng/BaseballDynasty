@@ -1,0 +1,363 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public sealed class DraftProspect
+    {
+        public PlayerData Player;
+        public string School;
+        public string AmateurStats;
+        public int PublicRank;
+        public int ScoutSeed;
+        public int ObservationLevel;
+        public string Education => Player.IsCollegeGraduate ? "대학" : "고교";
+    }
+
+    public enum DraftPickStatus { Pending, Signed, Passed, Expired, Declined }
+
+    public sealed class DraftPick
+    {
+        public int ClassYear;
+        public int Overall;
+        public TradeClub Club; // null = 사용자 구단
+        public DraftProspect Prospect;
+        public float AskingBonusEok;
+        public float PaidBonusEok;
+        public DraftPickStatus Status;
+        public int Round => (Overall - 1) / DraftMarket.ClubCount + 1;
+        public bool IsOwn => Club == null;
+        public DateTime RightsDeadline => new DateTime(ClassYear, 1, 31);
+        public string StatusLabel => Status == DraftPickStatus.Signed ? "계약 완료" :
+            Status == DraftPickStatus.Passed ? "패스" : Status == DraftPickStatus.Declined ? "포기" :
+            Status == DraftPickStatus.Expired ? "교섭권 만료" : "계약 대기";
+    }
+
+    public sealed class DraftMarket
+    {
+        public const int ClubCount = 10;
+        public const int Rounds = 11;
+        public const int ProspectCount = 200;
+        public const int DomesticRosterLimit = 68;
+        public const float RookieSalaryEok = 0.33f;
+        public const float ObservationCostEok = 0.1f;
+
+        private readonly RosterData _own;
+        private readonly TradeMarket _trade;
+        private readonly FinanceData _finance;
+        public readonly List<DraftProspect> Prospects = new();
+        public readonly List<DraftPick> History = new();
+        public readonly List<TradeClub> Order = new();
+        public int ClassYear { get; private set; }
+        public int PicksMade { get; private set; }
+        public bool Started { get; private set; }
+        public bool Complete => Started && PicksMade >= ClubCount * Rounds;
+        public bool InProgress => Started && !Complete;
+        public int NextOverall => PicksMade + 1;
+        public int CurrentRound => Math.Min(Rounds, PicksMade / ClubCount + 1);
+        public TradeClub CurrentClub => InProgress ? Order[PicksMade % ClubCount] : null;
+        public bool IsOwnTurn => InProgress && CurrentClub == null;
+
+        public DraftMarket(RosterData own, TradeMarket trade, FinanceData finance, DateTime start)
+        {
+            _own = own; _trade = trade; _finance = finance;
+            Generate(start.Year + 1);
+        }
+
+        public static DateTime EventDate(int seasonYear) => new DateTime(seasonYear, 9, 21);
+        public string ClubName(TradeClub club, string ownName) => club == null ? ownName : club.Name;
+        private RosterData Roster(TradeClub club) => club == null ? _own : club.Roster;
+        private static IEnumerable<PlayerData> Players(RosterData r) => r.FirstTeam.Concat(r.SecondTeam);
+        public static int DomesticCount(RosterData roster) => Players(roster).Count(p => !p.IsForeignPlayer);
+        private static int Clamp(int n, int min, int max) => Math.Max(min, Math.Min(max, n));
+        private static float Round(float n) => (float)Math.Round(n, 2);
+        private static float Ability(PlayerData p) => p.IsPitcher ?
+            (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f :
+            (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
+
+        private void Generate(int year)
+        {
+            ClassYear = year;
+            Started = false;
+            PicksMade = 0;
+            Prospects.Clear();
+            Order.Clear();
+            // 경기/순위 엔진 전까지 전력 약한 팀부터 지명하는 고정 가상 순위를 만든다.
+            var teams = new List<TradeClub>(_trade.Clubs) { null };
+            Order.AddRange(teams.OrderBy(c =>
+            {
+                var roster = Roster(c);
+                return roster.FirstTeam.Count == 0 ? 0f : roster.FirstTeam.Average(Ability) + roster.FirstTeam.Count * 0.08f;
+            }));
+            var rng = new Random(year * 479 + 20270101);
+            string[] surnames = { "김","이","박","최","정","강","조","윤","장","임","한","오","서","신","권","황","류","안","송","홍" };
+            string[] given = { "재윤","민호","건형","태준","시현","유준","승호","진혁","현성","시원","성준","은우","도겸","현태","준하","지완","재혁","윤호","규현","하준","강민","유찬","태민","승찬","동준","현민","연우","시환","재하","건민" };
+            string[] high = { "한빛고","청해고","백운고","남강고","성원고","동명고","서린고","해솔고","한결고","금호고","은산고","푸른고" };
+            string[] college = { "한빛대","청해대","태원대","동명대","서린대","해솔대","연성대","은산대" };
+            string[] positions = { "C","1B","2B","3B","SS","LF","CF","RF" };
+            string[] pitches = { "슬라이더","커브","체인지업","포크","투심","커터" };
+            // 이름 조합을 중복 없이 섞고, 평가 순위는 실제 능력과 독립된 노이즈를 포함한다.
+            var names = (from surname in surnames from name in given select surname + name).OrderBy(_ => rng.Next()).ToArray();
+            var publicScores = new Dictionary<DraftProspect, float>();
+            for (int i = 0; i < ProspectCount; i++)
+            {
+                bool isCollege = rng.NextDouble() < 0.25;
+                bool pitcher = rng.NextDouble() < 0.54;
+                double tier = rng.NextDouble();
+                int baseline = tier < 0.06 ? rng.Next(64, 75) : tier < 0.27 ? rng.Next(54, 66) : rng.Next(42, 58);
+                if (isCollege) baseline += 3;
+                int ceiling = Clamp(baseline + rng.Next(isCollege ? 6 : 10, isCollege ? 23 : 35), baseline, 98);
+                var p = new PlayerData
+                {
+                    Name = names[i], Age = isCollege ? rng.Next(21, 24) : 19, IsCollegeGraduate = isCollege,
+                    Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
+                    BatSide = rng.NextDouble() < 0.5 ? "우" : "좌", Nationality = "한국",
+                    SalaryEok = RookieSalaryEok, ContractYears = 1, PotentialOverall = ceiling,
+                    Growth = Clamp(45 + (ceiling - baseline) + rng.Next(-8, 13), 40, 96),
+                    Mental = rng.Next(52, 88), Durability = rng.Next(45, 94), Recovery = rng.Next(48, 94),
+                    Professionalism = rng.Next(40, 94), Consistency = rng.Next(42, 90), Clutch = rng.Next(42, 91),
+                    Teamwork = rng.Next(48, 94), Adaptability = rng.Next(45, 93)
+                };
+                if (pitcher)
+                {
+                    p.PrimaryPosition = rng.NextDouble() < 0.6 ? "SP" : "RP";
+                    p.Stuff = Clamp(baseline + rng.Next(-9, 10), 35, 90);
+                    p.Control = Clamp(baseline + rng.Next(-12, 10), 35, 90);
+                    p.Velocity = Clamp(baseline + rng.Next(-6, 16), 35, 96);
+                    p.Stamina = Clamp(baseline + rng.Next(-10, 10), 35, 92);
+                    p.PitchSkills.Add("포심 " + p.GetGrade(p.Stuff));
+                    p.PitchSkills.Add(pitches[rng.Next(pitches.Length)] + " " + p.GetGrade(Clamp(p.Stuff - 5, 35, 95)));
+                }
+                else
+                {
+                    p.PrimaryPosition = positions[rng.Next(positions.Length)];
+                    p.Contact = Clamp(baseline + rng.Next(-8, 11), 35, 93);
+                    p.Power = Clamp(baseline + rng.Next(-12, 12), 35, 95);
+                    p.Discipline = Clamp(baseline + rng.Next(-9, 10), 35, 91);
+                    p.Athleticism = Clamp(baseline + rng.Next(-9, 13), 35, 94);
+                }
+                p.PositionSkills.Add(p.PrimaryPosition + " A");
+                p.PotentialOverall = Math.Max(ceiling, (int)Math.Ceiling(Ability(p)));
+                float apparent = Ability(p) + rng.Next(-12, 13);
+                int games = rng.Next(12, 38);
+                string stats = pitcher ?
+                    games + "G  ERA " + Math.Max(0.45f, 5.8f - apparent * 0.062f).ToString("0.00") +
+                    "  K/9 " + Math.Max(4.0f, apparent * 0.16f).ToString("0.0") :
+                    games + "G  OPS " + Math.Max(0.38f, 0.48f + apparent * 0.006f).ToString("0.000") +
+                    "  AVG " + Math.Max(0.15f, 0.12f + apparent * 0.0034f).ToString("0.000");
+                var prospect = new DraftProspect
+                {
+                    Player = p, School = isCollege ? college[rng.Next(college.Length)] : high[rng.Next(high.Length)],
+                    AmateurStats = stats, ScoutSeed = rng.Next(1, int.MaxValue)
+                };
+                Prospects.Add(prospect);
+                publicScores[prospect] = apparent * 0.63f + p.PotentialOverall * 0.37f + rng.Next(-8, 9);
+            }
+            Prospects.Sort((a, b) => publicScores[b].CompareTo(publicScores[a]));
+            for (int i = 0; i < Prospects.Count; i++) Prospects[i].PublicRank = i + 1;
+        }
+
+        private static int Estimate(DraftProspect c, float actual, int evaluation, int slot, int observation)
+        {
+            int error = Clamp(19 - (evaluation - 40) / 4 - observation * 5, 2, 19);
+            int seed = unchecked(c.ScoutSeed + slot * 809);
+            var rng = new Random(seed);
+            return Clamp((int)Math.Round(actual + (rng.NextDouble() * 2 - 1) * error), 35, 99);
+        }
+
+        public string CurrentGrade(DraftProspect c, int evaluation) => c.Player.GetGrade(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel));
+        public string PotentialGrade(DraftProspect c, int evaluation)
+            => c.Player.GetGrade(Math.Max(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel),
+                Estimate(c, c.Player.PotentialOverall, evaluation, 1, c.ObservationLevel)));
+        public string Confidence(DraftProspect c, int evaluation)
+        {
+            int value = evaluation + c.ObservationLevel * 12;
+            return value >= 95 ? "높음" : value >= 75 ? "보통" : "낮음";
+        }
+        public string DetailedGrades(DraftProspect c, int evaluation)
+        {
+            var p = c.Player;
+            var labels = p.IsPitcher ? new[] { "구위","제구","구속","체력" } : new[] { "컨택","파워","선구","운동" };
+            var stats = p.IsPitcher ? new[] { p.Stuff,p.Control,p.Velocity,p.Stamina } : new[] { p.Contact,p.Power,p.Discipline,p.Athleticism };
+            return string.Join("   ", labels.Select((label, i) => label + " " + p.GetGrade(Estimate(c, stats[i], evaluation, 3 + i, c.ObservationLevel))));
+        }
+
+        public string Observe(DraftProspect c)
+        {
+            if (Complete || !Prospects.Contains(c)) return "현재 관찰할 수 없는 유망주입니다.";
+            if (c.ObservationLevel >= 2) return "추가 관찰은 두 번까지 가능합니다.";
+            if (!_finance.TrySpend(ObservationCostEok)) return "스카우팅 비용을 지출할 현금이 부족합니다.";
+            c.ObservationLevel++;
+            return null;
+        }
+
+        public int OwnOrder => Order.IndexOf(null) + 1;
+        public void Start(DateTime date)
+        {
+            if (Started || date != EventDate(ClassYear - 1)) return;
+            Started = true;
+            AutoUntilOwnTurn();
+        }
+
+        public string Advance(DateTime date)
+        {
+            int expired = 0;
+            foreach (var pick in History)
+            {
+                if (pick.Status == DraftPickStatus.Pending && date.Date > pick.RightsDeadline)
+                {
+                    pick.Status = DraftPickStatus.Expired;
+                    if (pick.IsOwn) expired++;
+                }
+            }
+            foreach (var pick in History)
+            {
+                if (pick.IsOwn || pick.Status != DraftPickStatus.Pending || date.Date > pick.RightsDeadline) continue;
+                if (DomesticCount(pick.Club.Roster) < DomesticRosterLimit && pick.Club.CashEok + 0.0001f >= pick.AskingBonusEok)
+                    CompleteContract(pick, pick.AskingBonusEok);
+            }
+            if (date.Year + 1 > ClassYear && Complete) Generate(date.Year + 1);
+            if (date == EventDate(ClassYear - 1)) Start(date);
+            return expired > 0 ? "\n\n신인 미계약 " + expired + "명 교섭권 만료" : "";
+        }
+
+        private float AskingBonus(DraftProspect c, int overall)
+        {
+            float[] rounds = { 3.2f, 1.8f, 1.15f, 0.82f, 0.60f, 0.48f, 0.40f, 0.33f, 0.27f, 0.24f, 0.20f };
+            int index = (overall - 1) / ClubCount;
+            float adjustment = 1.12f - ((overall - 1) % ClubCount) * 0.025f;
+            return Round(rounds[index] * adjustment * (c.Player.IsCollegeGraduate ? 0.94f : 1f));
+        }
+
+        private DraftPick Record(DraftProspect c, TradeClub club)
+        {
+            var pick = new DraftPick
+            {
+                ClassYear = ClassYear, Overall = PicksMade + 1, Club = club, Prospect = c,
+                Status = c == null ? DraftPickStatus.Passed : DraftPickStatus.Pending,
+                AskingBonusEok = c == null ? 0f : AskingBonus(c, PicksMade + 1)
+            };
+            History.Add(pick);
+            if (c != null) Prospects.Remove(c);
+            PicksMade++;
+            return pick;
+        }
+
+        private DraftProspect SelectAI(TradeClub club, int evaluation, bool useObserved)
+        {
+            var roster = Roster(club);
+            float pitcherRatio = roster.SecondTeam.Count == 0 ? 0.5f :
+                (float)roster.SecondTeam.Count(p => p.IsPitcher) / roster.SecondTeam.Count;
+            string strategy = club == null ? "균형 운영" : club.Strategy;
+            float potentialWeight = strategy == "리빌딩" ? 0.72f : strategy == "우승 도전" ? 0.44f : 0.58f;
+            return Prospects.OrderByDescending(c =>
+            {
+                int observed = useObserved ? c.ObservationLevel : 0;
+                float current = Estimate(c, Ability(c.Player), evaluation, 0, observed);
+                float potential = Estimate(c, c.Player.PotentialOverall, evaluation, 1, observed);
+                float need = (c.Player.IsPitcher ? 0.50f - pitcherRatio : pitcherRatio - 0.50f) * 14f;
+                if (club != null && c.Player.PrimaryPosition == club.PriorityPosition) need += 4f;
+                return current * (1f - potentialWeight) + potential * potentialWeight + need;
+            }).FirstOrDefault();
+        }
+
+        private void AutoUntilOwnTurn()
+        {
+            while (InProgress && !IsOwnTurn)
+            {
+                var club = CurrentClub;
+                var roster = club.Roster;
+                var c = DomesticCount(roster) >= DomesticRosterLimit || club.CashEok < 0.10f ?
+                    null : SelectAI(club, club.Negotiation, false);
+                var pick = Record(c, club);
+                if (c != null)
+                {
+                    // 상대 구단은 계약금을 즉시 지급한다. 부족할 경우 지명권만 보유한다.
+                    if (club.CashEok + 0.0001f >= pick.AskingBonusEok)
+                        CompleteContract(pick, pick.AskingBonusEok);
+                }
+            }
+        }
+
+        public string SelectOwn(DraftProspect c)
+        {
+            if (!IsOwnTurn) return "우리 구단 지명 차례가 아닙니다.";
+            if (!Prospects.Contains(c)) return "이미 지명된 선수입니다.";
+            Record(c, null);
+            AutoUntilOwnTurn();
+            return null;
+        }
+
+        public void PassOwn()
+        {
+            if (!IsOwnTurn) return;
+            Record(null, null);
+            AutoUntilOwnTurn();
+        }
+
+        public void DelegateRemaining(int evaluation)
+        {
+            while (IsOwnTurn)
+            {
+                int pending = History.Count(p => p.IsOwn && p.Status == DraftPickStatus.Pending);
+                if (DomesticCount(_own) + pending >= DomesticRosterLimit || Prospects.Count == 0)
+                {
+                    PassOwn();
+                    continue;
+                }
+                var c = SelectAI(null, evaluation, true);
+                Record(c, null);
+                // 지명만 일임한다. 계약금 지출은 사용자가 개별 승인한다.
+                AutoUntilOwnTurn();
+            }
+        }
+
+        public string ReviewContract(DraftPick pick, float bonus, int negotiation, DateTime date)
+        {
+            if (pick == null || !History.Contains(pick) || !pick.IsOwn || pick.Status != DraftPickStatus.Pending)
+                return "교섭 가능한 지명 선수가 아닙니다.";
+            if (date.Date > pick.RightsDeadline) return "계약교섭권이 만료되었습니다.";
+            if (DomesticCount(_own) >= DomesticRosterLimit) return "국내 선수단 68명 정원에 도달했습니다.";
+            if (float.IsNaN(bonus) || float.IsInfinity(bonus) || bonus < 0f || bonus > 100f)
+                return "계약금은 0~100억 사이로 입력해야 합니다.";
+            if (_finance.CashEok + 0.0001f < bonus) return "계약금을 지불할 현금이 부족합니다.";
+            float minimum = pick.AskingBonusEok * (0.92f - Math.Max(0, negotiation - 50) * 0.002f);
+            if (bonus + 0.0001f < minimum) return "선수가 계약금을 거절했습니다. 조건을 개선하세요.";
+            return null;
+        }
+
+        public string SignOwn(DraftPick pick, float bonus, int negotiation, DateTime date)
+        {
+            string problem = ReviewContract(pick, bonus, negotiation, date);
+            if (problem != null) return problem;
+            CompleteContract(pick, bonus);
+            return null;
+        }
+
+        public void DeclineOwn(DraftPick pick)
+        {
+            if (pick != null && History.Contains(pick) && pick.IsOwn && pick.Status == DraftPickStatus.Pending)
+                pick.Status = DraftPickStatus.Declined;
+        }
+
+        private void CompleteContract(DraftPick pick, float bonus)
+        {
+            if (pick.Club == null) _finance.CashEok -= bonus;
+            else pick.Club.CashEok -= bonus;
+            var p = pick.Prospect.Player;
+            p.DraftEntrySeason = pick.ClassYear;
+            p.DraftRound = pick.Round;
+            p.DraftOverall = pick.Overall;
+            p.DraftSigningBonusEok = bonus;
+            p.ServiceSeasons = 0;
+            p.SalaryEok = RookieSalaryEok;
+            p.ContractYears = 1;
+            p.FAProtectionExemptSeason = pick.ClassYear;
+            p.TradeBlockedUntil = new DateTime(pick.ClassYear, 1, 1);
+            Roster(pick.Club).AddToSecondTeam(p);
+            pick.PaidBonusEok = bonus;
+            pick.Status = DraftPickStatus.Signed;
+        }
+    }
+}

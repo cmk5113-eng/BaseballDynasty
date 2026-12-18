@@ -53,8 +53,8 @@ namespace BaseballDynasty
                 new(SeasonPhase.OpeningDay, new DateTime(year, 3, 25), "정규시즌 개막", "정규시즌이 개막합니다."),
                 new(SeasonPhase.AllStarBreak, new DateTime(year, 7, 15), "올스타 브레이크", "전반기가 종료되고 올스타 휴식기에 들어갑니다."),
                 new(SeasonPhase.TradeDeadline, new DateTime(year, 7, 31), "트레이드 마감일", "오늘까지 국내 선수 트레이드를 확정할 수 있습니다."),
+                new(SeasonPhase.Draft, DraftMarket.EventDate(year), "신인 드래프트", "다음 시즌 신인 선수 11라운드 지명을 진행합니다."),
                 new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
-                new(SeasonPhase.Draft, new DateTime(year, 11, 1), "신인 드래프트", "다음 세대를 뽑는 신인 드래프트가 열립니다."),
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
                 new(SeasonPhase.StoveLeague, new DateTime(year, 12, 1), "스토브리그", "FA·트레이드·외국인 계약이 집중되는 스토브리그가 시작됩니다.")
             };
@@ -116,6 +116,7 @@ namespace BaseballDynasty
         public readonly ForeignPlayerMarket ForeignMarket = new();
         public readonly TradeMarket Trades = new();
         public readonly FAMarket FreeAgents;
+        public readonly DraftMarket Draft;
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -124,6 +125,7 @@ namespace BaseballDynasty
         public GameSession()
         {
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
+            Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
         }
     }
 
@@ -369,7 +371,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.10", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.11", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -538,7 +540,22 @@ namespace BaseballDynasty
                 "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
                 " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
 
-            if (_session.FreeAgents.History.Count > 0 && (_session.Trades.History.Count == 0 ||
+            if (_session.Draft.Complete && DraftMarket.EventDate(_session.Draft.ClassYear - 1) <= _session.Calendar.CurrentDate &&
+                (_session.FreeAgents.History.Count == 0 || _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date <= DraftMarket.EventDate(_session.Draft.ClassYear - 1)) &&
+                (_session.Trades.History.Count == 0 || _session.Trades.History[_session.Trades.History.Count - 1].Date <= DraftMarket.EventDate(_session.Draft.ClassYear - 1)))
+            {
+                int selected = 0;
+                int signed = 0;
+                foreach (var pick in _session.Draft.History)
+                {
+                    if (!pick.IsOwn || pick.ClassYear != _session.Draft.ClassYear || pick.Prospect == null) continue;
+                    selected++;
+                    if (pick.Status == DraftPickStatus.Signed) signed++;
+                }
+                AddNewsCard(main.transform, 0.17f, "신인 드래프트", _session.Draft.ClassYear + " 신인 지명 완료",
+                    "우리 구단 지명 " + selected + "명 / 계약 " + signed + "명. 이적시장 신인 계약 메뉴에서 입단 협상을 진행합니다.");
+            }
+            else if (_session.FreeAgents.History.Count > 0 && (_session.Trades.History.Count == 0 ||
                 _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date >= _session.Trades.History[_session.Trades.History.Count - 1].Date))
             {
                 var fa = _session.FreeAgents.History[_session.FreeAgents.History.Count - 1];
@@ -654,7 +671,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(outlook.transform, "시즌 재무 전망", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.91f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(outlook.transform,
-                "예상 연간 손익  " + FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff)) +
+                "예상 연간 손익  " + FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)) +
                 "     /     현재 시즌 누적손익  " + FormatSignedMoney(_session.Finance.GetYearNetIncome(_session.Calendar.CurrentDate.Year)) +
                 "     /     연간 운영예산  " + FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
                 24, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
@@ -712,7 +729,7 @@ namespace BaseballDynasty
                 "초기 자금 포함", 0.035f, 0.715f, 0.245f, 0.82f);
             AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
                 "1군 + 2군", 0.265f, 0.715f, 0.475f, 0.82f);
-            AddMetricCard(main.transform, "예상 시즌 손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff)),
+            AddMetricCard(main.transform, "예상 시즌 손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)),
                 "현재 비용 구조 기준", 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "운영예산", FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
                 "연간 기준", 0.725f, 0.715f, 0.965f, 0.82f);
@@ -823,7 +840,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "선수 영입 시장", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.87f), new Vector2(0.40f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(main.transform, "트라이아웃, 외국인 계약, 트레이드, FA 시장을 이용할 수 있습니다.",
+            RuntimeUI.Label(main.transform, "트라이아웃, 외국인 계약, 트레이드, FA 및 신인 드래프트 시장을 이용할 수 있습니다.",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
 
@@ -843,7 +860,7 @@ namespace BaseballDynasty
             AddMarketCard(main.transform, "트레이드", "9개 상대 구단과 선수 교환", "단장 협상과 구단별 전력 보강 목표를 반영합니다.", 0.675f, 0.40f, OpenTradeMarket, true);
 
             AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "보호선수 지정과 타 구단 영입 경쟁을 진행합니다.", 0.035f, 0.13f, OpenFAMarket, true);
-            AddMarketCard(main.transform, "신인 드래프트", "아마추어 신인 지명", "드래프트 일정에서 추후 구현", 0.355f, 0.13f, null, false);
+            AddMarketCard(main.transform, "신인 드래프트", "10개 구단 / 11라운드", "200명의 유망주를 관찰하고 지명 및 계약합니다.", 0.355f, 0.13f, OpenDraftMarket, true);
             AddMarketCard(main.transform, "웨이버 / 방출", "타 구단 방출 선수", "추후 구현 예정", 0.675f, 0.13f, null, false);
         }
 
@@ -1937,6 +1954,7 @@ namespace BaseballDynasty
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년") +
+                (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
                 "\n\n[스킬]\n" + skillText +
@@ -2028,11 +2046,18 @@ namespace BaseballDynasty
 
         private void AdvanceSchedule()
         {
+            if (_session.Draft.InProgress)
+            {
+                ShowDraftMarket();
+                ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
+                return;
+            }
             var previousDate = _session.Calendar.CurrentDate;
             var milestone = _session.Calendar.AdvanceToNextMilestone();
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
             string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName);
+            string draftSummary = _session.Draft.Advance(milestone.Date);
 
             string financeSummary = "";
             if (settledMonths > 0)
@@ -2044,9 +2069,14 @@ namespace BaseballDynasty
                     " / 현재 현금 " + FormatMoney(_session.Finance.CashEok);
             }
 
+            if (milestone.Phase == SeasonPhase.Draft)
+            {
+                OpenDraftMarket();
+                return;
+            }
             ShowHome();
             ShowModal(milestone.Title,
-                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + faSummary +
+                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + faSummary + draftSummary +
                 (milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장에서 계약을 진행할 수 있습니다." : "\n\n※ 경기 및 기타 주요 이벤트는 아직 구현되지 않았습니다."),
                 "확인");
         }

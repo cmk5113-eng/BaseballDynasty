@@ -146,7 +146,7 @@ namespace BaseballDynasty
 
         public static int ProtectionLimit(FACandidate c) => c.Grade == "A" ? 20 : c.Grade == "B" ? 25 : 0;
         public List<PlayerData> ProtectionPool(TradeClub club = null)
-            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && p.FAProtectionExemptSeason != WindowYear)
+            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
                 .OrderByDescending(ProtectionValue).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
 
         private static float ProtectionValue(PlayerData p)
@@ -315,7 +315,7 @@ namespace BaseballDynasty
                     foreach (var p in Players(roster).ToList())
                     {
                         bool first = roster.FirstTeam.Contains(p);
-                        if (p.IsForeignPlayer) continue;
+                        if (p.IsForeignPlayer || p.DraftEntrySeason > date.Year) continue;
                         float paid = p.FAAnnualOptionEok > 0f && first && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
                         ChangeCash(club, -paid);
                         if (club == null) ownOptions += paid;
