@@ -44,14 +44,16 @@ namespace BaseballDynasty
     public sealed class PitchingLine
     {
         public PlayerData Player;
-        public int Outs, H, HR, BB, HBP, K, R, ER, Pitches, W, L, Saves, Starts;
+        public int Outs, H, HR, BB, HBP, K, R, ER, Pitches, W, L, Saves, Holds, Starts;
+        public bool SaveOpportunity, BlownLead;
+        public int ExitLead;
         public float ERA => Outs == 0 ? 0f : 27f * ER / Outs;
         public float WHIP => Outs == 0 ? 0f : 3f * (H + BB) / Outs;
         public string IP => (Outs / 3) + "." + (Outs % 3);
         public void Add(PitchingLine p)
         {
             Outs += p.Outs; H += p.H; HR += p.HR; BB += p.BB; HBP += p.HBP; K += p.K;
-            R += p.R; ER += p.ER; Pitches += p.Pitches; W += p.W; L += p.L; Saves += p.Saves; Starts += p.Starts;
+            R += p.R; ER += p.ER; Pitches += p.Pitches; W += p.W; L += p.L; Saves += p.Saves; Holds += p.Holds; Starts += p.Starts;
         }
     }
 
@@ -62,6 +64,15 @@ namespace BaseballDynasty
         public readonly BattingLine Batting = new();
         public readonly PitchingLine Pitching = new();
         public int LastClubId;
+        public int FirstAge, FirstServiceSeasons;
+        public readonly Dictionary<string, int> PositionOuts = new();
+        public int DhPA;
+        public void RecordPosition(string position, int outs, int pa)
+        {
+            if (string.IsNullOrEmpty(position)) return;
+            if (position == "DH") { DhPA += pa; return; }
+            PositionOuts[position] = (PositionOuts.TryGetValue(position, out int count) ? count : 0) + outs;
+        }
     }
 
     public sealed class BallGame
@@ -71,6 +82,7 @@ namespace BaseballDynasty
         public int AwayRuns, HomeRuns;
         public bool Played;
         public bool Forfeit;
+        public int PostseasonStage = -1;
         public readonly List<int> AwayInnings = new();
         public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
         public readonly List<BattingLine> AwayBatters = new(), HomeBatters = new();
@@ -91,14 +103,42 @@ namespace BaseballDynasty
         public readonly Dictionary<PlayerData, SeasonPlayerRecord> Players = new();
         public int GamesPlayed { get; private set; }
         public bool Complete => GamesPlayed == Schedule.Count;
-        public LeagueSeason(int year, IReadOnlyList<LeagueClub> clubs)
+        public PostseasonBracket Postseason { get; internal set; }
+        public ChampionshipAwards Awards { get; internal set; }
+        private List<int> _finalOrder;
+        private readonly Dictionary<int, int> _priorRank;
+        public LeagueSeason(int year, IReadOnlyList<LeagueClub> clubs, IEnumerable<int> priorOrder = null)
         {
             Year = year;
+            _priorRank = (priorOrder ?? clubs.Select(c => c.Id)).Select((id, rank) => new { id, rank }).ToDictionary(x => x.id, x => x.rank);
             Standings = clubs.Select(c => new ClubStanding { Club = c }).ToList();
             Schedule = BuildSchedule(year, clubs);
         }
-        public List<ClubStanding> Ranked() => Standings.OrderByDescending(t => t.WinPct)
-            .ThenByDescending(t => t.Wins).ThenByDescending(t => t.RunDiff).ThenBy(t => t.Club.Id).ToList();
+        public List<ClubStanding> Ranked()
+        {
+            if (_finalOrder != null) return _finalOrder.Select(id => Standings[id]).ToList();
+            var ranked = new List<ClubStanding>();
+            foreach (var group in Standings.GroupBy(s => s.WinPct).OrderByDescending(g => g.Key))
+            {
+                if (group.Count() == 1) { ranked.Add(group.First()); continue; }
+                var ids = new HashSet<int>(group.Select(s => s.Club.Id));
+                var matches = Schedule.Where(g => g.Played && ids.Contains(g.Away.Id) && ids.Contains(g.Home.Id)).ToList();
+                ranked.AddRange(group.OrderByDescending(s => matches.Count(g => g.Involves(s.Club.Id) && g.ResultFor(s.Club.Id) > 0))
+                    .ThenByDescending(s => matches.Where(g => g.Involves(s.Club.Id)).Sum(g => g.Home.Id == s.Club.Id ? g.HomeRuns : g.AwayRuns))
+                    .ThenBy(s => _priorRank[s.Club.Id]).ThenBy(s => s.Club.Id));
+            }
+            return ranked;
+        }
+        internal void LockRank(IEnumerable<LeagueClub> order) => _finalOrder = order.Select(c => c.Id).ToList();
+        public List<ClubStanding> FinalSeasonOrder()
+        {
+            var rank = Ranked();
+            if (Postseason == null || !Postseason.Complete) return rank;
+            var champion = Standings[Postseason.Champion.Id]; var runnerUp = Standings[Postseason.RunnerUp.Id];
+            rank.Remove(champion); rank.Remove(runnerUp);
+            rank.Insert(0, runnerUp); rank.Insert(0, champion);
+            return rank;
+        }
         public SeasonPlayerRecord Record(PlayerData player) => Players.TryGetValue(player, out var entry) ? entry : null;
         public IEnumerable<BallGame> OwnGames => Schedule.Where(g => g.Involves(0));
         public float GamesBehind(ClubStanding club)
@@ -135,7 +175,7 @@ namespace BaseballDynasty
         {
             if (!Players.TryGetValue(player, out var s))
             {
-                s = new SeasonPlayerRecord { Player = player };
+                s = new SeasonPlayerRecord { Player = player, FirstAge = player.Age, FirstServiceSeasons = player.ServiceSeasons };
                 s.Batting.Player = player; s.Pitching.Player = player;
                 Players.Add(player, s);
             }
@@ -146,7 +186,7 @@ namespace BaseballDynasty
         {
             foreach (var line in batting)
             {
-                var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line);
+                var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line); s.RecordPosition(line.Position, pitching.Sum(p => p.Outs), line.PA);
             }
             foreach (var line in pitching)
             {
@@ -194,6 +234,12 @@ namespace BaseballDynasty
     {
         public DateTime From, To;
         public int LeagueGames, Wins, Losses, Ties, Runs, RunsAllowed;
+        public int TiebreakGames, PostseasonGames, OwnPostseasonGames, PostseasonWins, PostseasonLosses, PostseasonTies;
+        public PostseasonSeries LastSeries;
+        public LeagueClub Champion;
+        public bool AwardsPublished;
+        public string PostseasonSummary => PostseasonGames == 0 ? "포스트시즌 경기 없음" :
+            "리그 " + PostseasonGames + "경기 / 우리 " + OwnPostseasonGames + "경기 " + PostseasonWins + "승 " + PostseasonLosses + "패 " + PostseasonTies + "무";
         public int OwnGames => Wins + Losses + Ties;
         public string Summary => OwnGames == 0 ? "정규시즌 경기 없음" :
             OwnGames + "경기 " + Wins + "승 " + Losses + "패 " + Ties + "무 / " + Runs + "득점 " + RunsAllowed + "실점";
@@ -227,7 +273,7 @@ namespace BaseballDynasty
                 {
                     if (game.Date >= to) break;
                     if (game.Played) continue;
-                    Simulate(game);
+                    Simulate(game, 11);
                     Current.ApplyResult(game);
                     report.LeagueGames++;
                     if (!game.Involves(0)) continue;
@@ -236,8 +282,19 @@ namespace BaseballDynasty
                     report.Runs += game.Home.Id == 0 ? game.HomeRuns : game.AwayRuns;
                     report.RunsAllowed += game.Home.Id == 0 ? game.AwayRuns : game.HomeRuns;
                 }
-                if (Current.Year >= to.Year || !Current.Complete) break;
-                Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs));
+                if (Current.Complete)
+                {
+                    if (Current.Postseason == null) Current.Postseason = new PostseasonBracket(Current);
+                    // 경기 엔진은 공유하되 정규시즌 기록과 포스트시즌 기록은 분리한다.
+                    Current.Postseason.AdvanceUntil(to, Simulate, report);
+                    if (Current.Awards == null && to >= new DateTime(Current.Year, 11, 20))
+                    {
+                        Current.Awards = new ChampionshipAwards(Current, Seasons);
+                        report.AwardsPublished = true;
+                    }
+                }
+                if (Current.Year >= to.Year || !Current.Complete || Current.Postseason == null || !Current.Postseason.Complete) break;
+                Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear();
             }
             if (report.OwnGames > 0) LatestReport = report;
@@ -325,7 +382,7 @@ namespace BaseballDynasty
             return team;
         }
 
-        private void ChooseReliever(TeamGame defense, int inning, int lead, DateTime date)
+        private void ChooseReliever(TeamGame defense, int inning, int lead, int runnersOn, DateTime date)
         {
             var active = defense.Active;
             if (active == null) return;
@@ -340,11 +397,12 @@ namespace BaseballDynasty
                     (p.PrimaryPosition != "SP" ? 8 : -8) + (inning >= 9 && lead > 0 && lead <= 3 && p.PrimaryPosition == "CP" ? 14 : 0))
                 .FirstOrDefault();
             if (arm == null) return;
-            defense.Active = new PitchingLine { Player = arm };
+            active.ExitLead = lead;
+            defense.Active = new PitchingLine { Player = arm, SaveOpportunity = lead > 0 && (lead <= 3 || lead <= runnersOn + 2) };
             defense.Pitchers.Add(defense.Active);
         }
 
-        private void Simulate(BallGame game)
+        private void Simulate(BallGame game, int maxInnings)
         {
             var awayStarter = Starter(game.Away, game.Date); var homeStarter = Starter(game.Home, game.Date);
             var away = BuildTeam(game.Away, awayStarter, homeStarter, game, game.AwayBatters, game.AwayPitchers);
@@ -357,7 +415,7 @@ namespace BaseballDynasty
                 game.AwayBatters.Clear(); game.HomeBatters.Clear(); game.AwayPitchers.Clear(); game.HomePitchers.Clear();
                 return;
             }
-            for (int inning = 1; inning <= 11; inning++)
+            for (int inning = 1; inning <= maxInnings; inning++)
             {
                 int a = away.Runs; PlayHalf(away, home, inning, false, game.Date); game.AwayInnings.Add(away.Runs - a);
                 if (inning >= 9 && home.Runs > away.Runs) { game.HomeInnings.Add(-1); break; }
@@ -374,8 +432,11 @@ namespace BaseballDynasty
                 winning.W++;
                 loser.Pitchers.OrderByDescending(x => x.R).ThenByDescending(x => x.Outs).First().L++;
                 var last = winner.Pitchers.Last();
-                if (last != winning && last.Outs > 0 && (Math.Abs(away.Runs - home.Runs) <= 3 || last.Outs >= 9)) last.Saves++;
+                if (last != winning && last.Outs > 0 && !last.BlownLead && (last.SaveOpportunity || last.Outs >= 9)) last.Saves++;
             }
+            foreach (var team in new[] { away, home })
+                foreach (var arm in team.Pitchers.Take(Math.Max(0, team.Pitchers.Count - 1)))
+                    if (arm.W == 0 && arm.Outs > 0 && arm.SaveOpportunity && !arm.BlownLead && arm.ExitLead > 0) arm.Holds++;
             foreach (var arm in away.Pitchers.Concat(home.Pitchers))
             {
                 _lastPitch[arm.Player] = game.Date; _lastPitches[arm.Player] = arm.Pitches;
@@ -392,12 +453,13 @@ namespace BaseballDynasty
             {
                 if (runner == null || (!homer && walkOff >= 0 && offense.Runs >= walkOff)) return;
                 offense.Runs++; runner.Batter.R++;
+                if (offense.Runs >= defense.Runs && defense.Active.SaveOpportunity) defense.Active.BlownLead = true;
                 runner.Responsible.R++; runner.Responsible.ER++; // 수비실책 미구현: 득점은 모두 자책으로 처리
                 if (batter != null) batter.RBI++;
             }
             while (outs < 3 && plate < 100 && (walkOff < 0 || offense.Runs < walkOff))
             {
-                ChooseReliever(defense, inning, defense.Runs - offense.Runs, date);
+                ChooseReliever(defense, inning, defense.Runs - offense.Runs, bases.Count(b => b != null), date);
                 var p = defense.Active;
                 var pitcher = p.Player;
                 if (bases[0] != null && bases[1] == null && _random.NextDouble() < 0.014 + Math.Max(0, bases[0].Batter.Player.Athleticism - 60) * 0.0012)
