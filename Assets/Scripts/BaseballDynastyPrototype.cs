@@ -541,7 +541,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
             AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
-            AddNav(sidebar.transform, "선수단", 0.54f, true, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "선수단", 0.54f, _rosterLevel == RosterLevel.FirstTeam, () => SetRosterLevel(RosterLevel.FirstTeam));
             AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, _rosterLevel == RosterLevel.SecondTeam, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
@@ -673,7 +673,26 @@ namespace BaseballDynasty
                 "\n\n[스카우트 코멘트]\n" + player.GetScoutingComment() +
                 "\n\n※ 내구성·회복력·프로의식·성장성·일관성·클러치·팀워크·적응력은 내부 히든 능력치입니다.";
 
-            ShowModal(player.Name + "  ·  " + player.PrimaryPosition, body, "닫기");
+            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body);
+        }
+
+        private void ShowPlayerModal(string title, string body)
+        {
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "PlayerDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.95f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(dialog.transform, "닫기", _accent, Color.white,
+                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
         }
 
         private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
