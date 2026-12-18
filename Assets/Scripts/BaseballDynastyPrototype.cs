@@ -310,7 +310,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.1", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.2", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -469,8 +469,11 @@ namespace BaseballDynasty
             AddNextScheduleCard(right.transform);
             AddSeasonProgressCard(right.transform);
 
+            RuntimeUI.Button(right.transform, "다음 일정까지 진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.08f, 0.145f), new Vector2(0.92f, 0.215f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
             RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
-                new Vector2(0.08f, 0.07f), new Vector2(0.92f, 0.14f), Vector2.zero, Vector2.zero, ShowSchedule);
+                new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.13f), Vector2.zero, Vector2.zero, ShowSchedule);
         }
 
         private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
