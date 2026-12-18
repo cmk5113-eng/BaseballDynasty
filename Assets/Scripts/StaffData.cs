@@ -24,6 +24,7 @@ namespace BaseballDynasty
         public StaffRole Role;
         public float SalaryEok;
         public int ContractYears;
+        public int LastTrainingYear = -1;
 
         public int Leadership;
         public int Negotiation;
@@ -103,35 +104,29 @@ namespace BaseballDynasty
                     if (PlayerEvaluation >= 78) notes.Add("선수 가치 판단이 정확한 편이라는 평가를 받습니다.");
                     if (Leadership <= 55) notes.Add("조직 장악력은 다소 불안하다는 평가가 있습니다.");
                     break;
-
                 case StaffRole.Manager:
                     if (Tactics >= 78) notes.Add("경기 운영과 상황 판단이 강점으로 평가됩니다.");
                     if (PlayerManagement >= 78) notes.Add("선수단 분위기와 역할 분배를 잘 관리하는 편입니다.");
                     if (Leadership <= 55) notes.Add("라커룸 장악력에 물음표가 붙습니다.");
                     break;
-
                 case StaffRole.PitchingCoach:
                 case StaffRole.HittingCoach:
                 case StaffRole.BenchCoach:
                     if (Development >= 78) notes.Add("선수의 기량 향상을 이끌어내는 능력이 뛰어납니다.");
                     if (PlayerManagement >= 78) notes.Add("선수와의 소통 및 컨디션 관리가 강점입니다.");
                     break;
-
                 case StaffRole.ScoutingDirector:
                     if (PlayerEvaluation >= 78) notes.Add("숨은 자원과 선수의 실제 가치를 찾아내는 능력이 좋습니다.");
                     if (DataAnalysis >= 78) notes.Add("전통적 관찰과 데이터 평가를 균형 있게 활용합니다.");
                     break;
-
                 case StaffRole.AnalyticsDirector:
                     if (DataAnalysis >= 78) notes.Add("트래킹·영상·통계 자료를 전력 판단에 잘 활용합니다.");
                     if (Tactics >= 72) notes.Add("분석 결과를 실제 경기 전략으로 연결하는 능력이 좋습니다.");
                     break;
-
                 case StaffRole.DevelopmentDirector:
                     if (Development >= 78) notes.Add("유망주별 장기 육성 계획을 세우는 능력이 뛰어납니다.");
                     if (PlayerEvaluation >= 72) notes.Add("선수별 성장 포인트를 빠르게 파악하는 편입니다.");
                     break;
-
                 case StaffRole.MedicalDirector:
                     if (Medical >= 78) notes.Add("부상 예방과 재활 프로그램 관리가 강점입니다.");
                     if (PlayerManagement >= 72) notes.Add("선수의 컨디션 변화를 세심하게 관리합니다.");
@@ -140,7 +135,6 @@ namespace BaseballDynasty
 
             if (notes.Count == 0)
                 notes.Add("현재 보직에서 평균적인 수준의 평가를 받고 있습니다.");
-
             if (notes.Count == 1)
                 notes.Add("뚜렷한 약점은 없지만 최상위권 전문성까지는 아니라는 평가입니다.");
 
@@ -152,6 +146,8 @@ namespace BaseballDynasty
     public sealed class StaffData
     {
         public readonly List<StaffMember> Members = new();
+        public readonly List<StaffMember> Candidates = new();
+        private int _candidateSearchIndex;
 
         public StaffMember GetByRole(StaffRole role)
         {
@@ -160,8 +156,13 @@ namespace BaseballDynasty
                 if (member.Role == role)
                     return member;
             }
-
             return null;
+        }
+
+        public string GetRoleName(StaffRole role)
+        {
+            var member = GetByRole(role);
+            return member == null ? "공석" : member.Name;
         }
 
         public float GetAnnualPayrollEok()
@@ -169,7 +170,6 @@ namespace BaseballDynasty
             float total = 0f;
             foreach (var member in Members)
                 total += member.SalaryEok;
-
             return total;
         }
 
@@ -181,8 +181,148 @@ namespace BaseballDynasty
                 if (member.ContractYears <= 1)
                     count++;
             }
-
             return count;
+        }
+
+        public int GetVacancyCount()
+        {
+            int vacancy = 0;
+            foreach (StaffRole role in Enum.GetValues(typeof(StaffRole)))
+            {
+                if (GetByRole(role) == null)
+                    vacancy++;
+            }
+            return vacancy;
+        }
+
+        public float GetNegotiatedSalary(StaffMember candidate)
+        {
+            var gm = GetByRole(StaffRole.GeneralManager);
+            if (gm == null)
+                return candidate.SalaryEok;
+
+            float discount = (gm.Negotiation - 50) * 0.002f;
+            if (discount < 0f) discount = 0f;
+            if (discount > 0.10f) discount = 0.10f;
+            return (float)Math.Round(candidate.SalaryEok * (1f - discount), 2);
+        }
+
+        public float GetTerminationCost(StaffMember staff)
+        {
+            if (staff == null)
+                return 0f;
+
+            int remaining = staff.ContractYears < 0 ? 0 : staff.ContractYears;
+            return (float)Math.Round(staff.SalaryEok * remaining * 0.35f, 2);
+        }
+
+        public float GetReplacementCost(StaffRole role)
+        {
+            return GetTerminationCost(GetByRole(role));
+        }
+
+        public void HireCandidate(StaffMember candidate, float negotiatedSalary)
+        {
+            var current = GetByRole(candidate.Role);
+            if (current != null)
+                Members.Remove(current);
+
+            Candidates.Remove(candidate);
+            candidate.SalaryEok = negotiatedSalary;
+            candidate.LastTrainingYear = -1;
+            Members.Add(candidate);
+            SortMembers();
+        }
+
+        public void Fire(StaffMember staff)
+        {
+            Members.Remove(staff);
+        }
+
+        public void Renew(StaffMember staff, float newSalary, int years)
+        {
+            staff.SalaryEok = (float)Math.Round(newSalary, 2);
+            staff.ContractYears = years;
+        }
+
+        public string Train(StaffMember staff, int year)
+        {
+            staff.LastTrainingYear = year;
+
+            string statName;
+            int before;
+
+            switch (staff.Role)
+            {
+                case StaffRole.GeneralManager:
+                    statName = "협상";
+                    before = staff.Negotiation;
+                    staff.Negotiation = Clamp(staff.Negotiation + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.Negotiation);
+                case StaffRole.Manager:
+                    statName = "전술";
+                    before = staff.Tactics;
+                    staff.Tactics = Clamp(staff.Tactics + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.Tactics);
+                case StaffRole.ScoutingDirector:
+                    statName = "선수평가";
+                    before = staff.PlayerEvaluation;
+                    staff.PlayerEvaluation = Clamp(staff.PlayerEvaluation + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.PlayerEvaluation);
+                case StaffRole.AnalyticsDirector:
+                    statName = "데이터";
+                    before = staff.DataAnalysis;
+                    staff.DataAnalysis = Clamp(staff.DataAnalysis + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.DataAnalysis);
+                case StaffRole.DevelopmentDirector:
+                case StaffRole.PitchingCoach:
+                case StaffRole.HittingCoach:
+                    statName = "육성";
+                    before = staff.Development;
+                    staff.Development = Clamp(staff.Development + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.Development);
+                case StaffRole.MedicalDirector:
+                    statName = "메디컬";
+                    before = staff.Medical;
+                    staff.Medical = Clamp(staff.Medical + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.Medical);
+                default:
+                    statName = "선수관리";
+                    before = staff.PlayerManagement;
+                    staff.PlayerManagement = Clamp(staff.PlayerManagement + 3);
+                    return statName + " " + staff.GetGrade(before) + " → " + staff.GetGrade(staff.PlayerManagement);
+            }
+        }
+
+        public void AdvanceContracts(DateTime fromDate, DateTime toDate)
+        {
+            for (int year = fromDate.Year + 1; year <= toDate.Year; year++)
+            {
+                foreach (var member in Members)
+                {
+                    if (member.ContractYears > 0)
+                        member.ContractYears--;
+                }
+            }
+        }
+
+        public void RefreshCandidates()
+        {
+            _candidateSearchIndex++;
+            Candidates.Clear();
+            StaffGenerator.FillCandidates(this, 20270200 + _candidateSearchIndex * 31);
+        }
+
+        private void SortMembers()
+        {
+            Members.Sort((a, b) => ((int)a.Role).CompareTo((int)b.Role));
+        }
+
+        private static int Clamp(int value)
+        {
+            if (value < 35) return 35;
+            if (value > 99) return 99;
+            return value;
         }
     }
 
@@ -196,7 +336,8 @@ namespace BaseballDynasty
         private static readonly string[] GivenNames =
         {
             "준호", "성진", "동욱", "재성", "상민", "태식", "영철", "현수", "민호",
-            "정훈", "기태", "재훈", "승범", "병호", "태준", "원석", "규민", "성호"
+            "정훈", "기태", "재훈", "승범", "병호", "태준", "원석", "규민", "성호",
+            "승재", "도훈", "성욱", "진호", "재원", "민석", "태호", "정민", "윤호"
         };
 
         public static StaffData Generate()
@@ -214,15 +355,65 @@ namespace BaseballDynasty
             data.Members.Add(Create(rng, 7, StaffRole.DevelopmentDirector, 1.3f, 3, "장기 성장 계획과 반복 훈련을 중시"));
             data.Members.Add(Create(rng, 8, StaffRole.MedicalDirector, 1.2f, 1, "부상 예방과 단계적 복귀를 우선"));
 
+            FillCandidates(data, 20270117);
             return data;
+        }
+
+        public static void FillCandidates(StaffData data, int seed)
+        {
+            var rng = new Random(seed);
+            int serial = seed % 97;
+
+            foreach (StaffRole role in Enum.GetValues(typeof(StaffRole)))
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    float salary = GetCandidateSalary(role, rng);
+                    int years = rng.Next(1, 4);
+                    string style = GetStyle(role, i);
+                    data.Candidates.Add(Create(rng, serial++, role, salary, years, style));
+                }
+            }
+        }
+
+        private static float GetCandidateSalary(StaffRole role, Random rng)
+        {
+            float baseSalary = role switch
+            {
+                StaffRole.Manager => 3.0f,
+                StaffRole.GeneralManager => 2.5f,
+                StaffRole.ScoutingDirector => 1.4f,
+                StaffRole.AnalyticsDirector => 1.4f,
+                StaffRole.DevelopmentDirector => 1.3f,
+                _ => 1.1f
+            };
+
+            return (float)Math.Round(baseSalary * (0.85f + (float)rng.NextDouble() * 0.55f), 2);
+        }
+
+        private static string GetStyle(StaffRole role, int variant)
+        {
+            return role switch
+            {
+                StaffRole.GeneralManager => variant == 0 ? "유망주와 재정 효율을 중시하는 장기 운영형" : "즉시전력과 적극적인 시장 개입을 선호",
+                StaffRole.Manager => variant == 0 ? "데이터와 매치업을 중시하는 전략형" : "선수 신뢰와 라커룸 장악을 중시",
+                StaffRole.BenchCoach => variant == 0 ? "세밀한 경기 준비와 감독 보좌에 강점" : "선수단 소통과 분위기 관리에 강점",
+                StaffRole.PitchingCoach => variant == 0 ? "제구와 변화구 완성도를 중시" : "구속과 구위 향상을 중시",
+                StaffRole.HittingCoach => variant == 0 ? "출루와 선구안을 중시" : "장타와 강한 타구 생산을 중시",
+                StaffRole.ScoutingDirector => variant == 0 ? "현장 관찰과 툴 평가를 중시" : "데이터와 성장 가능성을 중시",
+                StaffRole.AnalyticsDirector => variant == 0 ? "트래킹 데이터와 패턴 분석을 중시" : "영상 분석과 전략 적용을 중시",
+                StaffRole.DevelopmentDirector => variant == 0 ? "장기 성장 계획과 기본기 반복을 중시" : "개인별 맞춤 훈련과 빠른 승격을 선호",
+                StaffRole.MedicalDirector => variant == 0 ? "부상 예방과 보수적 복귀를 중시" : "컨디셔닝과 빠른 회복 프로토콜을 중시",
+                _ => "균형형"
+            };
         }
 
         private static StaffMember Create(Random rng, int index, StaffRole role, float salary, int contractYears, string style)
         {
             var s = new StaffMember
             {
-                Name = Surnames[index % Surnames.Length] + GivenNames[(index * 5 + 2) % GivenNames.Length],
-                Age = rng.Next(38, 61),
+                Name = Surnames[Math.Abs(index) % Surnames.Length] + GivenNames[Math.Abs(index * 5 + 2) % GivenNames.Length],
+                Age = rng.Next(36, 62),
                 Role = role,
                 SalaryEok = salary,
                 ContractYears = contractYears,

@@ -358,7 +358,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.5", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.6", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -618,8 +618,8 @@ namespace BaseballDynasty
             RuntimeUI.Label(ownerCard.transform, "구단 정보", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.07f, 0.78f), new Vector2(0.93f, 0.94f), Vector2.zero, Vector2.zero);
             AddInfoLine(ownerCard.transform, "구단주", _session.OwnerName, 0.66f);
-            AddInfoLine(ownerCard.transform, "단장", _session.Staff.GetByRole(StaffRole.GeneralManager).Name, 0.53f);
-            AddInfoLine(ownerCard.transform, "감독", _session.Staff.GetByRole(StaffRole.Manager).Name, 0.40f);
+            AddInfoLine(ownerCard.transform, "단장", _session.Staff.GetRoleName(StaffRole.GeneralManager), 0.53f);
+            AddInfoLine(ownerCard.transform, "감독", _session.Staff.GetRoleName(StaffRole.Manager), 0.40f);
             AddInfoLine(ownerCard.transform, "연고지", _session.HomeCity, 0.27f);
             AddInfoLine(ownerCard.transform, "모기업 지원 한도", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.14f);
 
@@ -836,12 +836,206 @@ namespace BaseballDynasty
             for (int i = 0; i < _session.Staff.Members.Count; i++)
                 AddStaffRow(content, _session.Staff.Members[i], i);
 
-            RuntimeUI.Button(main.transform, "인사 관리", _panel2, _white,
+            RuntimeUI.Button(main.transform, "인사 관리", _session.ClubColor, _white,
                 new Vector2(0.68f, 0.035f), new Vector2(0.81f, 0.105f), Vector2.zero, Vector2.zero,
-                () => ShowComingSoon("인사 관리"));
-            RuntimeUI.Button(main.transform, "직원 연수", _panel2, _white,
+                ShowHiringMarket);
+            RuntimeUI.Button(main.transform, "직원 연수 안내", _panel2, _white,
                 new Vector2(0.825f, 0.035f), new Vector2(0.965f, 0.105f), Vector2.zero, Vector2.zero,
-                () => ShowComingSoon("직원 연수"));
+                () => ShowModal("직원 연수", "직원 상세 화면에서 연수를 실행할 수 있습니다.\n직원당 한 시즌에 한 번 가능하며 0.5억이 소요됩니다.", "확인"));
+        }
+
+        private void ShowHiringMarket()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, true, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, "인사 시장  ·  후보 검색", 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "프런트 복귀", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, ShowFrontOffice);
+
+            var main = RuntimeUI.Panel(_screen.transform, "HiringMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "직원 후보", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.32f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(main.transform,
+                "후보의 요구연봉은 현재 단장의 협상력에 따라 실제 계약 제안액이 조정됩니다.",
+                20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.70f, 0.88f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(main.transform, "후보 새로 검색  ·  0.2억", _panel2, _white,
+                new Vector2(0.72f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshStaffCandidates);
+
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            string negotiationText = gm == null ? "단장 공석" : gm.Name + "  협상 " + gm.GetGrade(gm.Negotiation);
+            AddMetricCard(main.transform, "협상 담당", negotiationText, "계약 제안액에 반영", 0.035f, 0.715f, 0.30f, 0.81f);
+            AddMetricCard(main.transform, "후보 수", _session.Staff.Candidates.Count + "명", "보직별 후보", 0.32f, 0.715f, 0.52f, 0.81f);
+            AddMetricCard(main.transform, "공석", _session.Staff.GetVacancyCount() + "개", "미충원 핵심 보직", 0.54f, 0.715f, 0.74f, 0.81f);
+            AddMetricCard(main.transform, "현재 현금", FormatMoney(_session.Finance.CashEok), "계약·보상금 재원", 0.76f, 0.715f, 0.965f, 0.81f);
+
+            var header = RuntimeUI.Panel(main.transform, "CandidateHeader", _panel2,
+                new Vector2(0.035f, 0.635f), new Vector2(0.965f, 0.69f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "보직", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "후보", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.19f, 0), new Vector2(0.34f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "나이", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.35f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "요구연봉", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.43f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "희망계약", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.56f, 0), new Vector2(0.65f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.67f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+
+            float contentHeight = Mathf.Max(520f, _session.Staff.Candidates.Count * 64f);
+            var content = RuntimeUI.ScrollArea(main.transform, "CandidateScroll",
+                new Vector2(0.035f, 0.08f), new Vector2(0.965f, 0.625f), Vector2.zero, Vector2.zero, contentHeight);
+
+            for (int i = 0; i < _session.Staff.Candidates.Count; i++)
+                AddCandidateRow(content, _session.Staff.Candidates[i], i);
+        }
+
+        private void AddCandidateRow(RectTransform content, StaffMember candidate, int index)
+        {
+            float yTop = -index * 64f;
+            Color rowColor = index % 2 == 0 ? _panel : new Color(0.055f, 0.070f, 0.100f, 1f);
+
+            var row = RuntimeUI.Button(content, "", rowColor, _white,
+                new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowCandidateDetail(candidate));
+
+            var blank = row.GetComponentInChildren<Text>();
+            if (blank != null)
+                blank.text = "";
+
+            RuntimeUI.Label(row.transform, candidate.RoleLabel, 18, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.19f, 0), new Vector2(0.34f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Age.ToString(), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.35f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, FormatMoney(candidate.SalaryEok), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.43f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.ContractYears + "년", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.56f, 0), new Vector2(0.65f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.GetRoleSummary(), 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.67f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+        }
+
+        private void RefreshStaffCandidates()
+        {
+            const float searchCost = 0.2f;
+            if (!_session.Finance.TrySpend(searchCost))
+            {
+                ShowModal("후보 검색 실패", "현금이 부족합니다. 후보 검색에는 0.2억이 필요합니다.", "확인");
+                return;
+            }
+
+            _session.Staff.RefreshCandidates();
+            ShowHiringMarket();
+            ShowModal("후보 검색 완료", "새로운 직원 후보를 확보했습니다.\n검색 비용 0.2억이 지출되었습니다.", "확인");
+        }
+
+        private void ShowCandidateDetail(StaffMember candidate)
+        {
+            float negotiatedSalary = _session.Staff.GetNegotiatedSalary(candidate);
+            float replacementCost = _session.Staff.GetReplacementCost(candidate.Role);
+            float signingBonus = negotiatedSalary * 0.25f;
+            float totalImmediateCost = replacementCost + signingBonus;
+
+            string currentName = _session.Staff.GetRoleName(candidate.Role);
+            string body =
+                candidate.RoleLabel + " 후보  ·  " + candidate.Age + "세" +
+                "\n현재 담당자  " + currentName +
+                "\n\n[계약 요구]\n요구연봉 " + FormatMoney(candidate.SalaryEok) +
+                "  →  협상 제안 " + FormatMoney(negotiatedSalary) +
+                "\n계약기간 " + candidate.ContractYears + "년" +
+                "\n계약금 " + FormatMoney(signingBonus) +
+                (replacementCost > 0f ? "\n기존 직원 계약해지 보상 " + FormatMoney(replacementCost) : "") +
+                "\n즉시 필요 현금 " + FormatMoney(totalImmediateCost) +
+                "\n\n[주요 능력]\n" +
+                "리더십 " + candidate.GetGrade(candidate.Leadership) +
+                "     협상 " + candidate.GetGrade(candidate.Negotiation) +
+                "     선수평가 " + candidate.GetGrade(candidate.PlayerEvaluation) +
+                "\n데이터 " + candidate.GetGrade(candidate.DataAnalysis) +
+                "     육성 " + candidate.GetGrade(candidate.Development) +
+                "     전술 " + candidate.GetGrade(candidate.Tactics) +
+                "\n선수관리 " + candidate.GetGrade(candidate.PlayerManagement) +
+                "     메디컬 " + candidate.GetGrade(candidate.Medical) +
+                "\n\n[성향]\n" + candidate.Style;
+
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "CandidateDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.18f, 0.08f), new Vector2(0.82f, 0.92f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(dialog.transform, candidate.Name + "  ·  " + candidate.RoleLabel, 36, _white,
+                TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.85f), new Vector2(0.94f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(dialog.transform, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.06f, 0.17f), new Vector2(0.94f, 0.83f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(dialog.transform, "계약 제안", _session.ClubColor, Color.white,
+                new Vector2(0.54f, 0.045f), new Vector2(0.74f, 0.13f), Vector2.zero, Vector2.zero,
+                () => HireStaffCandidate(candidate));
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.76f, 0.045f), new Vector2(0.94f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void HireStaffCandidate(StaffMember candidate)
+        {
+            float negotiatedSalary = _session.Staff.GetNegotiatedSalary(candidate);
+            float replacementCost = _session.Staff.GetReplacementCost(candidate.Role);
+            float signingBonus = negotiatedSalary * 0.25f;
+            float totalCost = replacementCost + signingBonus;
+
+            if (!_session.Finance.TrySpend(totalCost))
+            {
+                ShowModal("계약 실패", "계약금과 기존 직원 보상금을 지급할 현금이 부족합니다.\n필요 현금: " + FormatMoney(totalCost), "확인");
+                return;
+            }
+
+            string oldName = _session.Staff.GetRoleName(candidate.Role);
+            _session.Staff.HireCandidate(candidate, negotiatedSalary);
+
+            ShowFrontOffice();
+            ShowModal("직원 계약 완료",
+                candidate.Name + "을(를) " + candidate.RoleLabel + "(으)로 고용했습니다." +
+                "\n기존 담당자: " + oldName +
+                "\n연봉: " + FormatMoney(negotiatedSalary) +
+                "\n계약기간: " + candidate.ContractYears + "년" +
+                "\n즉시 지출: " + FormatMoney(totalCost),
+                "확인");
         }
 
         private void AddStaffRow(RectTransform content, StaffMember staff, int index)
@@ -874,9 +1068,12 @@ namespace BaseballDynasty
 
         private void ShowStaffDetail(StaffMember staff)
         {
+            string contractLabel = staff.ContractYears <= 0 ? "계약 만료" : staff.ContractYears + "년 남음";
+            string trainingLabel = staff.LastTrainingYear == _session.Calendar.CurrentDate.Year ? "이번 시즌 연수 완료" : "연수 가능";
+
             string body =
                 staff.RoleLabel + "  ·  " + staff.Age + "세" +
-                "\n연봉 " + FormatMoney(staff.SalaryEok) + "  ·  계약 " + staff.ContractYears + "년" +
+                "\n연봉 " + FormatMoney(staff.SalaryEok) + "  ·  " + contractLabel +
                 "\n\n[주요 능력]\n" +
                 "리더십 " + staff.GetGrade(staff.Leadership) +
                 "     협상 " + staff.GetGrade(staff.Negotiation) +
@@ -888,26 +1085,127 @@ namespace BaseballDynasty
                 "     메디컬 " + staff.GetGrade(staff.Medical) +
                 "\n\n[성향]\n" + staff.Style +
                 "\n\n[업무 평가]\n" + staff.GetScoutingComment() +
-                "\n\n※ 현재 버전에서는 직원 연봉이 재무 비용에 반영됩니다. 능력치는 직원 평가용이며, 고용·해고·연수 및 실제 업무 효과는 다음 단계에서 연결됩니다.";
+                "\n\n연수 상태: " + trainingLabel +
+                "\n※ 직원 연봉은 재무에 반영됩니다. 연수로 핵심 능력을 성장시킬 수 있고, 재계약·해고·교체도 가능합니다.";
 
-            ShowStaffModal(staff.Name, body);
+            ShowStaffActionModal(staff, body);
         }
 
-        private void ShowStaffModal(string title, string body)
+        private void ShowStaffActionModal(StaffMember staff, string body)
         {
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
             _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
 
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "StaffDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
-                new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
+                new Vector2(0.15f, 0.07f), new Vector2(0.85f, 0.93f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(dialog.transform, staff.Name + "  ·  " + staff.RoleLabel, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(dialog.transform, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.05f, 0.17f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(dialog.transform, "연수 0.5억", _panel2, _white,
+                new Vector2(0.33f, 0.045f), new Vector2(0.50f, 0.13f), Vector2.zero, Vector2.zero,
+                () => TrainStaff(staff));
+
+            if (staff.ContractYears <= 1)
+            {
+                RuntimeUI.Button(dialog.transform, "재계약", _session.ClubColor, Color.white,
+                    new Vector2(0.51f, 0.045f), new Vector2(0.67f, 0.13f), Vector2.zero, Vector2.zero,
+                    () => RenewStaff(staff));
+            }
+
+            RuntimeUI.Button(dialog.transform, "해고", new Color(0.45f, 0.12f, 0.15f, 1f), Color.white,
+                new Vector2(0.68f, 0.045f), new Vector2(0.80f, 0.13f), Vector2.zero, Vector2.zero,
+                () => ConfirmFireStaff(staff));
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.81f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void TrainStaff(StaffMember staff)
+        {
+            int year = _session.Calendar.CurrentDate.Year;
+            if (staff.LastTrainingYear == year)
+            {
+                ShowModal("연수 불가", "이 직원은 이번 시즌에 이미 연수를 완료했습니다.", "확인");
+                return;
+            }
+
+            const float cost = 0.5f;
+            if (!_session.Finance.TrySpend(cost))
+            {
+                ShowModal("연수 불가", "연수 비용 0.5억을 지급할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            string improved = _session.Staff.Train(staff, year);
+            ShowFrontOffice();
+            ShowModal("직원 연수 완료",
+                staff.Name + "의 연수가 완료되었습니다.\n" + improved + "\n비용: 0.5억",
+                "확인");
+        }
+
+        private void RenewStaff(StaffMember staff)
+        {
+            float newSalary = staff.SalaryEok * 1.05f;
+            float signingBonus = newSalary * 0.25f;
+
+            if (!_session.Finance.TrySpend(signingBonus))
+            {
+                ShowModal("재계약 실패", "계약금 " + FormatMoney(signingBonus) + "을 지급할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            _session.Staff.Renew(staff, newSalary, 2);
+            ShowFrontOffice();
+            ShowModal("재계약 완료",
+                staff.Name + "과 2년 재계약했습니다.\n새 연봉: " + FormatMoney(newSalary) +
+                "\n계약금: " + FormatMoney(signingBonus),
+                "확인");
+        }
+
+        private void ConfirmFireStaff(StaffMember staff)
+        {
+            float compensation = _session.Staff.GetTerminationCost(staff);
+            ShowConfirmModal("직원 해고",
+                staff.Name + " (" + staff.RoleLabel + ")을 해고하시겠습니까?" +
+                "\n잔여계약 보상금: " + FormatMoney(compensation) +
+                "\n해고 후 해당 보직은 공석이 됩니다.",
+                "해고", () => FireStaff(staff, compensation));
+        }
+
+        private void FireStaff(StaffMember staff, float compensation)
+        {
+            if (!_session.Finance.TrySpend(compensation))
+            {
+                ShowModal("해고 실패", "잔여계약 보상금을 지급할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            string name = staff.Name;
+            string role = staff.RoleLabel;
+            _session.Staff.Fire(staff);
+            ShowFrontOffice();
+            ShowModal("해고 완료", name + "을(를) 해고했습니다.\n" + role + " 보직은 현재 공석입니다.\n지출: " + FormatMoney(compensation), "확인");
+        }
+
+        private void ShowConfirmModal(string title, string body, string confirmText, Action onConfirm)
+        {
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "ConfirmDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.28f, 0.28f), new Vector2(0.72f, 0.72f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(dialog.transform, title, 34, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.08f, 0.73f), new Vector2(0.92f, 0.91f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(dialog.transform, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(dialog.transform, "닫기", _accent, Color.white,
-                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
+                new Vector2(0.08f, 0.28f), new Vector2(0.92f, 0.69f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(dialog.transform, confirmText, new Color(0.45f, 0.12f, 0.15f, 1f), Color.white,
+                new Vector2(0.50f, 0.08f), new Vector2(0.70f, 0.22f), Vector2.zero, Vector2.zero, onConfirm);
+            RuntimeUI.Button(dialog.transform, "취소", _panel2, _white,
+                new Vector2(0.72f, 0.08f), new Vector2(0.92f, 0.22f), Vector2.zero, Vector2.zero, CloseModal);
         }
 
         private void SetRosterLevel(RosterLevel level)
@@ -1156,6 +1454,7 @@ namespace BaseballDynasty
         {
             var previousDate = _session.Calendar.CurrentDate;
             var milestone = _session.Calendar.AdvanceToNextMilestone();
+            _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
 
             string financeSummary = "";
