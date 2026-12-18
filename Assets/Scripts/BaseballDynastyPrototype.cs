@@ -108,6 +108,11 @@ namespace BaseballDynasty
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
         public readonly SeasonCalendar Calendar = new(2027);
         public readonly RosterData Roster = PlayerGenerator.Generate();
+        public readonly FinanceData Finance = new();
+        public int FanCount = 128000;
+        public int Popularity = 52;
+        public float ClubValueEok = 520f;
+        public string SeasonGoal = "중위권 경쟁";
     }
 
     public static class RuntimeUI
@@ -352,7 +357,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.3", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.4", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -467,13 +472,13 @@ namespace BaseballDynasty
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
             AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, true, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
             AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, () => ShowComingSoon("재무 / 사업"));
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
             AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
@@ -484,10 +489,14 @@ namespace BaseballDynasty
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.70f, 1), Vector2.zero, Vector2.zero);
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.79f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
 
             var main = RuntimeUI.Panel(_screen.transform, "Main", _bg,
                 new Vector2(0.16f, 0), new Vector2(0.76f, 0.91f), Vector2.zero, Vector2.zero);
@@ -498,12 +507,27 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "전체     구단     리그     이적시장", 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.04f, 0.82f), new Vector2(0.60f, 0.87f), Vector2.zero, Vector2.zero);
 
-            AddNewsCard(main.transform, 0.61f, "구단 소식", "새로운 구단의 첫 시즌이 시작됩니다",
-                $"{_session.OwnerName} 구단주가 {_session.HomeCity}을 연고로 하는 {_session.ClubName}의 창단을 공식 발표했습니다.");
-            AddNewsCard(main.transform, 0.39f, "리그 소식", "2027 시즌 주요 일정 확정",
+            var latestReport = _session.Finance.GetLatestReport();
+            if (latestReport != null)
+            {
+                AddNewsCard(main.transform, 0.61f, "재무 보고", latestReport.MonthLabel + " 월간 결산",
+                    "수익 " + FormatMoney(latestReport.TotalRevenueEok) +
+                    " / 비용 " + FormatMoney(latestReport.TotalExpenseEok) +
+                    " / 당월손익 " + FormatSignedMoney(latestReport.NetIncomeEok) +
+                    " / 보유현금 " + FormatMoney(latestReport.CashAfterEok));
+            }
+            else
+            {
+                AddNewsCard(main.transform, 0.61f, "구단 소식", "새로운 구단의 첫 시즌이 시작됩니다",
+                    $"{_session.OwnerName} 구단주가 {_session.HomeCity}을 연고로 하는 {_session.ClubName}의 창단을 공식 발표했습니다.");
+            }
+
+            AddNewsCard(main.transform, 0.39f, "구단 경영", "선수단 총연봉 " + FormatMoney(_session.Finance.GetAnnualPlayerPayroll(_session.Roster)),
+                "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
+                " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
+
+            AddNewsCard(main.transform, 0.17f, "리그 소식", "2027 시즌 주요 일정 확정",
                 "스프링캠프부터 스토브리그까지 시즌 캘린더가 확정되었습니다. 경기 일정은 추후 업데이트됩니다.");
-            AddNewsCard(main.transform, 0.17f, "개발 알림", "경기 시스템은 아직 준비 중입니다",
-                "현재 프로토타입에서는 시간 진행과 주요 일정 팝업만 확인할 수 있습니다.");
 
             var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
                 new Vector2(0.76f, 0), Vector2.one, Vector2.zero, Vector2.zero);
@@ -516,6 +540,219 @@ namespace BaseballDynasty
 
             RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
                 new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.13f), Vector2.zero, Vector2.zero, ShowSchedule);
+        }
+
+        private void ShowClubStatus()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, true, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
+                26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "ClubStatusMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "구단 현황", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(main.transform, "현재 구단의 규모, 재무 상태와 시즌 목표를 한눈에 확인합니다.", 21, _muted,
+                TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+
+            AddMetricCard(main.transform, "구단 가치", FormatMoney(_session.ClubValueEok),
+                "프로토타입 추정치", 0.035f, 0.745f, 0.245f, 0.82f);
+            AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
+                "운영에 즉시 사용 가능", 0.265f, 0.745f, 0.475f, 0.82f);
+            AddMetricCard(main.transform, "팬 규모", _session.FanCount.ToString("N0") + "명",
+                "인기도 " + _session.Popularity + " / 100", 0.495f, 0.745f, 0.705f, 0.82f);
+            AddMetricCard(main.transform, "시즌 목표", _session.SeasonGoal,
+                "구단주 기본 목표", 0.725f, 0.745f, 0.965f, 0.82f);
+
+            var rosterCard = RuntimeUI.Panel(main.transform, "RosterSummary", _panel,
+                new Vector2(0.035f, 0.39f), new Vector2(0.60f, 0.70f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(rosterCard.transform, "선수단 / 경쟁균형세", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f), Vector2.zero, Vector2.zero);
+
+            float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
+            float capRate = payroll / FinanceData.CompetitiveBalanceThresholdEok * 100f;
+
+            AddInfoLine(rosterCard.transform, "1군 등록", _session.Roster.FirstTeam.Count + "명", 0.62f);
+            AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.SecondTeam.Count + "명", 0.49f);
+            AddInfoLine(rosterCard.transform, "선수단 총연봉", FormatMoney(payroll), 0.36f);
+            AddInfoLine(rosterCard.transform, "상한 기준 사용률", capRate.ToString("0.0") + "%", 0.23f);
+            AddInfoLine(rosterCard.transform, "2027 상한 기준", FormatMoney(FinanceData.CompetitiveBalanceThresholdEok), 0.10f);
+
+            var ownerCard = RuntimeUI.Panel(main.transform, "OwnerSummary", _panel,
+                new Vector2(0.63f, 0.39f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(ownerCard.transform, "구단 정보", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0.78f), new Vector2(0.93f, 0.94f), Vector2.zero, Vector2.zero);
+            AddInfoLine(ownerCard.transform, "구단주", _session.OwnerName, 0.61f);
+            AddInfoLine(ownerCard.transform, "연고지", _session.HomeCity, 0.47f);
+            AddInfoLine(ownerCard.transform, "난이도", _session.Difficulty, 0.33f);
+            AddInfoLine(ownerCard.transform, "모기업 지원 한도", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.19f);
+
+            var outlook = RuntimeUI.Panel(main.transform, "Outlook", _panel,
+                new Vector2(0.035f, 0.08f), new Vector2(0.965f, 0.34f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(outlook.transform, "시즌 재무 전망", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.91f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(outlook.transform,
+                "예상 연간 손익  " + FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster)) +
+                "     /     현재 시즌 누적손익  " + FormatSignedMoney(_session.Finance.GetYearNetIncome(_session.Calendar.CurrentDate.Year)) +
+                "     /     연간 운영예산  " + FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
+                24, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.64f), Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowFinance()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, true, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
+                26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "FinanceMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "재무 / 사업", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(main.transform, "월별 수익·비용과 선수단 인건비를 관리합니다.", 21, _muted,
+                TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+
+            float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
+            AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
+                "초기 자금 포함", 0.035f, 0.745f, 0.245f, 0.82f);
+            AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
+                "1군 + 2군", 0.265f, 0.745f, 0.475f, 0.82f);
+            AddMetricCard(main.transform, "예상 시즌 손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster)),
+                "현재 비용 구조 기준", 0.495f, 0.745f, 0.705f, 0.82f);
+            AddMetricCard(main.transform, "운영예산", FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
+                "연간 기준", 0.725f, 0.745f, 0.965f, 0.82f);
+
+            var reportCard = RuntimeUI.Panel(main.transform, "MonthlyReport", _panel,
+                new Vector2(0.035f, 0.28f), new Vector2(0.62f, 0.70f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(reportCard.transform, "최근 월간 재무보고", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            var report = _session.Finance.GetLatestReport();
+            if (report == null)
+            {
+                RuntimeUI.Label(reportCard.transform, "아직 월간 결산이 없습니다.\n다음 주요 일정까지 진행하면 지나간 월이 자동으로 정산됩니다.",
+                    24, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                    new Vector2(0.05f, 0.20f), new Vector2(0.95f, 0.75f), Vector2.zero, Vector2.zero);
+            }
+            else
+            {
+                AddInfoLine(reportCard.transform, "결산 월", report.MonthLabel, 0.70f);
+                AddInfoLine(reportCard.transform, "영업수익", FormatMoney(report.TotalRevenueEok), 0.56f);
+                AddInfoLine(reportCard.transform, "영업비용", FormatMoney(report.TotalExpenseEok), 0.42f);
+                AddInfoLine(reportCard.transform, "당월손익", FormatSignedMoney(report.NetIncomeEok), 0.28f);
+                AddInfoLine(reportCard.transform, "결산 후 현금", FormatMoney(report.CashAfterEok), 0.14f);
+            }
+
+            var structure = RuntimeUI.Panel(main.transform, "CostStructure", _panel,
+                new Vector2(0.65f, 0.28f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(structure.transform, "월 고정비 구조", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0.84f), new Vector2(0.93f, 0.96f), Vector2.zero, Vector2.zero);
+            AddInfoLine(structure.transform, "선수 급여", FormatMoney(payroll / 12f), 0.69f);
+            AddInfoLine(structure.transform, "프런트 인건비", FormatMoney(_session.Finance.MonthlyFrontOfficeExpenseEok), 0.55f);
+            AddInfoLine(structure.transform, "시설 유지비", FormatMoney(_session.Finance.MonthlyFacilityExpenseEok), 0.41f);
+            AddInfoLine(structure.transform, "마케팅비", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
+            AddInfoLine(structure.transform, "모기업 지원 여력", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.13f);
+
+            var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
+                new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
+            float capRate = payroll / FinanceData.CompetitiveBalanceThresholdEok * 100f;
+            RuntimeUI.Label(capCard.transform, "경쟁균형세 기준", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(capCard.transform,
+                "현재 총연봉 " + FormatMoney(payroll) +
+                "   /   상한 기준 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
+                "   /   사용률 " + capRate.ToString("0.0") + "%" +
+                "   /   하한 기준 " + FormatMoney(FinanceData.CompetitiveBalanceFloorEok),
+                23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.28f, 0.20f), new Vector2(0.96f, 0.88f), Vector2.zero, Vector2.zero);
+        }
+
+        private void AddMetricCard(Transform parent, string title, string value, string note,
+            float xMin, float yMin, float xMax, float yMax)
+        {
+            var card = RuntimeUI.Panel(parent, "Metric_" + title, _panel,
+                new Vector2(xMin, yMin), new Vector2(xMax, yMax), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, title, 19, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0.62f), new Vector2(0.93f, 0.92f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, value, 29, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0.27f), new Vector2(0.93f, 0.64f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, note, 16, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.07f, 0.05f), new Vector2(0.93f, 0.28f), Vector2.zero, Vector2.zero);
+        }
+
+        private void AddInfoLine(Transform parent, string label, string value, float y)
+        {
+            RuntimeUI.Label(parent, label, 20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.06f, y - 0.045f), new Vector2(0.52f, y + 0.045f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(parent, value, 20, _white, TextAnchor.MiddleRight, FontStyle.Bold,
+                new Vector2(0.48f, y - 0.045f), new Vector2(0.94f, y + 0.045f), Vector2.zero, Vector2.zero);
         }
 
         private void SetRosterLevel(RosterLevel level)
@@ -539,13 +776,13 @@ namespace BaseballDynasty
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
             AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
             AddNav(sidebar.transform, "선수단", 0.54f, _rosterLevel == RosterLevel.FirstTeam, () => SetRosterLevel(RosterLevel.FirstTeam));
             AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, _rosterLevel == RosterLevel.SecondTeam, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, () => ShowComingSoon("재무 / 사업"));
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
             AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
@@ -758,10 +995,24 @@ namespace BaseballDynasty
 
         private void AdvanceSchedule()
         {
+            var previousDate = _session.Calendar.CurrentDate;
             var milestone = _session.Calendar.AdvanceToNextMilestone();
+            int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster);
+
+            string financeSummary = "";
+            if (settledMonths > 0)
+            {
+                var latest = _session.Finance.GetLatestReport();
+                financeSummary =
+                    "\n\n재무 정산 " + settledMonths + "개월 완료" +
+                    "\n최근 월 손익 " + FormatSignedMoney(latest.NetIncomeEok) +
+                    " / 현재 현금 " + FormatMoney(_session.Finance.CashEok);
+            }
+
             ShowHome();
             ShowModal(milestone.Title,
-                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}\n\n※ 실제 이벤트 내용은 아직 구현되지 않았습니다.",
+                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary +
+                "\n\n※ 실제 이벤트 내용은 아직 구현되지 않았습니다.",
                 "확인");
         }
 
@@ -804,6 +1055,17 @@ namespace BaseballDynasty
 
             RuntimeUI.Button(dialog.transform, closeText, _accent, Color.white,
                 new Vector2(0.58f, 0.08f), new Vector2(0.92f, 0.22f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private static string FormatMoney(float value)
+        {
+            return value.ToString("0.0") + "억";
+        }
+
+        private static string FormatSignedMoney(float value)
+        {
+            string sign = value >= 0f ? "+" : "";
+            return sign + value.ToString("0.0") + "억";
         }
 
         private static string FormatDate(DateTime date)

@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+
+namespace BaseballDynasty
+{
+    [Serializable]
+    public sealed class MonthlyFinanceReport
+    {
+        public int Year;
+        public int Month;
+
+        public float TicketRevenueEok;
+        public float BroadcastingRevenueEok;
+        public float SponsorshipRevenueEok;
+        public float MerchandiseRevenueEok;
+
+        public float PlayerPayrollExpenseEok;
+        public float FrontOfficeExpenseEok;
+        public float FacilityExpenseEok;
+        public float MarketingExpenseEok;
+        public float TravelExpenseEok;
+
+        public float TotalRevenueEok;
+        public float TotalExpenseEok;
+        public float NetIncomeEok;
+        public float CashAfterEok;
+
+        public string MonthLabel => Year + "년 " + Month + "월";
+    }
+
+    [Serializable]
+    public sealed class FinanceData
+    {
+        // 2027 프로토타입 기준값. 실제 리그 규정/연도 시스템은 이후 데이터화한다.
+        public const float CompetitiveBalanceThresholdEok = 151.1709f;
+        public const float CompetitiveBalanceFloorEok = 60.6538f;
+
+        public float CashEok = 320f;
+        public float AnnualOperatingBudgetEok = 420f;
+        public float ParentCompanySupportLimitEok = 30f;
+
+        public float MonthlyFrontOfficeExpenseEok = 3.2f;
+        public float MonthlyFacilityExpenseEok = 2.0f;
+        public float MonthlyMarketingExpenseEok = 1.8f;
+
+        public readonly List<MonthlyFinanceReport> Reports = new();
+
+        public float GetAnnualPlayerPayroll(RosterData roster)
+        {
+            float total = 0f;
+
+            foreach (var player in roster.FirstTeam)
+                total += player.SalaryEok;
+
+            foreach (var player in roster.SecondTeam)
+                total += player.SalaryEok;
+
+            return total;
+        }
+
+        public MonthlyFinanceReport GetLatestReport()
+        {
+            if (Reports.Count == 0)
+                return null;
+
+            return Reports[Reports.Count - 1];
+        }
+
+        public float GetYearNetIncome(int year)
+        {
+            float total = 0f;
+            foreach (var report in Reports)
+            {
+                if (report.Year == year)
+                    total += report.NetIncomeEok;
+            }
+
+            return total;
+        }
+
+        public float GetProjectedAnnualNet(RosterData roster)
+        {
+            float total = 0f;
+            for (int month = 1; month <= 12; month++)
+                total += CalculateMonth(2027, month, roster, false).NetIncomeEok;
+
+            return total;
+        }
+
+        public int SettleBetween(DateTime fromDate, DateTime toDate, RosterData roster)
+        {
+            int settled = 0;
+            DateTime boundary = new DateTime(fromDate.Year, fromDate.Month, 1).AddMonths(1);
+
+            while (boundary <= toDate)
+            {
+                DateTime settledMonth = boundary.AddMonths(-1);
+
+                if (!HasReport(settledMonth.Year, settledMonth.Month))
+                {
+                    var report = CalculateMonth(settledMonth.Year, settledMonth.Month, roster, true);
+                    Reports.Add(report);
+                    settled++;
+                }
+
+                boundary = boundary.AddMonths(1);
+            }
+
+            return settled;
+        }
+
+        private bool HasReport(int year, int month)
+        {
+            foreach (var report in Reports)
+            {
+                if (report.Year == year && report.Month == month)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private MonthlyFinanceReport CalculateMonth(int year, int month, RosterData roster, bool applyCash)
+        {
+            bool regularSeason = month >= 3 && month <= 10;
+            bool peakSeason = month >= 4 && month <= 9;
+
+            float ticketRevenue = regularSeason ? (peakSeason ? 11.5f : 7.0f) : 0.8f;
+            float broadcastingRevenue = 6.5f;
+            float sponsorshipRevenue = 5.5f;
+            float merchandiseRevenue = regularSeason ? 3.5f : 2.2f;
+
+            float payroll = GetAnnualPlayerPayroll(roster) / 12f;
+            float travel = regularSeason ? 1.9f : 0.4f;
+
+            var report = new MonthlyFinanceReport
+            {
+                Year = year,
+                Month = month,
+
+                TicketRevenueEok = ticketRevenue,
+                BroadcastingRevenueEok = broadcastingRevenue,
+                SponsorshipRevenueEok = sponsorshipRevenue,
+                MerchandiseRevenueEok = merchandiseRevenue,
+
+                PlayerPayrollExpenseEok = payroll,
+                FrontOfficeExpenseEok = MonthlyFrontOfficeExpenseEok,
+                FacilityExpenseEok = MonthlyFacilityExpenseEok,
+                MarketingExpenseEok = MonthlyMarketingExpenseEok,
+                TravelExpenseEok = travel
+            };
+
+            report.TotalRevenueEok =
+                report.TicketRevenueEok +
+                report.BroadcastingRevenueEok +
+                report.SponsorshipRevenueEok +
+                report.MerchandiseRevenueEok;
+
+            report.TotalExpenseEok =
+                report.PlayerPayrollExpenseEok +
+                report.FrontOfficeExpenseEok +
+                report.FacilityExpenseEok +
+                report.MarketingExpenseEok +
+                report.TravelExpenseEok;
+
+            report.NetIncomeEok = report.TotalRevenueEok - report.TotalExpenseEok;
+
+            if (applyCash)
+                CashEok += report.NetIncomeEok;
+
+            report.CashAfterEok = applyCash ? CashEok : CashEok + report.NetIncomeEok;
+            return report;
+        }
+    }
+}
