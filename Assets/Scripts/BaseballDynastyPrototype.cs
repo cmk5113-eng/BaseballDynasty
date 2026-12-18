@@ -111,6 +111,7 @@ namespace BaseballDynasty
         public readonly FinanceData Finance = new();
         public readonly StaffData Staff = StaffGenerator.Generate();
         public readonly TryoutMarket Tryouts = new();
+        public readonly ForeignPlayerMarket ForeignMarket = new();
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -359,7 +360,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.7", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.8", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -812,7 +813,9 @@ namespace BaseballDynasty
             AddMarketCard(main.transform, "트라이아웃", "미지명·방출·독립리그·군 전역·해외복귀 선수",
                 "평가가 불확실하지만 낮은 비용으로 뎁스를 보강하거나 숨은 자원을 찾을 수 있습니다.",
                 0.035f, 0.40f, ShowTryoutMarket, true);
-            AddMarketCard(main.transform, "외국인 선수", "외국인 3명 + 아시아쿼터", "추후 구현 예정", 0.355f, 0.40f, null, false);
+            AddMarketCard(main.transform, "외국인 선수", "일반 3명 + 아시아쿼터 1명",
+                "일반 외국인은 투수 최대 2명. 고액 즉시전력 시장입니다.",
+                0.355f, 0.40f, ShowForeignPlayerMarket, true);
             AddMarketCard(main.transform, "트레이드", "구단 간 선수 교환", "추후 구현 예정", 0.675f, 0.40f, null, false);
 
             AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "추후 구현 예정", 0.035f, 0.13f, null, false);
@@ -1044,6 +1047,263 @@ namespace BaseballDynasty
                 "\n연봉: " + FormatMoney(salary) +
                 "\n계약금: " + FormatMoney(signingBonus) +
                 "\n선수는 2군 선수단에 합류합니다.",
+                "확인");
+        }
+
+        private void ShowForeignPlayerMarket()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "외국인 선수 시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "시장 복귀", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, ShowTransferMarket);
+
+            var main = RuntimeUI.Panel(_screen.transform, "ForeignMarketMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "외국인 선수 후보", 40, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.42f, 0.97f), Vector2.zero, Vector2.zero);
+
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            RuntimeUI.Label(main.transform,
+                "일반 외국인 3명(투수 최대 2명) + 아시아쿼터 1명  ·  관찰 비용 0.3억",
+                20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.70f, 0.88f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(main.transform, "후보 풀 갱신  ·  0.8억", _panel2, _white,
+                new Vector2(0.73f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshForeignMarket);
+
+            AddMetricCard(main.transform, "일반 외국인",
+                _session.Roster.GetRegularForeignCount() + " / 3",
+                "투수 " + _session.Roster.GetRegularForeignPitcherCount() + " / 2",
+                0.035f, 0.715f, 0.255f, 0.81f);
+            AddMetricCard(main.transform, "아시아쿼터",
+                _session.Roster.GetAsianQuotaCount() + " / 1",
+                "포지션 제한 없음",
+                0.275f, 0.715f, 0.495f, 0.81f);
+            AddMetricCard(main.transform, "스카우팅",
+                _session.ForeignMarket.GetScoutQualityLabel(scoutEval),
+                scout == null ? "팀장 공석" : scout.Name,
+                0.515f, 0.715f, 0.735f, 0.81f);
+            AddMetricCard(main.transform, "보유 현금",
+                FormatMoney(_session.Finance.CashEok),
+                "계약금 즉시 지출",
+                0.755f, 0.715f, 0.965f, 0.81f);
+
+            var header = RuntimeUI.Panel(main.transform, "ForeignHeader", _panel2,
+                new Vector2(0.035f, 0.635f), new Vector2(0.965f, 0.69f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "구분", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.01f, 0), new Vector2(0.11f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "선수", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.12f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "국적 / 리그", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.28f, 0), new Vector2(0.47f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "POS", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.48f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "총액", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.56f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "스카우트 평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.68f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+
+            float contentHeight = Mathf.Max(580f, _session.ForeignMarket.Candidates.Count * 64f);
+            var content = RuntimeUI.ScrollArea(main.transform, "ForeignScroll",
+                new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.625f), Vector2.zero, Vector2.zero, contentHeight);
+
+            for (int i = 0; i < _session.ForeignMarket.Candidates.Count; i++)
+                AddForeignCandidateRow(content, _session.ForeignMarket.Candidates[i], i, scoutEval);
+        }
+
+        private void AddForeignCandidateRow(RectTransform content, ForeignPlayerCandidate candidate, int index, int scoutEval)
+        {
+            float yTop = -index * 64f;
+            Color rowColor = index % 2 == 0 ? _panel : new Color(0.055f, 0.070f, 0.100f, 1f);
+
+            var row = RuntimeUI.Button(content, "", rowColor, _white,
+                new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowForeignCandidate(candidate));
+
+            var blank = row.GetComponentInChildren<Text>();
+            if (blank != null)
+                blank.text = "";
+
+            RuntimeUI.Label(row.transform, candidate.QuotaLabel, 17,
+                candidate.IsAsianQuota ? new Color(0.54f, 0.82f, 0.62f) : new Color(0.48f, 0.68f, 1f),
+                TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.01f, 0), new Vector2(0.11f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Player.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.12f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Player.Nationality + " / " + candidate.SourceLeague, 16, _muted,
+                TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.28f, 0), new Vector2(0.47f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Player.PrimaryPosition, 18, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.48f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, FormatUsd(candidate.AskingTotalUsd), 17, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.56f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, _session.ForeignMarket.GetVisibleSummary(candidate, scoutEval), 16,
+                new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.68f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowForeignCandidate(ForeignPlayerCandidate candidate)
+        {
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            int negotiation = gm == null ? 50 : gm.Negotiation;
+
+            int negotiatedTotalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
+            int signingBonusUsd = (int)Math.Round(negotiatedTotalUsd * 0.20);
+            int salaryUsd = negotiatedTotalUsd - signingBonusUsd;
+            float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
+
+            string eligibility;
+            bool canSign = _session.ForeignMarket.CanSign(candidate, _session.Roster, out eligibility);
+
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "ForeignCandidateDialog",
+                new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.14f, 0.055f), new Vector2(0.86f, 0.945f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform,
+                candidate.Player.Name + "  ·  " + candidate.Player.PrimaryPosition + "  ·  " + candidate.QuotaLabel,
+                36, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.05f, 0.87f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            string body =
+                candidate.Player.Nationality + "  ·  " + candidate.SourceLeague +
+                "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
+                "\n\n[계약 요구]\n요구 총액 " + FormatUsd(candidate.AskingTotalUsd) +
+                "  →  협상 총액 " + FormatUsd(negotiatedTotalUsd) +
+                "\n연봉 " + FormatUsd(salaryUsd) + " (" + FormatMoney(ForeignPlayerMarket.UsdToEok(salaryUsd)) + ")" +
+                "\n계약금 " + FormatUsd(signingBonusUsd) + " (" + FormatMoney(signingBonusEok) + ")" +
+                "\n슬롯 판정: " + eligibility +
+                "\n\n" + _session.ForeignMarket.GetDetailedReport(candidate, scoutEval) +
+                "\n\n※ 환율은 프로토타입에서 1달러=1,400원으로 고정 환산합니다.";
+
+            RuntimeUI.Label(dialog.transform, body, 21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.05f, 0.18f), new Vector2(0.95f, 0.85f), Vector2.zero, Vector2.zero);
+
+            bool canObserve = candidate.ObservationLevel < 2;
+            var observe = RuntimeUI.Button(dialog.transform,
+                canObserve ? "추가 관찰 0.3억" : "관찰 완료",
+                _panel2, _white,
+                new Vector2(0.42f, 0.04f), new Vector2(0.61f, 0.125f), Vector2.zero, Vector2.zero,
+                canObserve ? () => ObserveForeignCandidate(candidate) : null);
+            observe.interactable = canObserve;
+
+            var sign = RuntimeUI.Button(dialog.transform, "계약", _session.ClubColor, Color.white,
+                new Vector2(0.63f, 0.04f), new Vector2(0.78f, 0.125f), Vector2.zero, Vector2.zero,
+                canSign ? () => SignForeignCandidate(candidate) : null);
+            sign.interactable = canSign;
+
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.80f, 0.04f), new Vector2(0.95f, 0.125f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void ObserveForeignCandidate(ForeignPlayerCandidate candidate)
+        {
+            const float cost = 0.3f;
+            if (!_session.Finance.TrySpend(cost))
+            {
+                ShowModal("추가 관찰 실패", "해외 스카우팅 비용 0.3억을 지불할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            candidate.ObservationLevel++;
+            ShowForeignPlayerMarket();
+            ShowModal("해외 스카우팅 보고 갱신",
+                candidate.Player.Name + "의 평가 신뢰도가 상승했습니다.\n비용: 0.3억",
+                "확인");
+        }
+
+        private void RefreshForeignMarket()
+        {
+            const float cost = 0.8f;
+            if (!_session.Finance.TrySpend(cost))
+            {
+                ShowModal("후보 갱신 실패", "해외 선수 후보 풀 갱신에는 0.8억이 필요합니다.", "확인");
+                return;
+            }
+
+            _session.ForeignMarket.Refresh();
+            ShowForeignPlayerMarket();
+            ShowModal("해외 후보 풀 갱신",
+                "해외 스카우트망에서 새로운 후보 명단을 확보했습니다.\n비용: 0.8억",
+                "확인");
+        }
+
+        private void SignForeignCandidate(ForeignPlayerCandidate candidate)
+        {
+            string eligibility;
+            if (!_session.ForeignMarket.CanSign(candidate, _session.Roster, out eligibility))
+            {
+                ShowModal("등록 불가", eligibility, "확인");
+                return;
+            }
+
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int totalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
+            int signingBonusUsd = (int)Math.Round(totalUsd * 0.20);
+            int salaryUsd = totalUsd - signingBonusUsd;
+            float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
+
+            if (!_session.Finance.TrySpend(signingBonusEok))
+            {
+                ShowModal("계약 실패",
+                    "계약금 " + FormatMoney(signingBonusEok) + "을 지불할 현금이 부족합니다.",
+                    "확인");
+                return;
+            }
+
+            candidate.Player.SalaryEok = ForeignPlayerMarket.UsdToEok(salaryUsd);
+            candidate.Player.ContractYears = 1;
+            candidate.Player.IsForeignPlayer = true;
+            candidate.Player.IsAsianQuota = candidate.IsAsianQuota;
+            candidate.Player.ForeignContractTotalUsd = totalUsd;
+
+            _session.Roster.AddToFirstTeam(candidate.Player);
+            _session.ForeignMarket.Remove(candidate);
+
+            ShowForeignPlayerMarket();
+            ShowModal("외국인 선수 계약 완료",
+                candidate.Player.Name + "과 1년 계약했습니다." +
+                "\n구분: " + candidate.QuotaLabel +
+                "\n총액: " + FormatUsd(totalUsd) +
+                "\n연봉: " + FormatMoney(candidate.Player.SalaryEok) +
+                "\n계약금 즉시 지출: " + FormatMoney(signingBonusEok) +
+                "\n선수는 1군 선수단에 합류합니다.",
                 "확인");
         }
 
@@ -1648,8 +1908,9 @@ namespace BaseballDynasty
                 skillText = "수비 적성  " + player.PositionSkillText;
             }
 
+            string nationality = string.IsNullOrWhiteSpace(player.Nationality) ? "" : "  ·  " + player.Nationality;
             string body =
-                player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition +
+                player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
@@ -1803,6 +2064,14 @@ namespace BaseballDynasty
 
             RuntimeUI.Button(dialog.transform, closeText, _accent, Color.white,
                 new Vector2(0.58f, 0.08f), new Vector2(0.92f, 0.22f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private static string FormatUsd(int value)
+        {
+            if (value >= 1000000)
+                return "$" + (value / 1000000f).ToString("0.00") + "M";
+
+            return "$" + (value / 1000f).ToString("0") + "K";
         }
 
         private static string FormatMoney(float value)

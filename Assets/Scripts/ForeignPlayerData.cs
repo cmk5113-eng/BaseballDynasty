@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+
+namespace BaseballDynasty
+{
+    [Serializable]
+    public sealed class ForeignPlayerCandidate
+    {
+        public PlayerData Player;
+        public string SourceLeague;
+        public bool IsAsianQuota;
+        public int AskingTotalUsd;
+        public int ObservationLevel;
+        public int ScoutSeed;
+
+        public string QuotaLabel => IsAsianQuota ? "아시아" : "일반";
+    }
+
+    [Serializable]
+    public sealed class ForeignPlayerMarket
+    {
+        public const int RegularNewContractCapUsd = 1000000;
+        public const int AsianQuotaNewContractCapUsd = 200000;
+        public const int PrototypeExchangeRateKrwPerUsd = 1400;
+
+        public readonly List<ForeignPlayerCandidate> Candidates = new();
+        private int _generation;
+
+        public ForeignPlayerMarket()
+        {
+            Generate(20270401);
+        }
+
+        public static float UsdToEok(int usd)
+        {
+            return usd * PrototypeExchangeRateKrwPerUsd / 100000000f;
+        }
+
+        public void Refresh()
+        {
+            _generation++;
+            Candidates.Clear();
+            Generate(20270401 + _generation * 113);
+        }
+
+        public void Remove(ForeignPlayerCandidate candidate)
+        {
+            Candidates.Remove(candidate);
+        }
+
+        public string GetScoutQualityLabel(int scoutEvaluation)
+        {
+            if (scoutEvaluation >= 88) return "매우 높음";
+            if (scoutEvaluation >= 78) return "높음";
+            if (scoutEvaluation >= 68) return "보통 이상";
+            if (scoutEvaluation >= 58) return "보통";
+            return "낮음";
+        }
+
+        public int GetNegotiatedTotalUsd(ForeignPlayerCandidate candidate, int negotiation)
+        {
+            float discount = (negotiation - 50) * 0.001f;
+            if (discount < 0f) discount = 0f;
+            if (discount > 0.05f) discount = 0.05f;
+
+            int value = (int)Math.Round(candidate.AskingTotalUsd * (1f - discount) / 1000f) * 1000;
+            int cap = candidate.IsAsianQuota ? AsianQuotaNewContractCapUsd : RegularNewContractCapUsd;
+            if (value > cap) value = cap;
+            return value;
+        }
+
+        public bool CanSign(ForeignPlayerCandidate candidate, RosterData roster, out string message)
+        {
+            if (candidate.IsAsianQuota)
+            {
+                if (roster.GetAsianQuotaCount() >= 1)
+                {
+                    message = "아시아쿼터는 이미 1명을 보유하고 있습니다.";
+                    return false;
+                }
+
+                if (candidate.AskingTotalUsd > AsianQuotaNewContractCapUsd)
+                {
+                    message = "아시아쿼터 신규 계약 총액 상한을 초과합니다.";
+                    return false;
+                }
+
+                message = "아시아쿼터 등록 가능";
+                return true;
+            }
+
+            if (roster.GetRegularForeignCount() >= 3)
+            {
+                message = "일반 외국인 선수 3슬롯이 모두 차 있습니다.";
+                return false;
+            }
+
+            if (candidate.Player.IsPitcher && roster.GetRegularForeignPitcherCount() >= 2)
+            {
+                message = "일반 외국인 투수는 최대 2명까지만 보유할 수 있습니다.";
+                return false;
+            }
+
+            if (candidate.AskingTotalUsd > RegularNewContractCapUsd)
+            {
+                message = "신규 일반 외국인 선수 계약 총액 상한을 초과합니다.";
+                return false;
+            }
+
+            message = "일반 외국인 슬롯 등록 가능";
+            return true;
+        }
+
+        public string GetVisibleSummary(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        {
+            var p = candidate.Player;
+            if (p.IsPitcher)
+            {
+                return "구위 " + EstimateGrade(candidate, p.Stuff, scoutEvaluation, 0) +
+                       "  제구 " + EstimateGrade(candidate, p.Control, scoutEvaluation, 1) +
+                       "  구속 " + EstimateGrade(candidate, p.Velocity, scoutEvaluation, 2) +
+                       "  체력 " + EstimateGrade(candidate, p.Stamina, scoutEvaluation, 3);
+            }
+
+            return "컨택 " + EstimateGrade(candidate, p.Contact, scoutEvaluation, 0) +
+                   "  파워 " + EstimateGrade(candidate, p.Power, scoutEvaluation, 1) +
+                   "  선구 " + EstimateGrade(candidate, p.Discipline, scoutEvaluation, 2) +
+                   "  운동 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3);
+        }
+
+        public string GetDetailedReport(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        {
+            var p = candidate.Player;
+            string abilities;
+
+            if (p.IsPitcher)
+            {
+                abilities =
+                    "구위 " + EstimateGrade(candidate, p.Stuff, scoutEvaluation, 0) +
+                    "     제구 " + EstimateGrade(candidate, p.Control, scoutEvaluation, 1) +
+                    "     구속 " + EstimateGrade(candidate, p.Velocity, scoutEvaluation, 2) +
+                    "     체력 " + EstimateGrade(candidate, p.Stamina, scoutEvaluation, 3) +
+                    "\n구종  " + p.PitchSkillText;
+            }
+            else
+            {
+                abilities =
+                    "컨택 " + EstimateGrade(candidate, p.Contact, scoutEvaluation, 0) +
+                    "     파워 " + EstimateGrade(candidate, p.Power, scoutEvaluation, 1) +
+                    "     선구안 " + EstimateGrade(candidate, p.Discipline, scoutEvaluation, 2) +
+                    "     운동능력 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3) +
+                    "\n수비 적성  " + p.PositionSkillText;
+            }
+
+            return "[스카우팅 평가]\n" + abilities +
+                   "\n\n평가 신뢰도: " + GetConfidence(candidate, scoutEvaluation) +
+                   "\n멘탈: " + EstimateTrait(candidate, p.Mental, scoutEvaluation, 9) +
+                   "\n내구성: " + EstimateTrait(candidate, p.Durability, scoutEvaluation, 10) +
+                   "\n적응력: " + EstimateTrait(candidate, p.Adaptability, scoutEvaluation, 11) +
+                   "\n일관성: " + EstimateTrait(candidate, p.Consistency, scoutEvaluation, 12) +
+                   "\n\n※ 해외리그 성적과 환경 차이 때문에 평가가 빗나갈 수 있습니다. 추가 관찰로 오차가 감소합니다.";
+        }
+
+        private string GetConfidence(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        {
+            int score = scoutEvaluation + candidate.ObservationLevel * 12;
+            if (score >= 100) return "매우 높음";
+            if (score >= 84) return "높음";
+            if (score >= 68) return "보통";
+            return "낮음";
+        }
+
+        private string EstimateTrait(ForeignPlayerCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            int estimate = Estimate(candidate, actual, scoutEvaluation, slot);
+            if (estimate >= 82) return "매우 좋음";
+            if (estimate >= 70) return "좋은 편";
+            if (estimate >= 58) return "보통";
+            if (estimate >= 46) return "다소 낮음";
+            return "낮음";
+        }
+
+        private string EstimateGrade(ForeignPlayerCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            return candidate.Player.GetGrade(Estimate(candidate, actual, scoutEvaluation, slot));
+        }
+
+        private int Estimate(ForeignPlayerCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            int error = 13 - (scoutEvaluation - 45) / 6 - candidate.ObservationLevel * 4;
+            if (error < 2) error = 2;
+            if (error > 14) error = 14;
+
+            var rng = new Random(candidate.ScoutSeed + slot * 157 + candidate.ObservationLevel * 1009);
+            int estimate = actual + rng.Next(-error, error + 1);
+            if (estimate < 35) estimate = 35;
+            if (estimate > 97) estimate = 97;
+            return estimate;
+        }
+
+        private void Generate(int seed)
+        {
+            var rng = new Random(seed);
+
+            string[] regularNames =
+            {
+                "Ethan Miller", "Marco Rivera", "Tyler Brooks", "Luis Castillo",
+                "Jordan Hayes", "Carlos Mendez", "Ryan Walker", "Diego Santos",
+                "Noah Bennett", "Victor Ramirez", "Logan Price", "Mateo Cruz"
+            };
+            string[] regularNations =
+            {
+                "미국", "도미니카공화국", "미국", "베네수엘라",
+                "미국", "도미니카공화국", "미국", "베네수엘라",
+                "미국", "도미니카공화국", "미국", "쿠바"
+            };
+            string[] regularLeagues = { "AAA", "AAA", "AA", "멕시칸리그", "AAA", "AAA", "AA", "멕시칸리그", "AAA", "AAA", "AA", "독립리그" };
+
+            for (int i = 0; i < 12; i++)
+            {
+                bool pitcher = i < 6;
+                var p = CreateForeignPlayer(rng, regularNames[i], regularNations[i], pitcher, false, i);
+                int asking = rng.Next(650, 1001) * 1000;
+
+                Candidates.Add(new ForeignPlayerCandidate
+                {
+                    Player = p,
+                    SourceLeague = regularLeagues[i],
+                    IsAsianQuota = false,
+                    AskingTotalUsd = asking,
+                    ObservationLevel = 0,
+                    ScoutSeed = seed + i * 431
+                });
+            }
+
+            string[] asiaNames =
+            {
+                "Sota Nakamura", "Kaito Ishikawa", "Ren Takahashi",
+                "Wei-Chen Lin", "Yu-Hao Chen", "Jack Wilson"
+            };
+            string[] asiaNations = { "일본", "일본", "일본", "대만", "대만", "호주" };
+            string[] asiaLeagues = { "NPB", "NPB 2군", "일본 독립리그", "CPBL", "CPBL", "ABL" };
+
+            for (int i = 0; i < 6; i++)
+            {
+                bool pitcher = i < 3 || i == 5;
+                var p = CreateForeignPlayer(rng, asiaNames[i], asiaNations[i], pitcher, true, i + 20);
+                int asking = rng.Next(120, 201) * 1000;
+
+                Candidates.Add(new ForeignPlayerCandidate
+                {
+                    Player = p,
+                    SourceLeague = asiaLeagues[i],
+                    IsAsianQuota = true,
+                    AskingTotalUsd = asking,
+                    ObservationLevel = 0,
+                    ScoutSeed = seed + 7000 + i * 503
+                });
+            }
+        }
+
+        private PlayerData CreateForeignPlayer(Random rng, string name, string nationality, bool pitcher, bool asian, int index)
+        {
+            int min = asian ? 60 : 68;
+            int max = asian ? 86 : 94;
+
+            var p = new PlayerData
+            {
+                Name = name,
+                Nationality = nationality,
+                Age = rng.Next(asian ? 23 : 25, asian ? 34 : 35),
+                Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter,
+                ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
+                BatSide = rng.NextDouble() < 0.50 ? "우" : "좌",
+                Mental = rng.Next(58, 92),
+                Durability = rng.Next(48, 94),
+                Recovery = rng.Next(50, 94),
+                Professionalism = rng.Next(48, 94),
+                Growth = rng.Next(asian ? 52 : 45, 91),
+                Consistency = rng.Next(50, 94),
+                Clutch = rng.Next(48, 92),
+                Teamwork = rng.Next(50, 92),
+                Adaptability = rng.Next(44, 94),
+                IsForeignPlayer = true,
+                IsAsianQuota = asian
+            };
+
+            string[] pitches = { "슬라이더", "커브", "체인지업", "스플리터", "커터", "투심" };
+            string[] hitterPos = { "1B", "2B", "3B", "SS", "LF", "CF", "RF", "C" };
+
+            if (pitcher)
+            {
+                p.PrimaryPosition = index % 4 == 0 ? "RP" : "SP";
+                p.Stuff = rng.Next(min, max + 1);
+                p.Control = rng.Next(min - 5, max);
+                p.Velocity = rng.Next(min - 3, max + 1);
+                p.Stamina = p.PrimaryPosition == "SP" ? rng.Next(min, max + 1) : rng.Next(min - 8, max - 1);
+                p.PitchSkills.Add("포심 " + p.GetGrade(Clamp(p.Stuff + rng.Next(-3, 8))));
+                p.PitchSkills.Add(pitches[index % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-7, 7))));
+                p.PitchSkills.Add(pitches[(index + 2) % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-10, 5))));
+                p.PositionSkills.Add(p.PrimaryPosition + " A");
+            }
+            else
+            {
+                string pos = hitterPos[index % hitterPos.Length];
+                p.PrimaryPosition = pos;
+                p.Contact = rng.Next(min, max + 1);
+                p.Power = rng.Next(min - 4, max + 1);
+                p.Discipline = rng.Next(min - 5, max);
+                p.Athleticism = rng.Next(min - 5, max + 1);
+                p.PositionSkills.Add(pos + " A");
+
+                if (pos == "LF") p.PositionSkills.Add("RF B");
+                else if (pos == "CF") p.PositionSkills.Add("RF B");
+                else if (pos == "SS") p.PositionSkills.Add("2B B");
+                else if (pos == "3B") p.PositionSkills.Add("1B B");
+            }
+
+            return p;
+        }
+
+        private static int Clamp(int value)
+        {
+            if (value < 35) return 35;
+            if (value > 97) return 97;
+            return value;
+        }
+    }
+}

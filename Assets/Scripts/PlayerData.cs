@@ -27,6 +27,10 @@ namespace BaseballDynasty
         public string BatSide;
         public float SalaryEok;
         public int ContractYears;
+        public string Nationality = "";
+        public bool IsForeignPlayer;
+        public bool IsAsianQuota;
+        public int ForeignContractTotalUsd;
 
         // 타자 기본 능력 4
         public int Contact;
@@ -155,16 +159,62 @@ namespace BaseballDynasty
 
         public void AddToSecondTeam(PlayerData player)
         {
-            int maxNumber = 0;
+            player.JerseyNumber = GetNextJerseyNumber();
+            SecondTeam.Add(player);
+        }
 
+        public void AddToFirstTeam(PlayerData player)
+        {
+            player.JerseyNumber = GetNextJerseyNumber();
+            FirstTeam.Add(player);
+        }
+
+        public int GetRegularForeignCount()
+        {
+            int count = 0;
+            CountForeign(FirstTeam, false, false, ref count);
+            CountForeign(SecondTeam, false, false, ref count);
+            return count;
+        }
+
+        public int GetRegularForeignPitcherCount()
+        {
+            int count = 0;
+            CountForeign(FirstTeam, false, true, ref count);
+            CountForeign(SecondTeam, false, true, ref count);
+            return count;
+        }
+
+        public int GetAsianQuotaCount()
+        {
+            int count = 0;
+            foreach (var p in FirstTeam)
+                if (p.IsForeignPlayer && p.IsAsianQuota) count++;
+            foreach (var p in SecondTeam)
+                if (p.IsForeignPlayer && p.IsAsianQuota) count++;
+            return count;
+        }
+
+        private int GetNextJerseyNumber()
+        {
+            int maxNumber = 0;
             foreach (var item in FirstTeam)
                 if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
-
             foreach (var item in SecondTeam)
                 if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
+            return maxNumber + 1;
+        }
 
-            player.JerseyNumber = maxNumber + 1;
-            SecondTeam.Add(player);
+        private static void CountForeign(List<PlayerData> players, bool asian, bool pitchersOnly, ref int count)
+        {
+            foreach (var p in players)
+            {
+                if (!p.IsForeignPlayer || p.IsAsianQuota != asian)
+                    continue;
+                if (pitchersOnly && !p.IsPitcher)
+                    continue;
+                count++;
+            }
         }
     }
 
