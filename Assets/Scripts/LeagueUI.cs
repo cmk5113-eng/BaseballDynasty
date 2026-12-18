@@ -163,8 +163,8 @@ namespace BaseballDynasty
             var played = games.Where(g => g.Played).ToList();
             TradeLabel(parent, played.Count(g => g.ResultFor(0) > 0) + "승 " + played.Count(g => g.ResultFor(0) < 0) + "패 " +
                 played.Count(g => g.ResultFor(0) == 0) + "무", 22, _green, 0.77f, 0.66f, 0.965f, 0.718f, true);
-            string[] heads = { "일자", "상대 구단", "구분", "스코어", "결과", "안타 (우리/상대)" };
-            float[] bounds = { 0, .17f, .42f, .53f, .70f, .80f, 1f };
+            string[] heads = { "일자", "상대 구단", "구분", "스코어", "결과", "안타", "관중" };
+            float[] bounds = { 0, .13f, .36f, .46f, .60f, .69f, .82f, 1f };
             var content = LeagueTable(parent, heads, bounds, games.Count, 0.65f);
             for (int i = 0; i < games.Count; i++)
             {
@@ -172,7 +172,8 @@ namespace BaseballDynasty
                 string score = g.Played ? (home ? g.HomeRuns + " : " + g.AwayRuns : g.AwayRuns + " : " + g.HomeRuns) : "예정";
                 string result = !g.Played ? "-" : g.ResultFor(0) > 0 ? "승" : g.ResultFor(0) < 0 ? "패" : "무";
                 string[] values = { g.Date.ToString("MM.dd"), LeagueName(home ? g.Away : g.Home), home ? "홈" : "원정", score, result,
-                    g.Played ? (home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-" };
+                    g.Played ? (home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
+                    g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : "") };
                 var row = LeagueRow(content, i, g.Played && g.ResultFor(0) > 0, g.Played ? (Action)(() => ShowBoxScore(g)) : null);
                 LeagueColumns(row.transform, values, bounds);
             }
@@ -357,7 +358,9 @@ namespace BaseballDynasty
             var dialog = RosterDialog("BoxScore", 0.08f, 0.06f);
             TradeLabel(dialog.transform, LeagueName(game.Away) + "  " + game.AwayRuns + " : " + game.HomeRuns + "  " + LeagueName(game.Home),
                 37, _white, 0.04f, 0.91f, 0.96f, 0.98f, true);
-            TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료"),
+            string attendance = game.Business == null ? "" : "  ·  관중 " + game.Business.Attendance.ToString("N0") + "명" +
+                (game.Business.SoldOut ? " (매진)" : "") + "  /  입장수익 " + game.Business.TicketRevenueEok.ToString("0.00") + "억";
+            TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료") + attendance,
                 21, _muted, 0.04f, 0.86f, 0.96f, 0.91f);
             var score = RuntimeUI.Panel(dialog.transform, "LineScore", _panel2, new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.85f), Vector2.zero, Vector2.zero);
             int actualInnings = game.Forfeit ? 9 : Math.Max(9, game.AwayInnings.Count);

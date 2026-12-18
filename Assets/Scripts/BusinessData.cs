@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public enum SponsorSlot { Main, Uniform, Regional }
+
+    public sealed class ClubBusiness
+    {
+        public int ClubId, Capacity, TicketPriceWon;
+        public float Fans, Popularity, Loyalty;
+        private readonly Queue<float> _results = new();
+        public float RecentForm => _results.Count == 0 ? 0.5f : _results.Average();
+        public void AddResult(float value)
+        {
+            _results.Enqueue(value);
+            if (_results.Count > 10) _results.Dequeue();
+        }
+        public int FanCount => (int)Math.Round(Fans);
+    }
+
+    public sealed class BusinessMonth
+    {
+        public int Year, Month, ClubId, HomeGames, AwayGames, Attendance, SeatsOffered, Sellouts;
+        public float TicketRevenueEok, MerchandiseRevenueEok, SponsorFixedEok, SponsorBonusEok;
+        public float MarketingExpenseEok, CampaignExpenseEok, MatchdayExpenseEok, TravelExpenseEok;
+        public int FansEnd;
+        public float PopularityEnd, LoyaltyEnd;
+        public float SponsorshipRevenueEok => SponsorFixedEok + SponsorBonusEok;
+        public int AverageAttendance => HomeGames == 0 ? 0 : (int)Math.Round((double)Attendance / HomeGames);
+        public float Occupancy => SeatsOffered == 0 ? 0 : (float)Attendance / SeatsOffered;
+        public BusinessMonth Copy() => (BusinessMonth)MemberwiseClone();
+        public void Add(BusinessMonth other)
+        {
+            HomeGames += other.HomeGames; AwayGames += other.AwayGames;
+            Attendance += other.Attendance; SeatsOffered += other.SeatsOffered; Sellouts += other.Sellouts;
+            TicketRevenueEok += other.TicketRevenueEok; MerchandiseRevenueEok += other.MerchandiseRevenueEok;
+            SponsorFixedEok += other.SponsorFixedEok; SponsorBonusEok += other.SponsorBonusEok;
+            MarketingExpenseEok += other.MarketingExpenseEok; CampaignExpenseEok += other.CampaignExpenseEok;
+            MatchdayExpenseEok += other.MatchdayExpenseEok; TravelExpenseEok += other.TravelExpenseEok;
+            FansEnd = other.FansEnd; PopularityEnd = other.PopularityEnd; LoyaltyEnd = other.LoyaltyEnd;
+        }
+    }
+
+    public sealed class MatchBusinessRecord
+    {
+        public int Attendance, Capacity, AverageTicketWon;
+        public float TicketRevenueEok, MerchandiseRevenueEok, SponsorBonusEok, MatchdayExpenseEok, AwayExpenseEok;
+        public bool SoldOut => Capacity > 0 && Attendance == Capacity;
+    }
+
+    public sealed class SponsorOffer
+    {
+        public SponsorSlot Slot;
+        public string Brand, Strategy;
+        public int Months, AttendanceThreshold;
+        public float MonthlyGuaranteeEok, AttendanceBonusEok;
+    }
+
+    public sealed class SponsorContract
+    {
+        public SponsorOffer Terms;
+        public DateTime Start, End;
+        public bool Active(DateTime date) => date >= Start && date < End;
+        public float FixedReceivedEok, BonusReceivedEok;
+    }
+
+    public sealed class MarketingCampaign
+    {
+        public string Name, Description;
+        public float CostEok, DemandBonus, TicketMultiplier, MerchandiseMultiplier, LoyaltyBonus;
+    }
+
+    public sealed class ActiveCampaign
+    {
+        public MarketingCampaign Terms;
+        public DateTime Start, End;
+        public bool Active(DateTime date) => date >= Start && date < End;
+    }
+
+    // 경기별 수익과 기간별 발생 비용을 원 단위에서 억 원으로 환산하는 가상 구단 사업 모델.
+    public sealed class BusinessData
+    {
+        public const float WonPerEok = 100000000f;
+        public readonly List<ClubBusiness> Clubs = new();
+        public readonly List<SponsorContract> Contracts = new();
+        public readonly List<ActiveCampaign> CampaignHistory = new();
+        public DateTime Cursor { get; private set; }
+        public ClubBusiness Own => Clubs[0];
+        public ActiveCampaign Campaign => CampaignHistory.LastOrDefault(x => x.Active(Cursor));
+        private readonly Dictionary<(int Year, int Month, int Club), BusinessMonth> _months = new();
+        private readonly Dictionary<(int Year, int Month, SponsorSlot Slot), List<SponsorOffer>> _offers = new();
+        private readonly LeagueSimulation _league;
+        private readonly FinanceData _finance;
+        private readonly StaffData _staff;
+        private readonly Random _rng = new Random(6152027);
+        public readonly MarketingCampaign[] Campaigns =
+        {
+            new MarketingCampaign { Name = "패밀리 위크", Description = "가족 관람 할인 / 관중 증가", CostEok = 0.65f, DemandBonus = 0.10f, TicketMultiplier = 0.90f, MerchandiseMultiplier = 1.05f, LoyaltyBonus = 0.30f },
+            new MarketingCampaign { Name = "굿즈 위크", Description = "한정 상품 / 상품 매출 증가", CostEok = 0.95f, DemandBonus = 0.07f, TicketMultiplier = 1f, MerchandiseMultiplier = 1.50f, LoyaltyBonus = 0.12f },
+            new MarketingCampaign { Name = "지역 팬 축제", Description = "지역 행사 / 팬 충성도 증가", CostEok = 0.80f, DemandBonus = 0.13f, TicketMultiplier = 1f, MerchandiseMultiplier = 1.10f, LoyaltyBonus = 0.48f }
+        };
+
+        public BusinessData(LeagueSimulation league, FinanceData finance, StaffData staff, DateTime start)
+        {
+            _league = league; _finance = finance; _staff = staff; Cursor = start.Date;
+            int[] capacities = { 24000, 25000, 22000, 17500, 28000, 21000, 16000, 23000, 19000, 26000 };
+            for (int i = 0; i < league.Clubs.Count; i++)
+            {
+                Clubs.Add(new ClubBusiness {
+                    ClubId = i, Capacity = capacities[i], TicketPriceWon = i == 0 ? 13000 : 12000 + _rng.Next(0, 5) * 1000,
+                    Fans = i == 0 ? 128000 : _rng.Next(90000, 235001), Popularity = i == 0 ? 52 : _rng.Next(41, 71),
+                    Loyalty = i == 0 ? 60 : _rng.Next(48, 77)
+                });
+            }
+            // 기본 계약 두 건. 지역 스폰서는 공석이므로 게임 시작 직후 직접 영입 가능.
+            InitialContract(SponsorSlot.Main, "미래산업", 3.2f, 12, start);
+            InitialContract(SponsorSlot.Uniform, "온빛스포츠", 1.5f, 6, start);
+        }
+
+        private void InitialContract(SponsorSlot slot, string name, float fee, int months, DateTime start)
+        {
+            Contracts.Add(new SponsorContract {
+                Terms = new SponsorOffer { Slot = slot, Brand = name, Strategy = "기존 계약", Months = months, MonthlyGuaranteeEok = fee },
+                Start = start.Date, End = start.Date.AddMonths(months)
+            });
+        }
+
+        public static string SlotName(SponsorSlot slot) => slot == SponsorSlot.Main ? "메인 스폰서" : slot == SponsorSlot.Uniform ? "유니폼 스폰서" : "지역 스폰서";
+        private static float Clamp(float x, float low, float high) => Math.Max(low, Math.Min(high, x));
+        public SponsorContract ActiveSponsor(SponsorSlot slot, DateTime date) => Contracts.LastOrDefault(s => s.Terms.Slot == slot && s.Active(date));
+        public IEnumerable<SponsorContract> ActiveSponsors(DateTime date) => Contracts.Where(s => s.Active(date));
+        private ActiveCampaign CampaignAt(DateTime date) => CampaignHistory.LastOrDefault(s => s.Active(date));
+        public float MonthlyMarketingBudget => _finance.MonthlyMarketingExpenseEok;
+
+        public bool SetTicketPrice(int won)
+        {
+            if (won < 8000 || won > 30000 || won % 1000 != 0) return false;
+            Own.TicketPriceWon = won; return true;
+        }
+        public bool SetMarketingBudget(float amount)
+        {
+            if (amount < 0.5f || amount > 5f) return false;
+            _finance.MonthlyMarketingExpenseEok = (float)Math.Round(amount, 1); return true;
+        }
+
+        public bool TryLaunchCampaign(MarketingCampaign terms, DateTime date, out string reason)
+        {
+            reason = "";
+            if (date.Date != Cursor || !Campaigns.Contains(terms)) { reason = "현재 선택할 수 없는 행사입니다."; return false; }
+            if (Campaign != null) { reason = "이미 진행 중인 캠페인이 있습니다."; return false; }
+            // 집행 비용은 해당 월의 발생 비용으로 인식하고 월말 한 번만 현금에 반영.
+            if (_finance.CashEok < Month(date.Year, date.Month, 0).CampaignExpenseEok + terms.CostEok)
+            { reason = "행사 비용을 부담할 현금이 부족합니다."; return false; }
+            CampaignHistory.Add(new ActiveCampaign { Terms = terms, Start = date.Date, End = date.Date.AddDays(14) });
+            Month(date.Year, date.Month, 0).CampaignExpenseEok += terms.CostEok;
+            return true;
+        }
+
+        public IReadOnlyList<SponsorOffer> GetOffers(SponsorSlot slot, DateTime date)
+        {
+            var key = (date.Year, date.Month, slot);
+            if (_offers.TryGetValue(key, out var list)) return list;
+            float baseline = slot == SponsorSlot.Main ? 3.4f : slot == SponsorSlot.Uniform ? 1.8f : 0.85f;
+            float negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
+            float brand = Clamp(0.62f + Own.Popularity * 0.006f + Own.Loyalty * 0.003f +
+                (Own.FanCount - 128000) / 650000f + (negotiation - 50f) * 0.003f + (Own.RecentForm - 0.5f) * 0.18f, 0.6f, 2.0f);
+            string[][] brands = { new[] { "한울금융", "라온모빌리티", "누리테크" }, new[] { "파인스포츠", "블루웨이브", "에버핏" }, new[] { "우리동네상회", "해온식품", "도시문화재단" } };
+            string[] names = brands[(int)slot];
+            int threshold = (int)Math.Round(Own.Capacity * 0.68f / 1000f) * 1000;
+            list = new List<SponsorOffer> {
+                new SponsorOffer { Slot = slot, Brand = names[0], Strategy = "안정형", Months = 24, MonthlyGuaranteeEok = Round(baseline * brand * 0.92f) },
+                new SponsorOffer { Slot = slot, Brand = names[1], Strategy = "단기 고정형", Months = 12, MonthlyGuaranteeEok = Round(baseline * brand * 1.04f) },
+                new SponsorOffer { Slot = slot, Brand = names[2], Strategy = "성과형", Months = 12, MonthlyGuaranteeEok = Round(baseline * brand * 0.72f),
+                    AttendanceThreshold = threshold, AttendanceBonusEok = Round(baseline * brand * 0.10f) }
+            };
+            _offers[key] = list; return list;
+        }
+        private static float Round(float v) => (float)Math.Round(v, 2);
+
+        public bool TrySign(SponsorOffer offer, DateTime date, out string reason)
+        {
+            reason = "";
+            if (offer == null || date.Date != Cursor || !GetOffers(offer.Slot, date).Contains(offer))
+            { reason = "현재 유효한 계약 제안이 아닙니다."; return false; }
+            if (ActiveSponsor(offer.Slot, date) != null)
+            { reason = "기존 계약이 끝난 후 새 계약을 체결할 수 있습니다."; return false; }
+            Contracts.Add(new SponsorContract { Terms = offer, Start = date.Date, End = date.Date.AddMonths(offer.Months) });
+            return true;
+        }
+
+        private BusinessMonth Month(int year, int month, int club)
+        {
+            var key = (year, month, club);
+            if (!_months.TryGetValue(key, out var entry))
+            {
+                entry = new BusinessMonth { Year = year, Month = month, ClubId = club };
+                _months.Add(key, entry); Snapshot(entry, Clubs[club]);
+            }
+            return entry;
+        }
+
+        public BusinessMonth ActualMonth(int year, int month, int club = 0)
+            => _months.TryGetValue((year, month, club), out var entry) ? entry.Copy() : new BusinessMonth { Year = year, Month = month, ClubId = club };
+
+        public BusinessMonth YearTotals(int year, int club = 0)
+        {
+            var total = new BusinessMonth { Year = year, ClubId = club };
+            foreach (var month in _months.Values.Where(x => x.Year == year && x.ClubId == club).OrderBy(x => x.Month)) total.Add(month);
+            return total;
+        }
+
+        private static void Snapshot(BusinessMonth month, ClubBusiness club)
+        {
+            month.FansEnd = club.FanCount; month.PopularityEnd = club.Popularity; month.LoyaltyEnd = club.Loyalty;
+        }
+        private static float BaseMerchandise(ClubBusiness club) => 0.55f + club.FanCount / 250000f + club.Loyalty * 0.004f;
+
+        public void AdvanceTo(DateTime until)
+        {
+            until = until.Date;
+            while (Cursor < until)
+            {
+                DateTime day = Cursor;
+                int days = DateTime.DaysInMonth(day.Year, day.Month);
+                foreach (var club in Clubs)
+                {
+                    var entry = Month(day.Year, day.Month, club.ClubId);
+                    float budget = club.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
+                    var campaign = club.ClubId == 0 ? CampaignAt(day) : null;
+                    entry.MarketingExpenseEok += budget / days;
+                    entry.MerchandiseRevenueEok += BaseMerchandise(club) / days;
+                    entry.TravelExpenseEok += 0.22f / days;
+                    if (club.ClubId == 0)
+                    {
+                        foreach (var contract in ActiveSponsors(day))
+                        {
+                            float payment = contract.Terms.MonthlyGuaranteeEok / days;
+                            entry.SponsorFixedEok += payment; contract.FixedReceivedEok += payment;
+                        }
+                    }
+                    // 마케팅 집행은 매일 누적. 저예산은 느린 이탈, 과도한 지출은 체감효과.
+                    float effect = (float)Math.Sqrt(budget) - 1.20f;
+                    club.Popularity = Clamp(club.Popularity + effect * 0.055f + (campaign != null ? 0.025f : 0f), 10, 100);
+                    club.Loyalty = Clamp(club.Loyalty + effect * 0.035f + (campaign != null ? 0.04f : 0f), 10, 100);
+                    club.Fans = Clamp(club.Fans + effect * 130f + (campaign != null ? 55 : 0), 30000, 650000);
+                    Snapshot(entry, club);
+                }
+                Cursor = Cursor.AddDays(1);
+            }
+        }
+
+        private MatchBusinessRecord EstimateMatch(BallGame game, float noise)
+        {
+            var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
+            var campaign = home.ClubId == 0 ? CampaignAt(game.Date) : null;
+            float budget = home.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
+            int price = (int)Math.Round(home.TicketPriceWon * (campaign?.Terms.TicketMultiplier ?? 1f));
+            bool weekend = game.Date.DayOfWeek == DayOfWeek.Saturday || game.Date.DayOfWeek == DayOfWeek.Sunday;
+            float postseason = game.PostseasonStage == 3 ? 0.38f : game.PostseasonStage != -1 ? 0.24f : 0f;
+            float demand = 0.155f + home.Popularity * 0.0031f + home.Loyalty * 0.0026f + home.FanCount / 2200000f
+                + (home.RecentForm - 0.5f) * 0.20f + (away.Popularity - 50f) * 0.0015f
+                + (weekend ? 0.125f : 0f) + postseason + (game.Date.Month == 3 ? 0.07f : 0f)
+                + ((float)Math.Sqrt(budget) - 1.2f) * 0.045f + (campaign?.Terms.DemandBonus ?? 0f) + noise;
+            float elasticity = price > 13000 ? 1.15f : 0.65f;
+            demand *= (float)Math.Pow(13000f / Math.Max(1, price), elasticity);
+            int fans = game.Forfeit ? 0 : (int)Math.Round(home.Capacity * Clamp(demand, 0.06f, 1f));
+            float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
+            return new MatchBusinessRecord {
+                Attendance = fans, Capacity = home.Capacity, AverageTicketWon = price,
+                TicketRevenueEok = fans * (float)price / WonPerEok, MerchandiseRevenueEok = merch,
+                MatchdayExpenseEok = game.Forfeit ? 0.06f : 0.10f + fans * 850f / WonPerEok,
+                AwayExpenseEok = 0.11f
+            };
+        }
+
+        private static void ApplyHome(BusinessMonth month, MatchBusinessRecord record)
+        {
+            month.HomeGames++; month.Attendance += record.Attendance; month.SeatsOffered += record.Capacity;
+            if (record.SoldOut) month.Sellouts++;
+            month.TicketRevenueEok += record.TicketRevenueEok; month.MerchandiseRevenueEok += record.MerchandiseRevenueEok;
+            month.MatchdayExpenseEok += record.MatchdayExpenseEok; month.SponsorBonusEok += record.SponsorBonusEok;
+        }
+
+        public void RecordGame(BallGame game)
+        {
+            if (game.Business != null) return;
+            AdvanceTo(game.Date);
+            var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
+            var record = EstimateMatch(game, (float)(_rng.NextDouble() * 0.10 - 0.05));
+            if (home.ClubId == 0)
+                foreach (var contract in ActiveSponsors(game.Date))
+                    if (contract.Terms.AttendanceBonusEok > 0 && record.Attendance >= contract.Terms.AttendanceThreshold)
+                    {
+                        record.SponsorBonusEok += contract.Terms.AttendanceBonusEok;
+                        contract.BonusReceivedEok += contract.Terms.AttendanceBonusEok;
+                    }
+            game.Business = record;
+            var hm = Month(game.Date.Year, game.Date.Month, home.ClubId); var am = Month(game.Date.Year, game.Date.Month, away.ClubId);
+            ApplyHome(hm, record); am.AwayGames++; am.TravelExpenseEok += record.AwayExpenseEok;
+            int outcome = Math.Sign(game.HomeRuns - game.AwayRuns);
+            ApplyResult(home, outcome, game, true, record);
+            ApplyResult(away, -outcome, game, false, record);
+            Snapshot(hm, home); Snapshot(am, away);
+        }
+
+        private void ApplyResult(ClubBusiness club, int outcome, BallGame game, bool home, MatchBusinessRecord record)
+        {
+            club.AddResult(outcome > 0 ? 1f : outcome < 0 ? 0f : 0.5f);
+            float intensity = game.PostseasonStage == 3 ? 2.1f : game.PostseasonStage != -1 ? 1.5f : 1f;
+            float performance = outcome > 0 ? 0.26f : outcome < 0 ? -0.22f : 0.01f;
+            float satisfaction = home && !game.Forfeit ? Clamp((13000 - record.AverageTicketWon) / 22000f, -0.60f, 0.25f) : 0f;
+            float promotion = home && club.ClubId == 0 && !game.Forfeit ? CampaignAt(game.Date)?.Terms.LoyaltyBonus ?? 0f : 0f;
+            if (game.Forfeit) performance -= 0.35f;
+            club.Popularity = Clamp(club.Popularity + performance * intensity, 10, 100);
+            club.Loyalty = Clamp(club.Loyalty + performance * intensity * 0.55f + satisfaction * 0.16f + promotion, 10, 100);
+            club.Fans = Clamp(club.Fans + performance * intensity * 850f + satisfaction * 90f + promotion * 160f +
+                ((club.RecentForm - 0.5f) * 90f), 30000, 650000);
+        }
+
+        // 결산된 발생액을 복사하고 미진행일만 추정한다. 예측 계산은 RNG/원장/현금을 변경하지 않는다.
+        public BusinessMonth ForecastMonth(int year, int month)
+        {
+            BusinessMonth result = ActualMonth(year, month);
+            DateTime start = new DateTime(year, month, 1), end = start.AddMonths(1);
+            DateTime first = Cursor > start ? Cursor : start;
+            if (first >= end) return result;
+            int days = DateTime.DaysInMonth(year, month);
+            for (var day = first; day < end; day = day.AddDays(1))
+            {
+                result.MerchandiseRevenueEok += BaseMerchandise(Own) / days;
+                result.MarketingExpenseEok += MonthlyMarketingBudget / days;
+                result.TravelExpenseEok += 0.22f / days;
+                result.SponsorFixedEok += ActiveSponsors(day).Sum(s => s.Terms.MonthlyGuaranteeEok / days);
+            }
+            var season = _league.Seasons.FirstOrDefault(s => s.Year == year);
+            if (season == null) return result;
+            var games = season.Schedule.Where(g => g.Involves(0) && g.Business == null && g.Date >= first && g.Date < end).ToList();
+            var bracket = season.Postseason;
+            // 아직 확정되지 않은 포스트시즌 후속 경기는 예측에 포함하지 않는다.
+            var next = bracket == null || bracket.Complete ? null : bracket.NextTiebreaker ?? bracket.Current?.NextGame;
+            if (next != null && next.Involves(0) && next.Business == null && next.Date >= first && next.Date < end) games.Add(next);
+            foreach (var game in games)
+            {
+                var record = EstimateMatch(game, 0f);
+                if (game.Home.Id == 0)
+                {
+                    record.SponsorBonusEok = ActiveSponsors(game.Date).Where(s => s.Terms.AttendanceBonusEok > 0 && record.Attendance >= s.Terms.AttendanceThreshold)
+                        .Sum(s => s.Terms.AttendanceBonusEok);
+                    ApplyHome(result, record);
+                }
+                else { result.AwayGames++; result.TravelExpenseEok += record.AwayExpenseEok; }
+            }
+            return result;
+        }
+
+        public MatchBusinessRecord ForecastNextHome(DateTime date)
+        {
+            var season = _league.Seasons.FirstOrDefault(s => s.Year == date.Year);
+            if (season == null) return null;
+            var next = season.Schedule.FirstOrDefault(g => g.Home.Id == 0 && g.Business == null && g.Date >= date);
+            if (next == null && season.Postseason != null && !season.Postseason.Complete)
+            {
+                var candidate = season.Postseason.NextTiebreaker ?? season.Postseason.Current?.NextGame;
+                if (candidate != null && candidate.Home.Id == 0) next = candidate;
+            }
+            return next == null ? null : EstimateMatch(next, 0f);
+        }
+    }
+}

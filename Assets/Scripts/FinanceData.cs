@@ -13,12 +13,18 @@ namespace BaseballDynasty
         public float BroadcastingRevenueEok;
         public float SponsorshipRevenueEok;
         public float MerchandiseRevenueEok;
+        public float SponsorFixedRevenueEok, SponsorBonusRevenueEok;
+        public int HomeGames, AwayGames, Attendance, AverageAttendance, Sellouts;
+        public float Occupancy;
+        public int FansEnd;
+        public float PopularityEnd, LoyaltyEnd;
 
         public float PlayerPayrollExpenseEok;
         public float FrontOfficeExpenseEok;
         public float FacilityExpenseEok;
         public float MarketingExpenseEok;
         public float TravelExpenseEok;
+        public float CampaignExpenseEok, MatchdayExpenseEok;
 
         public float TotalRevenueEok;
         public float TotalExpenseEok;
@@ -44,6 +50,7 @@ namespace BaseballDynasty
         public float MonthlyMarketingExpenseEok = 1.8f;
 
         public readonly List<MonthlyFinanceReport> Reports = new();
+        public BusinessData Business { get; set; }
 
         public float GetAnnualPlayerPayroll(RosterData roster)
         {
@@ -88,6 +95,13 @@ namespace BaseballDynasty
             return Reports[Reports.Count - 1];
         }
 
+        public MonthlyFinanceReport GetReport(int year, int month)
+        {
+            foreach (var report in Reports)
+                if (report.Year == year && report.Month == month) return report;
+            return null;
+        }
+
         public float GetYearNetIncome(int year)
         {
             float total = 0f;
@@ -109,7 +123,7 @@ namespace BaseballDynasty
         {
             float total = 0f;
             for (int month = 1; month <= 12; month++)
-                total += CalculateMonth(year, month, roster, staff, false).NetIncomeEok;
+                total += (GetReport(year, month) ?? CalculateMonth(year, month, roster, staff, false)).NetIncomeEok;
 
             return total;
         }
@@ -159,6 +173,15 @@ namespace BaseballDynasty
 
             float payroll = GetPlayerPayrollForYear(roster, year) / 12f;
             float travel = regularSeason ? 1.9f : 0.4f;
+            // 실제 월은 원장에 기록된 발생액, 전망은 확정 일정과 현재 가격/계약 조건으로 추정.
+            BusinessMonth business = Business == null ? null : applyCash ? Business.ActualMonth(year, month) : Business.ForecastMonth(year, month);
+            if (business != null)
+            {
+                ticketRevenue = business.TicketRevenueEok;
+                sponsorshipRevenue = business.SponsorshipRevenueEok;
+                merchandiseRevenue = business.MerchandiseRevenueEok;
+                travel = business.TravelExpenseEok;
+            }
 
             var report = new MonthlyFinanceReport
             {
@@ -169,11 +192,19 @@ namespace BaseballDynasty
                 BroadcastingRevenueEok = broadcastingRevenue,
                 SponsorshipRevenueEok = sponsorshipRevenue,
                 MerchandiseRevenueEok = merchandiseRevenue,
+                SponsorFixedRevenueEok = business?.SponsorFixedEok ?? sponsorshipRevenue,
+                SponsorBonusRevenueEok = business?.SponsorBonusEok ?? 0f,
+                HomeGames = business?.HomeGames ?? 0, AwayGames = business?.AwayGames ?? 0,
+                Attendance = business?.Attendance ?? 0, AverageAttendance = business?.AverageAttendance ?? 0,
+                Sellouts = business?.Sellouts ?? 0, Occupancy = business?.Occupancy ?? 0f,
+                FansEnd = business?.FansEnd ?? 0, PopularityEnd = business?.PopularityEnd ?? 0f, LoyaltyEnd = business?.LoyaltyEnd ?? 0f,
 
                 PlayerPayrollExpenseEok = payroll,
                 FrontOfficeExpenseEok = GetMonthlyStaffAndFrontOfficeExpense(staff),
                 FacilityExpenseEok = MonthlyFacilityExpenseEok,
-                MarketingExpenseEok = MonthlyMarketingExpenseEok,
+                MarketingExpenseEok = business?.MarketingExpenseEok ?? MonthlyMarketingExpenseEok,
+                CampaignExpenseEok = business?.CampaignExpenseEok ?? 0f,
+                MatchdayExpenseEok = business?.MatchdayExpenseEok ?? 0f,
                 TravelExpenseEok = travel
             };
 
@@ -188,6 +219,7 @@ namespace BaseballDynasty
                 report.FrontOfficeExpenseEok +
                 report.FacilityExpenseEok +
                 report.MarketingExpenseEok +
+                report.CampaignExpenseEok + report.MatchdayExpenseEok +
                 report.TravelExpenseEok;
 
             report.NetIncomeEok = report.TotalRevenueEok - report.TotalExpenseEok;

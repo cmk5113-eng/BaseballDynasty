@@ -83,6 +83,7 @@ namespace BaseballDynasty
         public bool Played;
         public bool Forfeit;
         public int PostseasonStage = -1;
+        public MatchBusinessRecord Business;
         public readonly List<int> AwayInnings = new();
         public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
         public readonly List<BattingLine> AwayBatters = new(), HomeBatters = new();
@@ -251,6 +252,7 @@ namespace BaseballDynasty
         public readonly List<LeagueSeason> Seasons = new();
         public LeagueSeason Current => Seasons[Seasons.Count - 1];
         public LeagueAdvanceReport LatestReport { get; private set; }
+        public BusinessData Business { get; set; }
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
@@ -273,7 +275,7 @@ namespace BaseballDynasty
                 {
                     if (game.Date >= to) break;
                     if (game.Played) continue;
-                    Simulate(game, 11);
+                    SimulateAndRecord(game, 11);
                     Current.ApplyResult(game);
                     report.LeagueGames++;
                     if (!game.Involves(0)) continue;
@@ -286,7 +288,7 @@ namespace BaseballDynasty
                 {
                     if (Current.Postseason == null) Current.Postseason = new PostseasonBracket(Current);
                     // 경기 엔진은 공유하되 정규시즌 기록과 포스트시즌 기록은 분리한다.
-                    Current.Postseason.AdvanceUntil(to, Simulate, report);
+                    Current.Postseason.AdvanceUntil(to, SimulateAndRecord, report);
                     if (Current.Awards == null && to >= new DateTime(Current.Year, 11, 20))
                     {
                         Current.Awards = new ChampionshipAwards(Current, Seasons);
@@ -297,6 +299,7 @@ namespace BaseballDynasty
                 Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear();
             }
+            Business?.AdvanceTo(to);
             if (report.OwnGames > 0) LatestReport = report;
             return report;
         }
@@ -400,6 +403,13 @@ namespace BaseballDynasty
             active.ExitLead = lead;
             defense.Active = new PitchingLine { Player = arm, SaveOpportunity = lead > 0 && (lead <= 3 || lead <= runnersOn + 2) };
             defense.Pitchers.Add(defense.Active);
+        }
+
+        private void SimulateAndRecord(BallGame game, int maxInnings)
+        {
+            Business?.AdvanceTo(game.Date);
+            Simulate(game, maxInnings);
+            Business?.RecordGame(game);
         }
 
         private void Simulate(BallGame game, int maxInnings)

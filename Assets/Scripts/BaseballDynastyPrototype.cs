@@ -130,9 +130,10 @@ namespace BaseballDynasty
         public readonly DraftMarket Draft;
         public readonly RosterManagement RosterManagement;
         public readonly LeagueSimulation League;
-        public int FanCount = 128000;
-        public int Popularity = 52;
-        public float ClubValueEok = 520f;
+        public readonly BusinessData Business;
+        public int FanCount => Business.Own.FanCount;
+        public int Popularity => (int)Math.Round(Business.Own.Popularity);
+        public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
         public string SeasonGoal = "중위권 경쟁";
 
         public GameSession()
@@ -141,6 +142,8 @@ namespace BaseballDynasty
             Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
             RosterManagement = new RosterManagement(Roster, Trades, Staff, Finance, Tryouts, Calendar.CurrentDate);
             League = new LeagueSimulation(Roster, Trades, Staff, Calendar.CurrentDate.Year);
+            Business = new BusinessData(League, Finance, Staff, Calendar.CurrentDate);
+            League.Business = Business; Finance.Business = Business;
         }
     }
 
@@ -386,7 +389,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.14", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.15", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -535,6 +538,8 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "전체     구단     리그     이적시장", 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.04f, 0.82f), new Vector2(0.60f, 0.87f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "사업 센터", _panel2, _white,
+                new Vector2(0.50f, 0.885f), new Vector2(0.72f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
             RuntimeUI.Button(main.transform, "리그 센터", _session.ClubColor, _white,
                 new Vector2(0.73f, 0.885f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero, OpenLeague);
 
@@ -545,7 +550,8 @@ namespace BaseballDynasty
                     "수익 " + FormatMoney(latestReport.TotalRevenueEok) +
                     " / 비용 " + FormatMoney(latestReport.TotalExpenseEok) +
                     " / 당월손익 " + FormatSignedMoney(latestReport.NetIncomeEok) +
-                    " / 보유현금 " + FormatMoney(latestReport.CashAfterEok));
+                    " / 보유현금 " + FormatMoney(latestReport.CashAfterEok) +
+                    (latestReport.HomeGames > 0 ? "\n홈 관중 " + latestReport.Attendance.ToString("N0") + "명 / 입장 " + FormatMoney(latestReport.TicketRevenueEok) : ""));
             }
             else
             {
@@ -671,7 +677,7 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
                 "운영에 즉시 사용 가능", 0.265f, 0.715f, 0.475f, 0.82f);
             AddMetricCard(main.transform, "팬 규모", _session.FanCount.ToString("N0") + "명",
-                "인기도 " + _session.Popularity + " / 100", 0.495f, 0.715f, 0.705f, 0.82f);
+                "인기도 " + _session.Popularity + " / 충성도 " + _session.Business.Own.Loyalty.ToString("0"), 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "시즌 목표", _session.SeasonGoal,
                 "구단주 기본 목표", 0.725f, 0.715f, 0.965f, 0.82f);
 
@@ -753,9 +759,13 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "재무 / 사업", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(main.transform, "월별 수익·비용과 선수단 인건비를 관리합니다.", 21, _muted,
+            RuntimeUI.Label(main.transform, "경기 수익·월별 비용과 선수단 인건비를 관리합니다.", 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "사업 센터", _session.ClubColor, _white,
+                new Vector2(0.65f, 0.89f), new Vector2(0.80f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
+            RuntimeUI.Button(main.transform, "월별 상세", _panel2, _white,
+                new Vector2(0.81f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenFinanceHistory);
 
             float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
@@ -763,7 +773,7 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
                 "1군 + 2군", 0.265f, 0.715f, 0.475f, 0.82f);
             AddMetricCard(main.transform, "예상 시즌 손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)),
-                "현재 비용 구조 기준", 0.495f, 0.715f, 0.705f, 0.82f);
+                "결산 + 확정 일정 전망", 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "운영예산", FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
                 "연간 기준", 0.725f, 0.715f, 0.965f, 0.82f);
 
@@ -782,7 +792,7 @@ namespace BaseballDynasty
             else
             {
                 AddInfoLine(reportCard.transform, "결산 월", report.MonthLabel, 0.70f);
-                AddInfoLine(reportCard.transform, "영업수익", FormatMoney(report.TotalRevenueEok), 0.56f);
+                AddInfoLine(reportCard.transform, "영업수익", FormatMoney(report.TotalRevenueEok) + " / 티켓 " + FormatMoney(report.TicketRevenueEok), 0.56f);
                 AddInfoLine(reportCard.transform, "영업비용", FormatMoney(report.TotalExpenseEok), 0.42f);
                 AddInfoLine(reportCard.transform, "당월손익", FormatSignedMoney(report.NetIncomeEok), 0.28f);
                 AddInfoLine(reportCard.transform, "결산 후 현금", FormatMoney(report.CashAfterEok), 0.14f);
@@ -795,7 +805,7 @@ namespace BaseballDynasty
             AddInfoLine(structure.transform, "선수 급여", FormatMoney(payroll / 12f), 0.69f);
             AddInfoLine(structure.transform, "직원+프런트", FormatMoney(_session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff)), 0.55f);
             AddInfoLine(structure.transform, "시설 유지비", FormatMoney(_session.Finance.MonthlyFacilityExpenseEok), 0.41f);
-            AddInfoLine(structure.transform, "마케팅비", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
+            AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
             AddInfoLine(structure.transform, "모기업 지원 여력", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.13f);
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
@@ -2141,9 +2151,14 @@ namespace BaseballDynasty
                 var latest = _session.Finance.GetLatestReport();
                 financeSummary =
                     "\n\n재무 정산 " + settledMonths + "개월 완료" +
+                    "\n홈 관중 " + latest.Attendance.ToString("N0") + "명 / 입장수익 " + FormatMoney(latest.TicketRevenueEok) +
                     "\n최근 월 손익 " + FormatSignedMoney(latest.NetIncomeEok) +
                     " / 현재 현금 " + FormatMoney(_session.Finance.CashEok);
             }
+
+            var expiredSponsors = _session.Business.Contracts.Where(c => c.End > previousDate && c.End <= milestone.Date).ToList();
+            if (expiredSponsors.Count > 0)
+                financeSummary += "\n\n스폰서 만료: " + string.Join(", ", expiredSponsors.Select(c => c.Terms.Brand)) + "\n사업 센터에서 새 계약을 검토하세요.";
 
             if (milestone.Phase == SeasonPhase.Draft)
             {
