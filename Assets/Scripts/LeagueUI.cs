@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    public sealed partial class BaseballDynastyApp
+    {
+        private int _leagueTab;
+        private int _leagueSeasonIndex;
+        private int _leagueMonth;
+        private bool _leagueOwnOnly;
+
+        private void OpenLeague()
+        {
+            _leagueSeasonIndex = _session.League.Seasons.Count - 1;
+            _leagueTab = 0; _leagueMonth = 0; _leagueOwnOnly = false;
+            ShowLeague();
+        }
+
+        private void OpenLeagueSchedule()
+        {
+            _leagueSeasonIndex = _session.League.Seasons.Count - 1;
+            _leagueTab = 1; _leagueMonth = 0;
+            ShowLeague();
+        }
+
+        private LeagueSeason ViewedSeason => _session.League.Seasons[_leagueSeasonIndex];
+        private string LeagueName(LeagueClub c) => c.Name(_session.ClubName);
+        private static string BaseballRate(float value) => value.ToString("0.000");
+        private static string WinLine(ClubStanding t) => t.Wins + "승 " + t.Losses + "패 " + t.Ties + "무";
+        private string LatestTeamSummary(LeagueSeason season)
+        {
+            var record = season.Standings[0];
+            int rank = season.Ranked().FindIndex(x => x.Club.Id == 0) + 1;
+            return record.Games == 0 ? "개막 대기" : rank + "위  /  " + WinLine(record) + "  /  승률 " + BaseballRate(record.WinPct);
+        }
+
+        private void ShowLeague()
+        {
+            ClearScreen();
+            var season = ViewedSeason;
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정 / 리그", 0.30f, true, OpenLeague);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "LeagueTop", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            TradeLabel(top.transform, "리그 센터", 28, _white, 0.03f, 0, 0.36f, 1, true);
+            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, 0.40f, 0, 0.74f, 1);
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, _white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "LeagueMain", _bg, new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+            TradeLabel(main.transform, season.Year + " 시즌  /  " + season.GamesPlayed + "·720경기", 37, _white, 0.035f, 0.89f, 0.55f, 0.98f, true);
+            TradeLabel(main.transform, LatestTeamSummary(season), 23, _muted, 0.035f, 0.83f, 0.72f, 0.89f);
+            var previous = RuntimeUI.Button(main.transform, "◀", _panel2, _white,
+                new Vector2(0.64f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero,
+                () => { _leagueSeasonIndex--; ShowLeague(); });
+            previous.interactable = _leagueSeasonIndex > 0;
+            var next = RuntimeUI.Button(main.transform, "▶", _panel2, _white,
+                new Vector2(0.71f, 0.89f), new Vector2(0.77f, 0.96f), Vector2.zero, Vector2.zero,
+                () => { _leagueSeasonIndex++; ShowLeague(); });
+            next.interactable = _leagueSeasonIndex < _session.League.Seasons.Count - 1;
+            RuntimeUI.Button(main.transform, "주요 일정", _panel2, _white,
+                new Vector2(0.79f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowSeasonMilestones);
+
+            string[] tabs = { "팀 순위", "우리 경기", "타자 기록", "투수 기록", "가을야구" };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int index = i; float x = 0.035f + i * 0.19f;
+                RuntimeUI.Button(main.transform, tabs[i], _leagueTab == i ? _session.ClubColor : _panel2, _white,
+                    new Vector2(x, 0.74f), new Vector2(x + 0.17f, 0.82f), Vector2.zero, Vector2.zero,
+                    () => { _leagueTab = index; ShowLeague(); });
+            }
+            if (_leagueTab == 0) DrawStandings(main.transform, season);
+            else if (_leagueTab == 1) DrawLeagueGames(main.transform, season);
+            else if (_leagueTab == 2) DrawStatistics(main.transform, season, false);
+            else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
+            else DrawPlayoff(main.transform, season);
+        }
+
+        private void LeagueColumns(Transform parent, string[] values, float[] boundaries, bool header = false, Color? color = null)
+        {
+            for (int i = 0; i < values.Length; i++)
+            {
+                bool first = i == 0 || i == 1;
+                RuntimeUI.Label(parent, values[i], header ? 19 : 21, color ?? (header ? _muted : _white),
+                    first ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, header || first ? FontStyle.Bold : FontStyle.Normal,
+                    new Vector2(boundaries[i] + 0.012f, 0), new Vector2(boundaries[i + 1] - 0.008f, 1), Vector2.zero, Vector2.zero);
+            }
+        }
+
+        private RectTransform LeagueTable(Transform parent, string[] headers, float[] boundaries, int rows, float top = 0.72f)
+        {
+            var head = RuntimeUI.Panel(parent, "LeagueHeader", _panel2,
+                new Vector2(0.035f, top - 0.06f), new Vector2(0.965f, top), Vector2.zero, Vector2.zero);
+            LeagueColumns(head.transform, headers, boundaries, true);
+            return RuntimeUI.ScrollArea(parent, "LeagueRows", new Vector2(0.035f, 0.055f), new Vector2(0.965f, top - 0.07f),
+                Vector2.zero, Vector2.zero, Mathf.Max(500f, rows * 59f));
+        }
+
+        private GameObject LeagueRow(RectTransform content, int index, bool own, Action click = null)
+        {
+            float y = -index * 59f;
+            Color bg = own ? new Color(0.10f, 0.20f, 0.31f) : index % 2 == 0 ? _panel : _panel2;
+            if (click != null)
+                return RuntimeUI.Button(content, "", bg, _white, new Vector2(0, 1), new Vector2(1, 1),
+                    new Vector2(0, y - 55f), new Vector2(0, y), click).gameObject;
+            return RuntimeUI.Panel(content, "LeagueRow", bg, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 55f), new Vector2(0, y));
+        }
+
+        private void DrawStandings(Transform parent, LeagueSeason season)
+        {
+            string[] cols = { "순위", "구단", "경기", "승", "패", "무", "승률", "게임차", "득점", "실점", "득실" };
+            float[] bounds = { 0, .07f, .29f, .38f, .45f, .52f, .59f, .68f, .78f, .85f, .92f, 1f };
+            var ranked = season.Ranked();
+            var content = LeagueTable(parent, cols, bounds, ranked.Count);
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                var t = ranked[i];
+                string rank = season.GamesPlayed == 0 ? "-" : (i + 1).ToString();
+                string[] vals = { rank, LeagueName(t.Club), t.Games.ToString(), t.Wins.ToString(), t.Losses.ToString(),
+                    t.Ties.ToString(), t.Games == 0 ? "-" : BaseballRate(t.WinPct),
+                    season.GamesPlayed == 0 ? "-" : season.GamesBehind(t).ToString("0.0"),
+                    t.Runs.ToString(), t.RunsAllowed.ToString(), t.RunDiff.ToString("+#;-#;0") };
+                var row = LeagueRow(content, i, t.Club.Id == 0);
+                LeagueColumns(row.transform, vals, bounds, false, season.Complete && i < 5 ? _green : _white);
+            }
+        }
+
+        private void DrawLeagueGames(Transform parent, LeagueSeason season)
+        {
+            float x = 0.035f;
+            var monthChoices = new[] { 0, 3, 4, 5, 6, 7, 8, 9 };
+            foreach (int value in monthChoices)
+            {
+                int month = value;
+                var button = RuntimeUI.Button(parent, month == 0 ? "전체" : month + "월", _leagueMonth == month ? _session.ClubColor : _panel2, _white,
+                    new Vector2(x, 0.66f), new Vector2(x + 0.083f, 0.718f), Vector2.zero, Vector2.zero,
+                    () => { _leagueMonth = month; ShowLeague(); });
+                button.GetComponentInChildren<Text>().fontSize = 21;
+                x += 0.09f;
+            }
+            var games = season.OwnGames.Where(g => _leagueMonth == 0 || g.Date.Month == _leagueMonth).ToList();
+            // 진행한 경기는 산하 월간 전적으로 집계하고, 미래 경기는 날짜순 유지한다.
+            if (_leagueMonth == 0) games = games.OrderBy(g => g.Played ? 0 : 1).ThenBy(g => g.Played ? -g.Date.Ticks : g.Date.Ticks).ToList();
+            var played = games.Where(g => g.Played).ToList();
+            TradeLabel(parent, played.Count(g => g.ResultFor(0) > 0) + "승 " + played.Count(g => g.ResultFor(0) < 0) + "패 " +
+                played.Count(g => g.ResultFor(0) == 0) + "무", 22, _green, 0.77f, 0.66f, 0.965f, 0.718f, true);
+            string[] heads = { "일자", "상대 구단", "구분", "스코어", "결과", "안타 (우리/상대)" };
+            float[] bounds = { 0, .17f, .42f, .53f, .70f, .80f, 1f };
+            var content = LeagueTable(parent, heads, bounds, games.Count, 0.65f);
+            for (int i = 0; i < games.Count; i++)
+            {
+                var g = games[i]; bool home = g.Home.Id == 0;
+                string score = g.Played ? (home ? g.HomeRuns + " : " + g.AwayRuns : g.AwayRuns + " : " + g.HomeRuns) : "예정";
+                string result = !g.Played ? "-" : g.ResultFor(0) > 0 ? "승" : g.ResultFor(0) < 0 ? "패" : "무";
+                string[] values = { g.Date.ToString("MM.dd"), LeagueName(home ? g.Away : g.Home), home ? "홈" : "원정", score, result,
+                    g.Played ? (home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-" };
+                var row = LeagueRow(content, i, g.Played && g.ResultFor(0) > 0, g.Played ? (Action)(() => ShowBoxScore(g)) : null);
+                LeagueColumns(row.transform, values, bounds);
+            }
+        }
+
+        private void DrawStatistics(Transform parent, LeagueSeason season, bool pitching)
+        {
+            RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
+                new Vector2(0.035f, 0.66f), new Vector2(0.19f, 0.718f), Vector2.zero, Vector2.zero,
+                () => { _leagueOwnOnly = !_leagueOwnOnly; ShowLeague(); });
+            TradeLabel(parent, pitching ? "ERA 오름차순 / 10이닝 이상 우선" : "OPS 내림차순 / 30타석 이상 우선 · ~wRC+는 리그 평균 대비 추정",
+                20, _muted, 0.21f, 0.66f, 0.965f, 0.718f);
+            var stats = season.Players.Values.Where(s => (pitching ? s.PitchingGames > 0 : s.BattingGames > 0) && (!_leagueOwnOnly || s.LastClubId == 0));
+            var ordered = pitching ? stats.OrderByDescending(s => s.Pitching.Outs >= 30).ThenBy(s => s.Pitching.ERA).ToList() :
+                stats.OrderByDescending(s => s.Batting.PA >= 30).ThenByDescending(s => s.Batting.OPS).ToList();
+            string[] headers = pitching ? new[] { "선수", "구단", "G/GS", "IP", "W-L", "SV", "ERA", "WHIP", "K", "BB" } :
+                new[] { "선수", "구단", "G", "PA", "AVG", "HR", "RBI", "SB", "OPS", "~wRC+" };
+            float[] bounds = { 0f, 0.16f, 0.32f, 0.405f, 0.49f, 0.575f, 0.65f, 0.735f, 0.82f, 0.905f, 1f };
+            var content = LeagueTable(parent, headers, bounds, ordered.Count, 0.65f);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var s = ordered[i];
+                var b = s.Batting; var p = s.Pitching;
+                string club = LeagueName(_session.League.Clubs[s.LastClubId]);
+                string[] vals = pitching ?
+                    new[] { s.Player.Name, club, s.PitchingGames + "/" + p.Starts, p.IP, p.W + "-" + p.L, p.Saves.ToString(),
+                        p.Outs == 0 ? "-" : p.ERA.ToString("0.00"), p.Outs == 0 ? "-" : p.WHIP.ToString("0.00"), p.K.ToString(), p.BB.ToString() } :
+                    new[] { s.Player.Name, club, s.BattingGames.ToString(), b.PA.ToString(), BaseballRate(b.AVG), b.HR.ToString(), b.RBI.ToString(), b.SB.ToString(),
+                        BaseballRate(b.OPS), season.ApproxWrcPlus(b).ToString() };
+                var row = LeagueRow(content, i, s.LastClubId == 0);
+                LeagueColumns(row.transform, vals, bounds);
+            }
+            if (ordered.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 24, _muted, 0.025f, 0.83f, 0.95f, 0.99f);
+        }
+
+        private void DrawPlayoff(Transform parent, LeagueSeason season)
+        {
+            var rank = season.Ranked();
+            TradeLabel(parent, season.Complete ? "정규시즌 최종 결과 및 포스트시즌 진출" : "정규시즌 진행 중 · 현재 5강 예상",
+                27, _white, 0.035f, 0.63f, 0.965f, 0.72f, true);
+            string[] stages = { "한국시리즈 직행", "플레이오프 직행", "준플레이오프 직행", "와일드카드 1승 어드밴티지", "와일드카드 도전" };
+            for (int i = 0; i < 5; i++)
+            {
+                float upper = 0.60f - i * 0.095f;
+                var row = RuntimeUI.Panel(parent, "PlayoffSeed", rank[i].Club.Id == 0 ? new Color(0.10f, 0.20f, 0.31f) : _panel,
+                    new Vector2(0.035f, upper - 0.08f), new Vector2(0.965f, upper), Vector2.zero, Vector2.zero);
+                string name = season.GamesPlayed == 0 ? "미확정" : LeagueName(rank[i].Club);
+                TradeLabel(row.transform, (i + 1) + "위  " + name, 24, _white, 0.02f, 0, 0.40f, 1, true);
+                TradeLabel(row.transform, stages[i], 22, _green, 0.43f, 0, 0.98f, 1);
+            }
+            TradeLabel(parent, "현재 버전은 정규시즌 경기와 진출 판정까지 구현합니다. 동률은 승수·득실차로 임시 처리합니다.",
+                20, _muted, 0.035f, 0.035f, 0.965f, 0.11f);
+        }
+
+        private void ShowBoxScore(BallGame game)
+        {
+            var dialog = RosterDialog("BoxScore", 0.08f, 0.06f);
+            TradeLabel(dialog.transform, LeagueName(game.Away) + "  " + game.AwayRuns + " : " + game.HomeRuns + "  " + LeagueName(game.Home),
+                37, _white, 0.04f, 0.91f, 0.96f, 0.98f, true);
+            TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료"),
+                21, _muted, 0.04f, 0.86f, 0.96f, 0.91f);
+            var score = RuntimeUI.Panel(dialog.transform, "LineScore", _panel2, new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.85f), Vector2.zero, Vector2.zero);
+            int innings = game.Forfeit ? 9 : Math.Max(9, game.AwayInnings.Count);
+            float step = 0.68f / innings;
+            TradeLabel(score.transform, "원정", 20, _white, 0.02f, 0.34f, 0.19f, 0.66f, true);
+            TradeLabel(score.transform, "홈", 20, _white, 0.02f, 0.02f, 0.19f, 0.34f, true);
+            for (int i = 0; i < innings; i++)
+            {
+                float x = 0.19f + i * step;
+                string a = i >= game.AwayInnings.Count ? "-" : game.AwayInnings[i].ToString();
+                string h = i >= game.HomeInnings.Count || game.HomeInnings[i] < 0 ? "-" : game.HomeInnings[i].ToString();
+                RuntimeUI.Label(score.transform, (i + 1).ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                    new Vector2(x, 0.67f), new Vector2(x + step, 1), Vector2.zero, Vector2.zero);
+                RuntimeUI.Label(score.transform, a, 21, _white, TextAnchor.MiddleCenter, FontStyle.Normal,
+                    new Vector2(x, 0.34f), new Vector2(x + step, 0.67f), Vector2.zero, Vector2.zero);
+                RuntimeUI.Label(score.transform, h, 21, _white, TextAnchor.MiddleCenter, FontStyle.Normal,
+                    new Vector2(x, 0.01f), new Vector2(x + step, 0.34f), Vector2.zero, Vector2.zero);
+            }
+            TradeLabel(score.transform, "R / H", 19, _muted, 0.88f, 0.67f, 0.99f, 1, true);
+            TradeLabel(score.transform, game.AwayRuns + " / " + game.AwayHits, 21, _white, 0.88f, 0.34f, 0.99f, 0.67f);
+            TradeLabel(score.transform, game.HomeRuns + " / " + game.HomeHits, 21, _white, 0.88f, 0.01f, 0.99f, 0.34f);
+            DrawBoxTeam(dialog.transform, LeagueName(game.Away), game.AwayBatters, game.AwayPitchers, 0.04f);
+            DrawBoxTeam(dialog.transform, LeagueName(game.Home), game.HomeBatters, game.HomePitchers, 0.51f);
+            RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
+                new Vector2(0.83f, 0.026f), new Vector2(0.96f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void DrawBoxTeam(Transform parent, string name, List<BattingLine> bats, List<PitchingLine> arms, float x)
+        {
+            TradeLabel(parent, name, 24, _white, x, 0.61f, x + 0.45f, 0.67f, true);
+            var content = RuntimeUI.ScrollArea(parent, "BoxTeam", new Vector2(x, 0.10f), new Vector2(x + 0.45f, 0.61f), Vector2.zero, Vector2.zero,
+                Mathf.Max(460f, (bats.Count + arms.Count + 2) * 31f));
+            int index = 0;
+            void BoxRow(string value, bool header)
+            {
+                float y = -index++ * 31;
+                var row = RuntimeUI.Panel(content, "BoxRow", header ? _panel2 : _panel, new Vector2(0, 1), new Vector2(1, 1),
+                    new Vector2(0, y - 29), new Vector2(0, y));
+                TradeLabel(row.transform, value, 19, header ? _muted : _white, 0.02f, 0, 0.98f, 1, header);
+            }
+            BoxRow("타자 / 포지션        타수   안타   홈런   타점   득점", true);
+            foreach (var b in bats)
+                BoxRow(b.Player.Name + " " + b.Position + "     " + b.AB + "       " + b.H + "       " + b.HR + "       " + b.RBI + "       " + b.R, false);
+            BoxRow("투수                       이닝   실점   탈삼진   볼넷", true);
+            foreach (var p in arms)
+                BoxRow(p.Player.Name + (p.W > 0 ? " (승)" : p.L > 0 ? " (패)" : p.Saves > 0 ? " (S)" : "") +
+                    "     " + p.IP + "       " + p.R + "       " + p.K + "       " + p.BB, false);
+        }
+    }
+}

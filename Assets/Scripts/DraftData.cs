@@ -52,6 +52,7 @@ namespace BaseballDynasty
         public int ClassYear { get; private set; }
         public int PicksMade { get; private set; }
         public bool Started { get; private set; }
+        public bool OrderFromLeagueResults { get; private set; }
         public bool Complete => Started && PicksMade >= ClubCount * Rounds;
         public bool InProgress => Started && !Complete;
         public int NextOverall => PicksMade + 1;
@@ -80,6 +81,7 @@ namespace BaseballDynasty
         {
             ClassYear = year;
             Started = false;
+            OrderFromLeagueResults = false;
             PicksMade = 0;
             Prospects.Clear();
             Order.Clear();
@@ -193,6 +195,16 @@ namespace BaseballDynasty
         }
 
         public int OwnOrder => Order.IndexOf(null) + 1;
+
+        public void ApplyLeagueOrder(IEnumerable<TradeClub> worstFirst)
+        {
+            if (Started) return;
+            var order = worstFirst.ToList();
+            if (order.Count != ClubCount || order.Distinct().Count() != ClubCount ||
+                order.Count(c => c == null) != 1 || order.Any(c => c != null && !_trade.Clubs.Contains(c))) return;
+            Order.Clear(); Order.AddRange(order);
+            OrderFromLeagueResults = true;
+        }
         public void Start(DateTime date)
         {
             if (Started || date != EventDate(ClassYear - 1)) return;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -16,7 +17,9 @@ namespace BaseballDynasty
         Draft,
         Awards,
         StoveLeague,
-        TradeDeadline
+        TradeDeadline,
+        MonthlyTurn,
+        ExpandedRoster
     }
 
     [Serializable]
@@ -53,6 +56,7 @@ namespace BaseballDynasty
                 new(SeasonPhase.OpeningDay, new DateTime(year, 3, 25), "정규시즌 개막", "정규시즌이 개막합니다."),
                 new(SeasonPhase.AllStarBreak, new DateTime(year, 7, 15), "올스타 브레이크", "전반기가 종료되고 올스타 휴식기에 들어갑니다."),
                 new(SeasonPhase.TradeDeadline, new DateTime(year, 7, 31), "트레이드 마감일", "오늘까지 국내 선수 트레이드를 확정할 수 있습니다."),
+                new(SeasonPhase.ExpandedRoster, new DateTime(year, 8, 25), "확대 엔트리", "정규시즌 막바지 확대 엔트리를 운영합니다."),
                 new(SeasonPhase.Draft, DraftMarket.EventDate(year), "신인 드래프트", "다음 시즌 신인 선수 11라운드 지명을 진행합니다."),
                 new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
@@ -71,9 +75,16 @@ namespace BaseballDynasty
             return GetSchedule(CurrentDate.Year + 1)[0];
         }
 
-        public SeasonMilestone AdvanceToNextMilestone()
+        public SeasonMilestone GetNextTurn()
         {
             var milestone = GetNextMilestone();
+            var nextMonth = new DateTime(CurrentDate.Year, CurrentDate.Month, 1).AddMonths(1);
+            return nextMonth < milestone.Date ? new SeasonMilestone(SeasonPhase.MonthlyTurn, nextMonth, "월간 운영 보고", "지난 진행 구간의 경기, 육성 및 구단 운영을 정산합니다.") : milestone;
+        }
+
+        public SeasonMilestone AdvanceToNextMilestone()
+        {
+            var milestone = GetNextTurn();
             CurrentDate = milestone.Date;
             return milestone;
         }
@@ -118,6 +129,7 @@ namespace BaseballDynasty
         public readonly FAMarket FreeAgents;
         public readonly DraftMarket Draft;
         public readonly RosterManagement RosterManagement;
+        public readonly LeagueSimulation League;
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -128,6 +140,7 @@ namespace BaseballDynasty
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
             Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
             RosterManagement = new RosterManagement(Roster, Trades, Staff, Finance, Tryouts, Calendar.CurrentDate);
+            League = new LeagueSimulation(Roster, Trades, Staff, Calendar.CurrentDate.Year);
         }
     }
 
@@ -373,7 +386,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.12", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.13", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -469,7 +482,7 @@ namespace BaseballDynasty
 
             ShowHome();
             ShowModal("구단 창단 완료",
-                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n현재 구현 범위에서는 경기 없이 주요 일정만 진행됩니다.",
+                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n10개 구단의 정규시즌을 진행합니다. 경기와 선수 기용은 감독에게 맡깁니다.",
                 "시작");
         }
 
@@ -522,6 +535,8 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "전체     구단     리그     이적시장", 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.04f, 0.82f), new Vector2(0.60f, 0.87f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "리그 센터", _session.ClubColor, _white,
+                new Vector2(0.73f, 0.885f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero, OpenLeague);
 
             var latestReport = _session.Finance.GetLatestReport();
             if (latestReport != null)
@@ -538,9 +553,17 @@ namespace BaseballDynasty
                     $"{_session.OwnerName} 구단주가 {_session.HomeCity}을 연고로 하는 {_session.ClubName}의 창단을 공식 발표했습니다.");
             }
 
-            AddNewsCard(main.transform, 0.39f, "구단 경영", "선수단 총연봉 " + FormatMoney(_session.Finance.GetAnnualPlayerPayroll(_session.Roster)),
-                "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
-                " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
+            if (_session.League.Current.GamesPlayed > 0)
+            {
+                var recent = _session.League.LatestReport;
+                AddNewsCard(main.transform, 0.39f, "리그 소식", LatestTeamSummary(_session.League.Current),
+                    recent != null ? FormatDate(recent.From) + " ~ " + FormatDate(recent.To) + " / " + recent.Summary : "리그 센터에서 기록을 확인할 수 있습니다.");
+            }
+            else
+            {
+                AddNewsCard(main.transform, 0.39f, "구단 경영", "선수단 총연봉 " + FormatMoney(_session.Finance.GetAnnualPlayerPayroll(_session.Roster)),
+                    "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) + " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
+            }
 
             if (_session.Draft.Complete && DraftMarket.EventDate(_session.Draft.ClassYear - 1) <= _session.Calendar.CurrentDate &&
                 (_session.FreeAgents.History.Count == 0 || _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date <= DraftMarket.EventDate(_session.Draft.ClassYear - 1)) &&
@@ -571,8 +594,8 @@ namespace BaseballDynasty
             }
             else
             {
-                AddNewsCard(main.transform, 0.17f, "리그 소식", "2027 시즌 주요 일정 확정",
-                    "스프링캠프부터 스토브리그까지 시즌 캘린더가 확정되었습니다. 경기 일정은 추후 업데이트됩니다.");
+                AddNewsCard(main.transform, 0.17f, "리그 소식", _session.Calendar.CurrentDate.Year + " 시즌 주요 일정 확정",
+                    "10개 구단의 팀당 144경기 일정이 편성되었습니다. 리그 센터에서 경기 일정을 확인할 수 있습니다.");
             }
 
             var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
@@ -581,7 +604,7 @@ namespace BaseballDynasty
             AddNextScheduleCard(right.transform);
             AddSeasonProgressCard(right.transform);
 
-            RuntimeUI.Button(right.transform, "다음 일정까지 진행 ▶", _session.ClubColor, Color.white,
+            RuntimeUI.Button(right.transform, "다음 진행 ▶", _session.ClubColor, Color.white,
                 new Vector2(0.08f, 0.145f), new Vector2(0.92f, 0.215f), Vector2.zero, Vector2.zero, AdvanceSchedule);
 
             RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
@@ -1974,6 +1997,12 @@ namespace BaseballDynasty
                 "\n\n[스카우트 코멘트]\n" + player.GetScoutingComment() +
                 "\n\n※ 내구성·회복력·프로의식·성장성·일관성·클러치·팀워크·적응력은 내부 히든 능력치입니다.";
 
+            var seasonRecord = _session.League.Current.Record(player);
+            if (seasonRecord != null)
+            {
+                body += "\n\n[정규시즌 기록] " + (player.IsPitcher ? seasonRecord.PitchingGames + "경기 / " + seasonRecord.Pitching.IP + "이닝 / ERA " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.ERA.ToString("0.00")) + " / WHIP " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.WHIP.ToString("0.00")) :
+                    seasonRecord.BattingGames + "경기 / " + seasonRecord.Batting.PA + "타석 / OPS " + seasonRecord.Batting.OPS.ToString("0.000") + " / ~wRC+ " + _session.League.Current.ApproxWrcPlus(seasonRecord.Batting));
+            }
             body += "\n\n[선수단 운영] " + RosterManagement.ConditionLabel(player) + " / " + player.LatestTrainingReport +
                 "\n" + player.LastRosterMovement + " / 등록일수 " + player.RegistrationDays + "일 / 훈련 " + RosterManagement.FocusLabel(player);
             ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player);
@@ -2033,7 +2062,7 @@ namespace BaseballDynasty
 
         private void AddNextScheduleCard(Transform parent)
         {
-            var next = _session.Calendar.GetNextMilestone();
+            var next = _session.Calendar.GetNextTurn();
             var card = RuntimeUI.Panel(parent, "NextSchedule", _panel,
                 new Vector2(0.08f, 0.65f), new Vector2(0.92f, 0.89f), Vector2.zero, Vector2.zero);
 
@@ -2058,7 +2087,7 @@ namespace BaseballDynasty
             {
                 var item = schedule[i];
                 bool passed = item.Date <= _session.Calendar.CurrentDate;
-                float top = 0.78f - i * 0.105f;
+                float top = 0.78f - i * 0.085f;
                 string mark = passed ? "●" : "○";
                 Color c = passed ? _green : _muted;
 
@@ -2078,11 +2107,15 @@ namespace BaseballDynasty
             }
             var previousDate = _session.Calendar.CurrentDate;
             var milestone = _session.Calendar.AdvanceToNextMilestone();
+            var leagueReport = _session.League.Advance(previousDate, milestone.Date);
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
             string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
             string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName);
             string draftSummary = _session.Draft.Advance(milestone.Date);
+            var completedSeason = _session.League.LastCompleted;
+            if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
+                _session.Draft.ApplyLeagueOrder(completedSeason.Ranked().AsEnumerable().Reverse().Select(t => t.Club.Rival));
             _session.RosterManagement.ReviewAll(milestone.Date);
 
             string financeSummary = "";
@@ -2100,14 +2133,23 @@ namespace BaseballDynasty
                 OpenDraftMarket();
                 return;
             }
-            ShowHome();
-            ShowModal(milestone.Title,
-                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + rosterSummary + faSummary + draftSummary +
-                (milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장에서 계약을 진행할 수 있습니다." : "\n\n※ 경기 및 기타 주요 이벤트는 아직 구현되지 않았습니다."),
-                "확인");
+            if (leagueReport.OwnGames > 0)
+            {
+                _leagueSeasonIndex = _session.League.Seasons.Count - 1;
+                _leagueTab = milestone.Phase == SeasonPhase.PostSeason ? 4 : 0;
+                ShowLeague();
+            }
+            else ShowHome();
+            string gameSummary = leagueReport.OwnGames > 0 ? "\n\n경기 보고: " + leagueReport.Summary : "";
+            string nextStep = milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장 및 연봉 협상 진행 가능" :
+                milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 최종 5강 진출 구단을 확인하세요." : "";
+            ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
+                financeSummary + rosterSummary + faSummary + draftSummary + nextStep, "확인");
         }
 
-        private void ShowSchedule()
+        private void ShowSchedule() => OpenLeagueSchedule();
+
+        private void ShowSeasonMilestones()
         {
             if (_session == null)
                 return;

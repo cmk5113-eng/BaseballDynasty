@@ -352,7 +352,7 @@ namespace BaseballDynasty
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억";
             }
-            else if (date.Month == 2 || date.Month == 3)
+            else if ((date.Month == 2 && date.Day == 1) || (date.Month == 3 && date.Day >= 25))
             {
                 // 진행할 때 상대 구단들이 실제 계약한다. 원소속 FA도 경쟁 대상이다.
                 int limit = date.Month == 2 ? Math.Max(1, Candidates.Count / 3) : Candidates.Count;

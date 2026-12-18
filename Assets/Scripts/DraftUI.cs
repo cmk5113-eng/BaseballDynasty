@@ -62,7 +62,7 @@ namespace BaseballDynasty
 
             AddMetricCard(main.transform, "잔여 유망주", draft.Prospects.Count + "명", "초기 200명", 0.035f, 0.71f, 0.255f, 0.82f);
             AddMetricCard(main.transform, "지명 진행", draft.PicksMade + " / 110", "11라운드 / 10구단", 0.272f, 0.71f, 0.492f, 0.82f);
-            AddMetricCard(main.transform, "우리 지명순번", draft.OwnOrder + "번째", "초기 전력 기준 가상 순위", 0.509f, 0.71f, 0.729f, 0.82f);
+            AddMetricCard(main.transform, "우리 지명순번", draft.OwnOrder + "번째", draft.OrderFromLeagueResults ? "직전 시즌 실제 순위 역순" : "초기 전력 기준 가상 순위", 0.509f, 0.71f, 0.729f, 0.82f);
             AddMetricCard(main.transform, "국내 선수단", DraftMarket.DomesticCount(_session.Roster) + " / 68명",
                 "현금 " + FormatMoney(_session.Finance.CashEok), 0.746f, 0.71f, 0.965f, 0.82f);
 
