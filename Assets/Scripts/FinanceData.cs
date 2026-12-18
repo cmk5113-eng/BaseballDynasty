@@ -39,7 +39,7 @@ namespace BaseballDynasty
         public float AnnualOperatingBudgetEok = 420f;
         public float ParentCompanySupportLimitEok = 30f;
 
-        public float MonthlyFrontOfficeExpenseEok = 3.2f;
+        public float MonthlyFrontOfficeExpenseEok = 2.2f;
         public float MonthlyFacilityExpenseEok = 2.0f;
         public float MonthlyMarketingExpenseEok = 1.8f;
 
@@ -78,16 +78,21 @@ namespace BaseballDynasty
             return total;
         }
 
-        public float GetProjectedAnnualNet(RosterData roster)
+        public float GetMonthlyStaffAndFrontOfficeExpense(StaffData staff)
+        {
+            return MonthlyFrontOfficeExpenseEok + staff.GetAnnualPayrollEok() / 12f;
+        }
+
+        public float GetProjectedAnnualNet(RosterData roster, StaffData staff)
         {
             float total = 0f;
             for (int month = 1; month <= 12; month++)
-                total += CalculateMonth(2027, month, roster, false).NetIncomeEok;
+                total += CalculateMonth(2027, month, roster, staff, false).NetIncomeEok;
 
             return total;
         }
 
-        public int SettleBetween(DateTime fromDate, DateTime toDate, RosterData roster)
+        public int SettleBetween(DateTime fromDate, DateTime toDate, RosterData roster, StaffData staff)
         {
             int settled = 0;
             DateTime boundary = new DateTime(fromDate.Year, fromDate.Month, 1).AddMonths(1);
@@ -98,7 +103,7 @@ namespace BaseballDynasty
 
                 if (!HasReport(settledMonth.Year, settledMonth.Month))
                 {
-                    var report = CalculateMonth(settledMonth.Year, settledMonth.Month, roster, true);
+                    var report = CalculateMonth(settledMonth.Year, settledMonth.Month, roster, staff, true);
                     Reports.Add(report);
                     settled++;
                 }
@@ -120,7 +125,7 @@ namespace BaseballDynasty
             return false;
         }
 
-        private MonthlyFinanceReport CalculateMonth(int year, int month, RosterData roster, bool applyCash)
+        private MonthlyFinanceReport CalculateMonth(int year, int month, RosterData roster, StaffData staff, bool applyCash)
         {
             bool regularSeason = month >= 3 && month <= 10;
             bool peakSeason = month >= 4 && month <= 9;
@@ -144,7 +149,7 @@ namespace BaseballDynasty
                 MerchandiseRevenueEok = merchandiseRevenue,
 
                 PlayerPayrollExpenseEok = payroll,
-                FrontOfficeExpenseEok = MonthlyFrontOfficeExpenseEok,
+                FrontOfficeExpenseEok = GetMonthlyStaffAndFrontOfficeExpense(staff),
                 FacilityExpenseEok = MonthlyFacilityExpenseEok,
                 MarketingExpenseEok = MonthlyMarketingExpenseEok,
                 TravelExpenseEok = travel
