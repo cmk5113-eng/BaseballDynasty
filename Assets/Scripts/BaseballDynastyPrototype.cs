@@ -1,0 +1,607 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    public enum SeasonPhase
+    {
+        SpringCamp,
+        OpeningDay,
+        AllStarBreak,
+        PostSeason,
+        Draft,
+        Awards,
+        StoveLeague
+    }
+
+    [Serializable]
+    public sealed class SeasonMilestone
+    {
+        public SeasonPhase Phase;
+        public DateTime Date;
+        public string Title;
+        public string Description;
+
+        public SeasonMilestone(SeasonPhase phase, DateTime date, string title, string description)
+        {
+            Phase = phase;
+            Date = date;
+            Title = title;
+            Description = description;
+        }
+    }
+
+    public sealed class SeasonCalendar
+    {
+        public DateTime CurrentDate { get; private set; }
+
+        public SeasonCalendar(int startYear)
+        {
+            CurrentDate = new DateTime(startYear, 1, 1);
+        }
+
+        public IReadOnlyList<SeasonMilestone> GetSchedule(int year)
+        {
+            return new List<SeasonMilestone>
+            {
+                new(SeasonPhase.SpringCamp, new DateTime(year, 2, 1), "스프링캠프", "새 시즌 준비를 위한 스프링캠프가 시작됩니다."),
+                new(SeasonPhase.OpeningDay, new DateTime(year, 3, 25), "정규시즌 개막", "정규시즌이 개막합니다."),
+                new(SeasonPhase.AllStarBreak, new DateTime(year, 7, 15), "올스타 브레이크", "전반기가 종료되고 올스타 휴식기에 들어갑니다."),
+                new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
+                new(SeasonPhase.Draft, new DateTime(year, 11, 1), "신인 드래프트", "다음 세대를 뽑는 신인 드래프트가 열립니다."),
+                new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
+                new(SeasonPhase.StoveLeague, new DateTime(year, 12, 1), "스토브리그", "FA·트레이드·외국인 계약이 집중되는 스토브리그가 시작됩니다.")
+            };
+        }
+
+        public SeasonMilestone GetNextMilestone()
+        {
+            foreach (var item in GetSchedule(CurrentDate.Year))
+            {
+                if (item.Date > CurrentDate)
+                    return item;
+            }
+
+            return GetSchedule(CurrentDate.Year + 1)[0];
+        }
+
+        public SeasonMilestone AdvanceToNextMilestone()
+        {
+            var milestone = GetNextMilestone();
+            CurrentDate = milestone.Date;
+            return milestone;
+        }
+
+        public void AdvanceOneDay()
+        {
+            CurrentDate = CurrentDate.AddDays(1);
+        }
+
+        public string GetPhaseLabel()
+        {
+            var yearSchedule = GetSchedule(CurrentDate.Year);
+            SeasonMilestone latest = null;
+
+            foreach (var item in yearSchedule)
+            {
+                if (item.Date <= CurrentDate)
+                    latest = item;
+            }
+
+            if (latest == null)
+                return "스토브리그";
+
+            return latest.Title;
+        }
+    }
+
+    public sealed class GameSession
+    {
+        public string ClubName = "한강 유니온즈";
+        public string OwnerName = "구단주";
+        public string HomeCity = "서울";
+        public string Difficulty = "보통";
+        public Color ClubColor = new(0.10f, 0.33f, 0.72f);
+        public readonly SeasonCalendar Calendar = new(2027);
+    }
+
+    public static class RuntimeUI
+    {
+        private static Font _font;
+        public static Font Font => _font ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+        public static RectTransform Rect(GameObject go)
+        {
+            return go.GetComponent<RectTransform>();
+        }
+
+        public static GameObject Panel(Transform parent, string name, Color color,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = Rect(go);
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+            go.GetComponent<Image>().color = color;
+            return go;
+        }
+
+        public static Text Label(Transform parent, string text, int size, Color color,
+            TextAnchor alignment, FontStyle style,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(parent, false);
+            var rt = Rect(go);
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+
+            var label = go.GetComponent<Text>();
+            label.font = Font;
+            label.text = text;
+            label.fontSize = size;
+            label.color = color;
+            label.alignment = alignment;
+            label.fontStyle = style;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            return label;
+        }
+
+        public static Button Button(Transform parent, string text, Color background, Color textColor,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Action onClick)
+        {
+            var go = new GameObject("Button_" + text, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rt = Rect(go);
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+
+            var image = go.GetComponent<Image>();
+            image.color = background;
+
+            var button = go.GetComponent<Button>();
+            var colors = button.colors;
+            colors.highlightedColor = new Color(
+                Mathf.Min(background.r + 0.08f, 1f),
+                Mathf.Min(background.g + 0.08f, 1f),
+                Mathf.Min(background.b + 0.08f, 1f),
+                1f);
+            colors.pressedColor = background * 0.85f;
+            button.colors = colors;
+
+            Label(go.transform, text, 28, textColor, TextAnchor.MiddleCenter, FontStyle.Bold,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            if (onClick != null)
+                button.onClick.AddListener(() => onClick());
+
+            return button;
+        }
+
+        public static InputField Input(Transform parent, string placeholder,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject("Input_" + placeholder, typeof(RectTransform), typeof(Image), typeof(InputField));
+            go.transform.SetParent(parent, false);
+            var rt = Rect(go);
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+            go.GetComponent<Image>().color = new Color(0.09f, 0.11f, 0.16f, 1f);
+
+            var text = Label(go.transform, "", 27, Color.white, TextAnchor.MiddleLeft, FontStyle.Normal,
+                Vector2.zero, Vector2.one, new Vector2(22, 0), new Vector2(-22, 0));
+            var placeholderText = Label(go.transform, placeholder, 27, new Color(0.55f, 0.59f, 0.68f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                Vector2.zero, Vector2.one, new Vector2(22, 0), new Vector2(-22, 0));
+
+            var input = go.GetComponent<InputField>();
+            input.textComponent = text;
+            input.placeholder = placeholderText;
+            input.targetGraphic = go.GetComponent<Image>();
+            return input;
+        }
+    }
+
+    public sealed class BaseballDynastyApp : MonoBehaviour
+    {
+        private readonly Color _bg = new(0.035f, 0.047f, 0.070f, 1f);
+        private readonly Color _panel = new(0.065f, 0.082f, 0.115f, 1f);
+        private readonly Color _panel2 = new(0.085f, 0.105f, 0.145f, 1f);
+        private readonly Color _muted = new(0.62f, 0.67f, 0.76f, 1f);
+        private readonly Color _white = new(0.95f, 0.97f, 1f, 1f);
+        private readonly Color _accent = new(0.10f, 0.35f, 0.78f, 1f);
+        private readonly Color _green = new(0.18f, 0.72f, 0.42f, 1f);
+
+        private Canvas _canvas;
+        private GameObject _screen;
+        private GameObject _modalLayer;
+        private GameSession _session;
+        private string _selectedDifficulty = "보통";
+        private Color _selectedClubColor;
+
+        private InputField _clubInput;
+        private InputField _ownerInput;
+        private InputField _cityInput;
+        private Text _difficultyText;
+
+        private void Awake()
+        {
+            _selectedClubColor = _accent;
+            BuildCanvas();
+            ShowTitle();
+        }
+
+        private void BuildCanvas()
+        {
+            var canvasGo = new GameObject("BaseballDynastyCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasGo.transform.SetParent(transform, false);
+            _canvas = canvasGo.GetComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            if (FindFirstObjectByType<EventSystem>() == null)
+            {
+                var eventSystem = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+                eventSystem.transform.SetParent(transform, false);
+            }
+
+            _screen = RuntimeUI.Panel(_canvas.transform, "Screen", _bg, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _modalLayer = RuntimeUI.Panel(_canvas.transform, "ModalLayer", Color.clear, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _modalLayer.GetComponent<Image>().raycastTarget = false;
+            _modalLayer.transform.SetAsLastSibling();
+        }
+
+        private void ClearScreen()
+        {
+            for (int i = _screen.transform.childCount - 1; i >= 0; i--)
+                Destroy(_screen.transform.GetChild(i).gameObject);
+
+            CloseModal();
+        }
+
+        private void CloseModal()
+        {
+            for (int i = _modalLayer.transform.childCount - 1; i >= 0; i--)
+                Destroy(_modalLayer.transform.GetChild(i).gameObject);
+
+            _modalLayer.GetComponent<Image>().raycastTarget = false;
+            _modalLayer.GetComponent<Image>().color = Color.clear;
+        }
+
+        private void ShowTitle()
+        {
+            ClearScreen();
+
+            RuntimeUI.Panel(_screen.transform, "TopGlow", new Color(0.06f, 0.16f, 0.32f, 1f),
+                new Vector2(0, 0.72f), Vector2.one, Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(_screen.transform, "BASEBALL", 36, new Color(0.48f, 0.66f, 1f), TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.25f, 0.63f), new Vector2(0.75f, 0.71f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(_screen.transform, "DYNASTY", 88, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.18f, 0.49f), new Vector2(0.82f, 0.64f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(_screen.transform, "구단주가 되어 재정과 선수단을 운영하고 왕조를 건설하십시오.", 29, _muted,
+                TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.15f, 0.42f), new Vector2(0.85f, 0.49f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(_screen.transform, "새 구단 시작", _accent, Color.white,
+                new Vector2(0.37f, 0.29f), new Vector2(0.63f, 0.37f), Vector2.zero, Vector2.zero, ShowClubCreation);
+
+            var continueButton = RuntimeUI.Button(_screen.transform, "이어하기  ·  준비 중", new Color(0.13f, 0.15f, 0.20f), _muted,
+                new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
+            continueButton.interactable = false;
+
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.1", 20, new Color(0.40f, 0.45f, 0.54f),
+                TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowClubCreation()
+        {
+            ClearScreen();
+
+            RuntimeUI.Label(_screen.transform, "구단 생성", 52, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.08f, 0.84f), new Vector2(0.55f, 0.94f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(_screen.transform, "새로운 구단의 기본 정보를 설정합니다.", 25, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.08f, 0.79f), new Vector2(0.60f, 0.84f), Vector2.zero, Vector2.zero);
+
+            var card = RuntimeUI.Panel(_screen.transform, "CreationCard", _panel,
+                new Vector2(0.08f, 0.14f), new Vector2(0.92f, 0.77f), Vector2.zero, Vector2.zero);
+
+            AddFieldLabel(card.transform, "구단명", 0.83f);
+            _clubInput = RuntimeUI.Input(card.transform, "예: 한강 유니온즈",
+                new Vector2(0.08f, 0.69f), new Vector2(0.58f, 0.80f), Vector2.zero, Vector2.zero);
+
+            AddFieldLabel(card.transform, "구단주명", 0.61f);
+            _ownerInput = RuntimeUI.Input(card.transform, "구단주 이름",
+                new Vector2(0.08f, 0.47f), new Vector2(0.58f, 0.58f), Vector2.zero, Vector2.zero);
+
+            AddFieldLabel(card.transform, "연고지", 0.39f);
+            _cityInput = RuntimeUI.Input(card.transform, "예: 서울",
+                new Vector2(0.08f, 0.25f), new Vector2(0.58f, 0.36f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, "난이도", 24, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.66f, 0.83f), new Vector2(0.90f, 0.90f), Vector2.zero, Vector2.zero);
+
+            var diffButton = RuntimeUI.Button(card.transform, "", _panel2, _white,
+                new Vector2(0.66f, 0.69f), new Vector2(0.90f, 0.80f), Vector2.zero, Vector2.zero, CycleDifficulty);
+            _difficultyText = diffButton.GetComponentInChildren<Text>();
+            _difficultyText.text = _selectedDifficulty;
+
+            RuntimeUI.Label(card.transform, "구단 컬러", 24, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.66f, 0.56f), new Vector2(0.90f, 0.63f), Vector2.zero, Vector2.zero);
+
+            CreateColorChoice(card.transform, new Color(0.10f, 0.35f, 0.78f), 0.66f);
+            CreateColorChoice(card.transform, new Color(0.74f, 0.15f, 0.20f), 0.73f);
+            CreateColorChoice(card.transform, new Color(0.12f, 0.58f, 0.38f), 0.80f);
+            CreateColorChoice(card.transform, new Color(0.58f, 0.24f, 0.70f), 0.87f);
+
+            RuntimeUI.Label(card.transform,
+                "첫 시즌은 2027년 1월 1일부터 시작합니다.\n경기 시스템은 아직 비활성화되어 있으며 주요 일정만 진행됩니다.",
+                23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.66f, 0.24f), new Vector2(0.91f, 0.49f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(_screen.transform, "뒤로", _panel2, _white,
+                new Vector2(0.08f, 0.05f), new Vector2(0.19f, 0.11f), Vector2.zero, Vector2.zero, ShowTitle);
+
+            RuntimeUI.Button(_screen.transform, "구단 창단", _accent, Color.white,
+                new Vector2(0.72f, 0.05f), new Vector2(0.92f, 0.11f), Vector2.zero, Vector2.zero, CreateClub);
+        }
+
+        private void AddFieldLabel(Transform parent, string text, float top)
+        {
+            RuntimeUI.Label(parent, text, 24, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.08f, top), new Vector2(0.58f, top + 0.07f), Vector2.zero, Vector2.zero);
+        }
+
+        private void CreateColorChoice(Transform parent, Color color, float x)
+        {
+            var button = RuntimeUI.Button(parent, "", color, Color.white,
+                new Vector2(x, 0.43f), new Vector2(x + 0.05f, 0.51f), Vector2.zero, Vector2.zero,
+                () => _selectedClubColor = color);
+            button.GetComponentInChildren<Text>().text = "";
+        }
+
+        private void CycleDifficulty()
+        {
+            _selectedDifficulty = _selectedDifficulty switch
+            {
+                "보통" => "어려움",
+                "어려움" => "하드코어",
+                _ => "보통"
+            };
+            _difficultyText.text = _selectedDifficulty;
+        }
+
+        private void CreateClub()
+        {
+            _session = new GameSession
+            {
+                ClubName = string.IsNullOrWhiteSpace(_clubInput.text) ? "한강 유니온즈" : _clubInput.text.Trim(),
+                OwnerName = string.IsNullOrWhiteSpace(_ownerInput.text) ? "구단주" : _ownerInput.text.Trim(),
+                HomeCity = string.IsNullOrWhiteSpace(_cityInput.text) ? "서울" : _cityInput.text.Trim(),
+                Difficulty = _selectedDifficulty,
+                ClubColor = _selectedClubColor
+            };
+
+            ShowHome();
+            ShowModal("구단 창단 완료",
+                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n현재 구현 범위에서는 경기 없이 주요 일정만 진행됩니다.",
+                "시작");
+        }
+
+        private void ShowHome()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, true, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
+            AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => ShowComingSoon("선수단"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => ShowComingSoon("육성 / 2군"));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, () => ShowComingSoon("재무 / 사업"));
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, $"{_session.Calendar.CurrentDate.Year} 시즌  ·  {_session.Calendar.GetPhaseLabel()}",
+                26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.70f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.79f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "Main", _bg,
+                new Vector2(0.16f, 0), new Vector2(0.76f, 0.91f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(main.transform, "뉴스 피드", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.04f, 0.87f), new Vector2(0.50f, 0.97f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(main.transform, "전체     구단     리그     이적시장", 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.04f, 0.82f), new Vector2(0.60f, 0.87f), Vector2.zero, Vector2.zero);
+
+            AddNewsCard(main.transform, 0.61f, "구단 소식", "새로운 구단의 첫 시즌이 시작됩니다",
+                $"{_session.OwnerName} 구단주가 {_session.HomeCity}을 연고로 하는 {_session.ClubName}의 창단을 공식 발표했습니다.");
+            AddNewsCard(main.transform, 0.39f, "리그 소식", "2027 시즌 주요 일정 확정",
+                "스프링캠프부터 스토브리그까지 시즌 캘린더가 확정되었습니다. 경기 일정은 추후 업데이트됩니다.");
+            AddNewsCard(main.transform, 0.17f, "개발 알림", "경기 시스템은 아직 준비 중입니다",
+                "현재 프로토타입에서는 시간 진행과 주요 일정 팝업만 확인할 수 있습니다.");
+
+            var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
+                new Vector2(0.76f, 0), Vector2.one, Vector2.zero, Vector2.zero);
+
+            AddNextScheduleCard(right.transform);
+            AddSeasonProgressCard(right.transform);
+
+            RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
+                new Vector2(0.08f, 0.07f), new Vector2(0.92f, 0.14f), Vector2.zero, Vector2.zero, ShowSchedule);
+        }
+
+        private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
+        {
+            var bg = active ? new Color(_accent.r, _accent.g, _accent.b, 0.95f) : Color.clear;
+            var button = RuntimeUI.Button(parent, title, bg, active ? Color.white : _muted,
+                new Vector2(0.06f, y), new Vector2(0.94f, y + 0.065f), Vector2.zero, Vector2.zero, onClick);
+            button.GetComponentInChildren<Text>().alignment = TextAnchor.MiddleLeft;
+            button.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(20, 0);
+        }
+
+        private void AddNewsCard(Transform parent, float y, string tag, string headline, string body)
+        {
+            var card = RuntimeUI.Panel(parent, "NewsCard", _panel,
+                new Vector2(0.04f, y), new Vector2(0.96f, y + 0.18f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, tag, 20, new Color(0.48f, 0.68f, 1f), TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.04f, 0.68f), new Vector2(0.30f, 0.92f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, headline, 29, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.04f, 0.38f), new Vector2(0.94f, 0.68f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, body, 21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.04f, 0.08f), new Vector2(0.94f, 0.38f), Vector2.zero, Vector2.zero);
+        }
+
+        private void AddNextScheduleCard(Transform parent)
+        {
+            var next = _session.Calendar.GetNextMilestone();
+            var card = RuntimeUI.Panel(parent, "NextSchedule", _panel,
+                new Vector2(0.08f, 0.65f), new Vector2(0.92f, 0.89f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, "다음 일정", 25, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, next.Title, 33, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.40f), new Vector2(0.94f, 0.72f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, FormatDate(next.Date), 23, new Color(0.48f, 0.68f, 1f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.06f, 0.14f), new Vector2(0.94f, 0.40f), Vector2.zero, Vector2.zero);
+        }
+
+        private void AddSeasonProgressCard(Transform parent)
+        {
+            var card = RuntimeUI.Panel(parent, "SeasonProgress", _panel,
+                new Vector2(0.08f, 0.22f), new Vector2(0.92f, 0.61f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(card.transform, "시즌 진행", 25, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.83f), new Vector2(0.94f, 0.96f), Vector2.zero, Vector2.zero);
+
+            var schedule = _session.Calendar.GetSchedule(_session.Calendar.CurrentDate.Year);
+            for (int i = 0; i < schedule.Count; i++)
+            {
+                var item = schedule[i];
+                bool passed = item.Date <= _session.Calendar.CurrentDate;
+                float top = 0.78f - i * 0.105f;
+                string mark = passed ? "●" : "○";
+                Color c = passed ? _green : _muted;
+
+                RuntimeUI.Label(card.transform, $"{mark}  {item.Title}", 20, c, TextAnchor.MiddleLeft,
+                    passed ? FontStyle.Bold : FontStyle.Normal,
+                    new Vector2(0.07f, top - 0.07f), new Vector2(0.93f, top), Vector2.zero, Vector2.zero);
+            }
+        }
+
+        private void AdvanceSchedule()
+        {
+            var milestone = _session.Calendar.AdvanceToNextMilestone();
+            ShowHome();
+            ShowModal(milestone.Title,
+                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}\n\n※ 실제 이벤트 내용은 아직 구현되지 않았습니다.",
+                "확인");
+        }
+
+        private void ShowSchedule()
+        {
+            if (_session == null)
+                return;
+
+            var schedule = _session.Calendar.GetSchedule(_session.Calendar.CurrentDate.Year);
+            string body = "";
+
+            foreach (var item in schedule)
+            {
+                string state = item.Date <= _session.Calendar.CurrentDate ? "완료" : "예정";
+                body += $"{item.Date:MM.dd}   {item.Title}   [{state}]\n";
+            }
+
+            ShowModal($"{_session.Calendar.CurrentDate.Year} 시즌 일정", body.TrimEnd(), "닫기");
+        }
+
+        private void ShowComingSoon(string feature)
+        {
+            ShowModal(feature, "이 메뉴는 이후 개발 단계에서 구현됩니다.", "확인");
+        }
+
+        private void ShowModal(string title, string body, string closeText)
+        {
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.68f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "Dialog", new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.30f, 0.27f), new Vector2(0.70f, 0.73f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform, title, 36, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.08f, 0.75f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform, body, 24, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.72f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(dialog.transform, closeText, _accent, Color.white,
+                new Vector2(0.58f, 0.08f), new Vector2(0.92f, 0.22f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private static string FormatDate(DateTime date)
+        {
+            var culture = CultureInfo.GetCultureInfo("ko-KR");
+            return date.ToString("yyyy년 M월 d일 (ddd)", culture);
+        }
+    }
+
+    public static class GameBootstrap
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Boot()
+        {
+            if (UnityEngine.Object.FindFirstObjectByType<BaseballDynastyApp>() != null)
+                return;
+
+            var root = new GameObject("BaseballDynastyApp");
+            UnityEngine.Object.DontDestroyOnLoad(root);
+            root.AddComponent<BaseballDynastyApp>();
+        }
+    }
+}
