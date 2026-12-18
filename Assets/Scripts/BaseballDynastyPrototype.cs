@@ -888,7 +888,7 @@ namespace BaseballDynasty
                 "     메디컬 " + staff.GetGrade(staff.Medical) +
                 "\n\n[성향]\n" + staff.Style +
                 "\n\n[업무 평가]\n" + staff.GetScoutingComment() +
-                "\n\n※ 현재 버전에서는 직원 능력치가 평가와 비용에 반영되며, 고용·해고·연수 효과는 다음 단계에서 연결됩니다.";
+                "\n\n※ 현재 버전에서는 직원 연봉이 재무 비용에 반영됩니다. 능력치는 직원 평가용이며, 고용·해고·연수 및 실제 업무 효과는 다음 단계에서 연결됩니다.";
 
             ShowStaffModal(staff.Name, body);
         }
