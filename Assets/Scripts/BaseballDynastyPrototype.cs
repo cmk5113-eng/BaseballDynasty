@@ -590,13 +590,13 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
 
             AddMetricCard(main.transform, "구단 가치", FormatMoney(_session.ClubValueEok),
-                "프로토타입 추정치", 0.035f, 0.745f, 0.245f, 0.82f);
+                "프로토타입 추정치", 0.035f, 0.715f, 0.245f, 0.82f);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
-                "운영에 즉시 사용 가능", 0.265f, 0.745f, 0.475f, 0.82f);
+                "운영에 즉시 사용 가능", 0.265f, 0.715f, 0.475f, 0.82f);
             AddMetricCard(main.transform, "팬 규모", _session.FanCount.ToString("N0") + "명",
-                "인기도 " + _session.Popularity + " / 100", 0.495f, 0.745f, 0.705f, 0.82f);
+                "인기도 " + _session.Popularity + " / 100", 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "시즌 목표", _session.SeasonGoal,
-                "구단주 기본 목표", 0.725f, 0.745f, 0.965f, 0.82f);
+                "구단주 기본 목표", 0.725f, 0.715f, 0.965f, 0.82f);
 
             var rosterCard = RuntimeUI.Panel(main.transform, "RosterSummary", _panel,
                 new Vector2(0.035f, 0.39f), new Vector2(0.60f, 0.70f), Vector2.zero, Vector2.zero);
@@ -681,13 +681,13 @@ namespace BaseballDynasty
 
             float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
-                "초기 자금 포함", 0.035f, 0.745f, 0.245f, 0.82f);
+                "초기 자금 포함", 0.035f, 0.715f, 0.245f, 0.82f);
             AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
-                "1군 + 2군", 0.265f, 0.745f, 0.475f, 0.82f);
+                "1군 + 2군", 0.265f, 0.715f, 0.475f, 0.82f);
             AddMetricCard(main.transform, "예상 시즌 손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster)),
-                "현재 비용 구조 기준", 0.495f, 0.745f, 0.705f, 0.82f);
+                "현재 비용 구조 기준", 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "운영예산", FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
-                "연간 기준", 0.725f, 0.745f, 0.965f, 0.82f);
+                "연간 기준", 0.725f, 0.715f, 0.965f, 0.82f);
 
             var reportCard = RuntimeUI.Panel(main.transform, "MonthlyReport", _panel,
                 new Vector2(0.035f, 0.28f), new Vector2(0.62f, 0.70f), Vector2.zero, Vector2.zero);
@@ -793,10 +793,14 @@ namespace BaseballDynasty
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.70f, 1), Vector2.zero, Vector2.zero);
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.79f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
 
             var main = RuntimeUI.Panel(_screen.transform, "RosterMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
