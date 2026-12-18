@@ -107,6 +107,7 @@ namespace BaseballDynasty
         public string Difficulty = "보통";
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
         public readonly SeasonCalendar Calendar = new(2027);
+        public readonly RosterData Roster = PlayerGenerator.Generate();
     }
 
     public static class RuntimeUI
@@ -213,6 +214,46 @@ namespace BaseballDynasty
             input.targetGraphic = go.GetComponent<Image>();
             return input;
         }
+
+        public static RectTransform ScrollArea(Transform parent, string name,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, float contentHeight)
+        {
+            var root = new GameObject(name, typeof(RectTransform), typeof(ScrollRect));
+            root.transform.SetParent(parent, false);
+            var rootRt = Rect(root);
+            rootRt.anchorMin = anchorMin;
+            rootRt.anchorMax = anchorMax;
+            rootRt.offsetMin = offsetMin;
+            rootRt.offsetMax = offsetMax;
+
+            var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+            viewport.transform.SetParent(root.transform, false);
+            var viewportRt = Rect(viewport);
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = Vector2.zero;
+            viewportRt.offsetMax = Vector2.zero;
+
+            var content = new GameObject("Content", typeof(RectTransform));
+            content.transform.SetParent(viewport.transform, false);
+            var contentRt = Rect(content);
+            contentRt.anchorMin = new Vector2(0, 1);
+            contentRt.anchorMax = new Vector2(1, 1);
+            contentRt.pivot = new Vector2(0.5f, 1);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = new Vector2(0, contentHeight);
+
+            var scroll = root.GetComponent<ScrollRect>();
+            scroll.content = contentRt;
+            scroll.viewport = viewportRt;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 35f;
+            scroll.inertia = true;
+
+            return contentRt;
+        }
     }
 
     public sealed class BaseballDynastyApp : MonoBehaviour
@@ -231,6 +272,7 @@ namespace BaseballDynasty
         private GameSession _session;
         private string _selectedDifficulty = "보통";
         private Color _selectedClubColor;
+        private RosterLevel _rosterLevel = RosterLevel.FirstTeam;
 
         private InputField _clubInput;
         private InputField _ownerInput;
@@ -310,7 +352,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.2", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.3", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -427,9 +469,9 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, true, ShowHome);
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
             AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => ShowComingSoon("선수단"));
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
             AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => ShowComingSoon("육성 / 2군"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, () => ShowComingSoon("재무 / 사업"));
             AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
@@ -474,6 +516,164 @@ namespace BaseballDynasty
 
             RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
                 new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.13f), Vector2.zero, Vector2.zero, ShowSchedule);
+        }
+
+        private void SetRosterLevel(RosterLevel level)
+        {
+            _rosterLevel = level;
+            ShowRoster();
+        }
+
+        private void ShowRoster()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, () => ShowComingSoon("구단 현황"));
+            AddNav(sidebar.transform, "프런트", 0.62f, false, () => ShowComingSoon("프런트"));
+            AddNav(sidebar.transform, "선수단", 0.54f, true, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, _rosterLevel == RosterLevel.SecondTeam, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, () => ShowComingSoon("재무 / 사업"));
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
+                26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.70f, 1), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.79f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "RosterMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "선수단", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.30f, 0.97f), Vector2.zero, Vector2.zero);
+
+            var players = _session.Roster.GetPlayers(_rosterLevel);
+            string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
+
+            RuntimeUI.Label(main.transform, rosterName + " 등록 선수 " + players.Count + "명  ·  선수를 누르면 상세 평가를 확인할 수 있습니다.",
+                21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.63f, 0.88f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(main.transform, "1군", _rosterLevel == RosterLevel.FirstTeam ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.72f, 0.86f), new Vector2(0.83f, 0.94f), Vector2.zero, Vector2.zero,
+                () => SetRosterLevel(RosterLevel.FirstTeam));
+
+            RuntimeUI.Button(main.transform, "2군", _rosterLevel == RosterLevel.SecondTeam ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.845f, 0.86f), new Vector2(0.955f, 0.94f), Vector2.zero, Vector2.zero,
+                () => SetRosterLevel(RosterLevel.SecondTeam));
+
+            var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
+                new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(header.transform, "#", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.00f, 0), new Vector2(0.06f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "선수", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "POS", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.28f, 0), new Vector2(0.36f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "나이", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.37f, 0), new Vector2(0.44f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "투타", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "연봉", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "스카우트 평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+
+            float contentHeight = Mathf.Max(500f, players.Count * 62f);
+            var content = RuntimeUI.ScrollArea(main.transform, "RosterScroll",
+                new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.745f), Vector2.zero, Vector2.zero, contentHeight);
+
+            for (int i = 0; i < players.Count; i++)
+                AddRosterRow(content, players[i], i);
+        }
+
+        private void AddRosterRow(RectTransform content, PlayerData player, int index)
+        {
+            float yTop = -index * 62f;
+            Color rowColor = index % 2 == 0 ? _panel : new Color(0.055f, 0.070f, 0.100f, 1f);
+
+            var row = RuntimeUI.Button(content, "", rowColor, _white,
+                new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(0, yTop - 57f), new Vector2(0, yTop), () => ShowPlayerDetail(player));
+
+            var blank = row.GetComponentInChildren<Text>();
+            if (blank != null)
+                blank.text = "";
+
+            RuntimeUI.Label(row.transform, player.JerseyNumber.ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.00f, 0), new Vector2(0.06f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.Name, 21, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.07f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.PrimaryPosition, 19, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.28f, 0), new Vector2(0.36f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.Age.ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.37f, 0), new Vector2(0.44f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.HandednessLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.SalaryLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, player.GetVisibleSummary(), 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowPlayerDetail(PlayerData player)
+        {
+            string abilityText;
+            string skillText;
+
+            if (player.IsPitcher)
+            {
+                abilityText =
+                    "구위  " + player.GetGrade(player.Stuff) +
+                    "     제구  " + player.GetGrade(player.Control) +
+                    "     구속  " + player.GetGrade(player.Velocity) +
+                    "     체력  " + player.GetGrade(player.Stamina) +
+                    "\n평균 구속  " + player.AverageVelocityKmh.ToString("0.0") + " km/h";
+
+                skillText = "구종  " + player.PitchSkillText;
+            }
+            else
+            {
+                abilityText =
+                    "컨택  " + player.GetGrade(player.Contact) +
+                    "     파워  " + player.GetGrade(player.Power) +
+                    "     선구안  " + player.GetGrade(player.Discipline) +
+                    "     운동능력  " + player.GetGrade(player.Athleticism);
+
+                skillText = "수비 적성  " + player.PositionSkillText;
+            }
+
+            string body =
+                player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition +
+                "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
+                "\n\n[현재 능력]\n" + abilityText +
+                "\n\n[멘탈]\n" + player.Mental + " / 100" +
+                "\n\n[스킬]\n" + skillText +
+                "\n\n[스카우트 코멘트]\n" + player.GetScoutingComment() +
+                "\n\n※ 내구성·회복력·프로의식·성장성·일관성·클러치·팀워크·적응력은 내부 히든 능력치입니다.";
+
+            ShowModal(player.Name + "  ·  " + player.PrimaryPosition, body, "닫기");
         }
 
         private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
