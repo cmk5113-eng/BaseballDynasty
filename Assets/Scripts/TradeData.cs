@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public sealed class TradeClub
+    {
+        public string Name;
+        public string Strategy;
+        public string PriorityPosition;
+        public int Negotiation;
+        public float PayrollBudgetEok;
+        public RosterData Roster;
+    }
+
+    public sealed class TradeRecord
+    {
+        public DateTime Date;
+        public string ClubName;
+        public string Sent;
+        public string Received;
+        public float PayrollChangeEok;
+    }
+
+    public sealed class TradeDecision
+    {
+        public bool Accepted;
+        public string Message;
+    }
+
+    public sealed class TradeMarket
+    {
+        public const int MaxPlayersPerSide = 3;
+        public readonly List<TradeClub> Clubs = new();
+        public readonly List<TradeRecord> History = new();
+
+        public TradeMarket()
+        {
+            string[] names = { "부산 마리너스", "대구 라이온하츠", "인천 하버스", "광주 선더스",
+                "대전 이글윙즈", "수원 스텔라스", "창원 다이노포스", "서울 메트로스", "고양 피닉스" };
+            string[] priorities = { "SP", "SS", "RP", "CF", "C", "1B", "SP", "3B", "RF" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                var roster = PlayerGenerator.Generate(20270101 + (i + 1) * 7919, (i + 1) * 50);
+                Clubs.Add(new TradeClub
+                {
+                    Name = names[i], Roster = roster, PriorityPosition = priorities[i],
+                    Strategy = i % 3 == 0 ? "우승 도전" : i % 3 == 1 ? "리빌딩" : "균형 운영",
+                    Negotiation = 58 + (i * 11) % 30,
+                    PayrollBudgetEok = Payroll(roster) + 10f + (i % 3) * 5f
+                });
+            }
+        }
+
+        // 실제 포스트시즌 종료일이 생기면 11월 1일 대신 해당 일정을 사용한다.
+        public static bool IsOpen(DateTime date) => date.Month <= 7 || date.Month >= 11;
+
+        public static float PayrollDelta(IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received)
+            => received.Sum(p => p.SalaryEok) - sent.Sum(p => p.SalaryEok);
+
+        public static string PlayerNames(IEnumerable<PlayerData> players)
+            => string.Join(", ", players.Select(p => p.Name + "(" + p.PrimaryPosition + ")"));
+
+        public static string ScoutSummary(PlayerData player, int scoutEvaluation)
+        {
+            // 같은 선수의 반복 조회로 평가 수치가 바뀌지 않도록 안정적인 오차를 적용한다.
+            int error = Math.Max(2, Math.Min(14, 15 - (scoutEvaluation - 40) / 5));
+            int seed = 17;
+            unchecked
+            {
+                foreach (char c in player.Name) seed = seed * 31 + c;
+                seed = seed * 31 + player.Age;
+            }
+            var random = new Random(seed);
+            int[] stats = player.IsPitcher
+                ? new[] { player.Stuff, player.Control, player.Velocity, player.Stamina }
+                : new[] { player.Contact, player.Power, player.Discipline, player.Athleticism };
+            string[] labels = player.IsPitcher
+                ? new[] { "구위", "제구", "구속", "체력" }
+                : new[] { "컨택", "파워", "선구", "운동" };
+            for (int i = 0; i < stats.Length; i++)
+                labels[i] += " " + player.GetGrade(stats[i] + random.Next(-error, error + 1));
+            return string.Join("  ", labels);
+        }
+
+        public TradeDecision Evaluate(DateTime date, TradeClub club, RosterData own,
+            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty)
+        {
+            if (!IsOpen(date)) return Reject("트레이드 기간이 아닙니다. 11월에 시장이 다시 열립니다.");
+            if (club == null || !Clubs.Contains(club)) return Reject("상대 구단을 선택하세요.");
+            if (sent == null || received == null || sent.Count == 0 || received.Count == 0)
+                return Reject("양쪽에서 최소 한 명씩 선택하세요.");
+            if (sent.Count > MaxPlayersPerSide || received.Count > MaxPlayersPerSide)
+                return Reject("한 구단당 최대 3명까지 제안할 수 있습니다.");
+            if (!ValidSelection(own, sent) || !ValidSelection(club.Roster, received))
+                return Reject("선수 소속이 변경되었거나 교환 대상이 아닙니다.");
+            if (!HasDepthAfter(own, sent, received) || !HasDepthAfter(club.Roster, received, sent))
+                return Reject("교환 후 한 구단의 투수 또는 야수 인원이 지나치게 부족합니다.");
+            if (Payroll(club.Roster) - PayrollDelta(sent, received) > club.PayrollBudgetEok + 0.001f)
+                return Reject("상대 구단은 연봉 부담 때문에 제안을 거절했습니다.");
+
+            float incoming = PackageValue(sent, club, club.Roster);
+            float outgoing = PackageValue(received, club, club.Roster);
+            float difficultyPremium = difficulty == "하드코어" ? 0.15f : difficulty == "어려움" ? 0.08f : 0f;
+            float requiredRatio = 1.06f + difficultyPremium + (club.Negotiation - negotiation) * 0.002f;
+            requiredRatio = Math.Max(1f, Math.Min(1.27f, requiredRatio));
+            if (incoming >= outgoing * requiredRatio)
+                return new TradeDecision { Accepted = true, Message = "상대 단장이 제안을 수락했습니다." };
+
+            if (incoming >= outgoing * requiredRatio * 0.86f)
+                return Reject("조건 차이가 크지 않습니다. 상대 구단이 추가 전력 또는 더 좋은 선수를 요구합니다.");
+            return Reject("상대 구단은 제시한 선수들의 전력과 성장성을 고려할 때 교환 가치가 부족하다고 판단했습니다.");
+        }
+
+        public TradeDecision Execute(DateTime date, TradeClub club, RosterData own,
+            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty)
+        {
+            var decision = Evaluate(date, club, own, sent, received, negotiation, difficulty);
+            if (!decision.Accepted) return decision;
+
+            var record = new TradeRecord
+            {
+                Date = date, ClubName = club.Name, Sent = PlayerNames(sent), Received = PlayerNames(received),
+                PayrollChangeEok = PayrollDelta(sent, received)
+            };
+            // 검증 완료 후 양쪽 선수를 먼저 제거한다. 계약은 유지하고 등번호만 새로 배정한다.
+            var sentFirst = sent.Select(p => own.FirstTeam.Contains(p)).ToArray();
+            var receivedFirst = received.Select(p => club.Roster.FirstTeam.Contains(p)).ToArray();
+            foreach (var p in sent) { own.FirstTeam.Remove(p); own.SecondTeam.Remove(p); }
+            foreach (var p in received) { club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p); }
+            for (int i = 0; i < sent.Count; i++) AddPlayer(club.Roster, sent[i], sentFirst[i]);
+            for (int i = 0; i < received.Count; i++) AddPlayer(own, received[i], receivedFirst[i]);
+            History.Add(record);
+            return decision;
+        }
+
+        private static bool ValidSelection(RosterData roster, IReadOnlyList<PlayerData> players)
+        {
+            var distinct = new HashSet<PlayerData>();
+            foreach (var p in players)
+                if (p == null || p.IsForeignPlayer || !distinct.Add(p) ||
+                    (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return false;
+            return true;
+        }
+
+        private static IEnumerable<PlayerData> AllPlayers(RosterData roster) => roster.FirstTeam.Concat(roster.SecondTeam);
+        private static float Payroll(RosterData roster) => AllPlayers(roster).Sum(p => p.SalaryEok);
+        private static bool HasDepthAfter(RosterData roster, IReadOnlyList<PlayerData> outgoing, IReadOnlyList<PlayerData> incoming)
+        {
+            var after = AllPlayers(roster).Except(outgoing).Concat(incoming).ToList();
+            return after.Count >= 35 && after.Count(p => p.IsPitcher) >= 15 && after.Count(p => !p.IsPitcher) >= 15;
+        }
+
+        private static void AddPlayer(RosterData roster, PlayerData player, bool first)
+        {
+            if (first) roster.AddToFirstTeam(player);
+            else roster.AddToSecondTeam(player);
+        }
+
+        private static float PackageValue(IReadOnlyList<PlayerData> players, TradeClub club, RosterData roster)
+        {
+            // 여러 저평가 선수를 모아 핵심 선수와 쉽게 교환하는 것을 방지한다.
+            var values = players.Select(p => Value(p, club, roster)).OrderByDescending(v => v).ToArray();
+            float sum = 0f;
+            float[] weights = { 1f, 0.72f, 0.52f };
+            for (int i = 0; i < values.Length; i++) sum += values[i] * weights[i];
+            return sum;
+        }
+
+        private static float Value(PlayerData p, TradeClub club, RosterData roster)
+        {
+            float ability = p.IsPitcher
+                ? p.Stuff * 0.35f + p.Control * 0.30f + p.Velocity * 0.20f + p.Stamina * 0.15f
+                : p.Contact * 0.35f + p.Power * 0.30f + p.Discipline * 0.20f + p.Athleticism * 0.15f;
+            float strength = Math.Max(0f, (ability - 42f) / 12f);
+            float value = 1f + strength * strength;
+            float upside = Math.Max(0, p.Growth - 55) * Math.Max(0, 29 - p.Age) / 80f;
+            value += upside * (club.Strategy == "리빌딩" ? 1.35f : 0.7f);
+            if (club.Strategy == "우승 도전") value += strength * 0.7f;
+            value += Math.Max(0, p.ContractYears - 1) * 0.55f;
+            value += (p.Durability - 65) * 0.035f;
+            value -= p.SalaryEok * (club.Strategy == "리빌딩" ? 0.48f : 0.32f);
+            value *= Math.Max(0.55f, 1f - Math.Max(0, p.Age - 30) * 0.06f);
+            if (p.PrimaryPosition == club.PriorityPosition) value *= 1.17f;
+            if (AllPlayers(roster).Count(x => x.PrimaryPosition == p.PrimaryPosition) <= 3) value *= 1.12f;
+            return Math.Max(0.4f, value);
+        }
+
+        private static TradeDecision Reject(string message) => new TradeDecision { Accepted = false, Message = message };
+    }
+}

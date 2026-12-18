@@ -202,6 +202,12 @@ namespace BaseballDynasty
                 if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
             foreach (var item in SecondTeam)
                 if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
+            if (maxNumber < 99) return maxNumber + 1;
+            var used = new HashSet<int>();
+            foreach (var item in FirstTeam) used.Add(item.JerseyNumber);
+            foreach (var item in SecondTeam) used.Add(item.JerseyNumber);
+            for (int number = 1; number <= 99; number++)
+                if (!used.Contains(number)) return number;
             return maxNumber + 1;
         }
 
@@ -248,11 +254,11 @@ namespace BaseballDynasty
             "슬라이더", "커브", "체인지업", "포크", "투심", "커터", "스플리터"
         };
 
-        public static RosterData Generate()
+        public static RosterData Generate(int seed = 20270101, int nameOffset = 0)
         {
-            var rng = new Random(20270101);
+            var rng = new Random(seed);
             var roster = new RosterData();
-            int serial = 0;
+            int serial = nameOffset;
             int jersey = 1;
 
             for (int i = 0; i < 12; i++)
@@ -348,7 +354,9 @@ namespace BaseballDynasty
         private static string MakeName(int serial)
         {
             string surname = Surnames[serial % Surnames.Length];
-            string given = GivenNames[(serial * 7 + serial / Surnames.Length) % GivenNames.Length];
+            int block = serial / Surnames.Length;
+            // 600개의 서로 다른 조합. 기존 구단의 초기 이름은 유지한다.
+            string given = GivenNames[(serial * 7 + block + block / 10) % GivenNames.Length];
             return surname + given;
         }
 

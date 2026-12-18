@@ -15,7 +15,8 @@ namespace BaseballDynasty
         PostSeason,
         Draft,
         Awards,
-        StoveLeague
+        StoveLeague,
+        TradeDeadline
     }
 
     [Serializable]
@@ -51,6 +52,7 @@ namespace BaseballDynasty
                 new(SeasonPhase.SpringCamp, new DateTime(year, 2, 1), "스프링캠프", "새 시즌 준비를 위한 스프링캠프가 시작됩니다."),
                 new(SeasonPhase.OpeningDay, new DateTime(year, 3, 25), "정규시즌 개막", "정규시즌이 개막합니다."),
                 new(SeasonPhase.AllStarBreak, new DateTime(year, 7, 15), "올스타 브레이크", "전반기가 종료되고 올스타 휴식기에 들어갑니다."),
+                new(SeasonPhase.TradeDeadline, new DateTime(year, 7, 31), "트레이드 마감일", "오늘까지 국내 선수 트레이드를 확정할 수 있습니다."),
                 new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
                 new(SeasonPhase.Draft, new DateTime(year, 11, 1), "신인 드래프트", "다음 세대를 뽑는 신인 드래프트가 열립니다."),
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
@@ -112,6 +114,7 @@ namespace BaseballDynasty
         public readonly StaffData Staff = StaffGenerator.Generate();
         public readonly TryoutMarket Tryouts = new();
         public readonly ForeignPlayerMarket ForeignMarket = new();
+        public readonly TradeMarket Trades = new();
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -264,7 +267,7 @@ namespace BaseballDynasty
         }
     }
 
-    public sealed class BaseballDynastyApp : MonoBehaviour
+    public sealed partial class BaseballDynastyApp : MonoBehaviour
     {
         private readonly Color _bg = new(0.035f, 0.047f, 0.070f, 1f);
         private readonly Color _panel = new(0.065f, 0.082f, 0.115f, 1f);
@@ -360,7 +363,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.8", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.9", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -529,8 +532,17 @@ namespace BaseballDynasty
                 "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
                 " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
 
-            AddNewsCard(main.transform, 0.17f, "리그 소식", "2027 시즌 주요 일정 확정",
-                "스프링캠프부터 스토브리그까지 시즌 캘린더가 확정되었습니다. 경기 일정은 추후 업데이트됩니다.");
+            if (_session.Trades.History.Count > 0)
+            {
+                var trade = _session.Trades.History[_session.Trades.History.Count - 1];
+                AddNewsCard(main.transform, 0.17f, "이적시장", trade.ClubName + "와 트레이드 완료",
+                    "영입: " + trade.Received + " / 이적: " + trade.Sent);
+            }
+            else
+            {
+                AddNewsCard(main.transform, 0.17f, "리그 소식", "2027 시즌 주요 일정 확정",
+                    "스프링캠프부터 스토브리그까지 시즌 캘린더가 확정되었습니다. 경기 일정은 추후 업데이트됩니다.");
+            }
 
             var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
                 new Vector2(0.76f, 0), Vector2.one, Vector2.zero, Vector2.zero);
@@ -799,7 +811,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "선수 영입 시장", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.87f), new Vector2(0.40f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(main.transform, "현재는 트라이아웃 시장을 이용할 수 있습니다. 다른 영입 수단은 이후 단계에서 개방됩니다.",
+            RuntimeUI.Label(main.transform, "트라이아웃, 외국인 계약, 구단 간 트레이드 시장을 이용할 수 있습니다.",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
 
@@ -816,7 +828,7 @@ namespace BaseballDynasty
             AddMarketCard(main.transform, "외국인 선수", "일반 3명 + 아시아쿼터 1명",
                 "일반 외국인은 투수 최대 2명. 고액 즉시전력 시장입니다.",
                 0.355f, 0.40f, ShowForeignPlayerMarket, true);
-            AddMarketCard(main.transform, "트레이드", "구단 간 선수 교환", "추후 구현 예정", 0.675f, 0.40f, null, false);
+            AddMarketCard(main.transform, "트레이드", "9개 상대 구단과 선수 교환", "단장 협상과 구단별 전력 보강 목표를 반영합니다.", 0.675f, 0.40f, OpenTradeMarket, true);
 
             AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "추후 구현 예정", 0.035f, 0.13f, null, false);
             AddMarketCard(main.transform, "신인 드래프트", "아마추어 신인 지명", "드래프트 일정에서 추후 구현", 0.355f, 0.13f, null, false);

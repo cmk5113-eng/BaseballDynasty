@@ -1,0 +1,251 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    public sealed partial class BaseballDynastyApp
+    {
+        private int _tradeClubIndex;
+        private readonly List<PlayerData> _tradeSent = new();
+        private readonly List<PlayerData> _tradeReceived = new();
+        private Text _tradeSentText;
+        private Text _tradeReceivedText;
+        private Text _tradePayrollText;
+        private Button _tradeReviewButton;
+
+        private TradeClub CurrentTradeClub => _session.Trades.Clubs[_tradeClubIndex];
+
+        private void OpenTradeMarket()
+        {
+            _tradeClubIndex = 0;
+            ClearTradeSelection();
+            ShowTradeMarket();
+        }
+
+        private void ClearTradeSelection()
+        {
+            _tradeSent.Clear();
+            _tradeReceived.Clear();
+        }
+
+        private void ChangeTradeClub(int step)
+        {
+            int count = _session.Trades.Clubs.Count;
+            _tradeClubIndex = (_tradeClubIndex + step + count) % count;
+            ClearTradeSelection();
+            ShowTradeMarket();
+        }
+
+        private void ShowTradeMarket()
+        {
+            ClearScreen();
+            var club = CurrentTradeClub;
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TradeTop", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            TradeLabel(top.transform, "트레이드", 28, _white, 0.03f, 0f, 0.36f, 1f, true);
+            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, 0.39f, 0f, 0.71f, 1f);
+            RuntimeUI.Button(top.transform, "시장 복귀", _session.ClubColor, _white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, ShowTransferMarket);
+
+            var main = RuntimeUI.Panel(_screen.transform, "TradeMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            TradeLabel(main.transform, "선수 교환 협상", 38, _white, 0.035f, 0.89f, 0.48f, 0.97f, true);
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            string gmText = gm == null ? "단장 공석 (기본 협상)" : gm.Name + " 단장 / 협상 " + gm.GetGrade(gm.Negotiation);
+            bool open = TradeMarket.IsOpen(_session.Calendar.CurrentDate);
+            TradeLabel(main.transform, gmText + "  ·  " + (open ? "시장 개방 / 7월 31일 마감" : "시장 폐쇄 / 11월 재개"),
+                21, open ? _muted : new Color(1f, 0.55f, 0.50f), 0.035f, 0.84f, 0.77f, 0.89f);
+            RuntimeUI.Button(main.transform, "거래 내역 (" + _session.Trades.History.Count + ")", _panel2, _white,
+                new Vector2(0.78f, 0.88f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowTradeHistory);
+
+            var left = RuntimeUI.Panel(main.transform, "OwnTradeRoster", _panel,
+                new Vector2(0.035f, 0.24f), new Vector2(0.49f, 0.82f), Vector2.zero, Vector2.zero);
+            var right = RuntimeUI.Panel(main.transform, "RivalTradeRoster", _panel,
+                new Vector2(0.51f, 0.24f), new Vector2(0.965f, 0.82f), Vector2.zero, Vector2.zero);
+
+            TradeLabel(left.transform, _session.ClubName, 27, _white, 0.04f, 0.87f, 0.96f, 0.98f, true);
+            TradeLabel(left.transform, "보낼 선수 선택  ·  1군 / 2군  ·  최대 3명", 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
+            RuntimeUI.Button(right.transform, "◀", _panel2, _white,
+                new Vector2(0.02f, 0.88f), new Vector2(0.11f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(-1));
+            RuntimeUI.Button(right.transform, "▶", _panel2, _white,
+                new Vector2(0.89f, 0.88f), new Vector2(0.98f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(1));
+            RuntimeUI.Label(right.transform, club.Name + "  (" + (_tradeClubIndex + 1) + "/" + _session.Trades.Clubs.Count + ")",
+                24, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.12f, 0.88f), new Vector2(0.88f, 0.98f), Vector2.zero, Vector2.zero);
+            TradeLabel(right.transform, club.Strategy + " / 보강 희망: " + club.PriorityPosition + "  ·  받을 선수 선택",
+                18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
+
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            BuildTradeRoster(left.transform, _session.Roster, _tradeSent, false, scoutEval);
+            BuildTradeRoster(right.transform, club.Roster, _tradeReceived, true, scoutEval);
+
+            var footer = RuntimeUI.Panel(main.transform, "TradePackage", _panel2,
+                new Vector2(0.035f, 0.035f), new Vector2(0.965f, 0.22f), Vector2.zero, Vector2.zero);
+            _tradeSentText = TradeLabel(footer.transform, "", 20, _white, 0.025f, 0.54f, 0.48f, 0.95f, true);
+            _tradeReceivedText = TradeLabel(footer.transform, "", 20, _white, 0.50f, 0.54f, 0.975f, 0.95f, true);
+            _tradePayrollText = TradeLabel(footer.transform, "", 20, _muted, 0.025f, 0.08f, 0.66f, 0.50f);
+            RuntimeUI.Button(footer.transform, "초기화", _panel, _white,
+                new Vector2(0.67f, 0.09f), new Vector2(0.78f, 0.47f), Vector2.zero, Vector2.zero,
+                () => { ClearTradeSelection(); ShowTradeMarket(); });
+            _tradeReviewButton = RuntimeUI.Button(footer.transform, "협상 요청", _session.ClubColor, _white,
+                new Vector2(0.80f, 0.09f), new Vector2(0.975f, 0.47f), Vector2.zero, Vector2.zero, ReviewTrade);
+            UpdateTradeSummary();
+        }
+
+        private Text TradeLabel(Transform parent, string value, int size, Color color,
+            float x1, float y1, float x2, float y2, bool bold = false)
+        {
+            return RuntimeUI.Label(parent, value, size, color, TextAnchor.MiddleLeft, bold ? FontStyle.Bold : FontStyle.Normal,
+                new Vector2(x1, y1), new Vector2(x2, y2), Vector2.zero, Vector2.zero);
+        }
+
+        private void BuildTradeRoster(Transform parent, RosterData roster, List<PlayerData> selection, bool rival, int scoutEval)
+        {
+            var content = RuntimeUI.ScrollArea(parent, "TradeRoster", new Vector2(0.025f, 0.025f), new Vector2(0.975f, 0.775f),
+                Vector2.zero, Vector2.zero, Mathf.Max(420f, (roster.FirstTeam.Count + roster.SecondTeam.Count) * 72f));
+            int rowIndex = 0;
+            foreach (var player in roster.FirstTeam)
+                AddTradeRow(content, player, selection, rowIndex++, true, rival, scoutEval);
+            foreach (var player in roster.SecondTeam)
+                AddTradeRow(content, player, selection, rowIndex++, false, rival, scoutEval);
+        }
+
+        private void AddTradeRow(RectTransform content, PlayerData player, List<PlayerData> selection, int index, bool firstTeam, bool rival, int scoutEval)
+        {
+            float top = -index * 72f;
+            var normal = index % 2 == 0 ? _panel2 : _bg;
+            var selected = new Color(0.10f, 0.31f, 0.22f);
+            var row = RuntimeUI.Panel(content, "TradePlayer_" + player.Name,
+                selection.Contains(player) ? selected : normal,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, top - 68f), new Vector2(0, top));
+            var action = RuntimeUI.Button(row.transform, player.IsForeignPlayer ? "제외" : selection.Contains(player) ? "해제" : "선택",
+                _session.ClubColor, _white, new Vector2(0.83f, 0.06f), new Vector2(0.99f, 0.94f), Vector2.zero, Vector2.zero, null);
+            var actionText = action.GetComponentInChildren<Text>();
+            actionText.fontSize = 19;
+            action.interactable = !player.IsForeignPlayer;
+            action.onClick.AddListener(() =>
+            {
+                if (selection.Contains(player)) selection.Remove(player);
+                else
+                {
+                    if (selection.Count >= TradeMarket.MaxPlayersPerSide)
+                    {
+                        ShowModal("선택 제한", "한 구단당 최대 3명까지 교환할 수 있습니다.", "확인");
+                        return;
+                    }
+                    selection.Add(player);
+                }
+                bool active = selection.Contains(player);
+                row.GetComponent<Image>().color = active ? selected : normal;
+                actionText.text = active ? "해제" : "선택";
+                UpdateTradeSummary();
+            });
+            string desc = (firstTeam ? "1군" : "2군") + "  " + player.Name + "  " + player.PrimaryPosition +
+                "  " + player.Age + "세  ·  " + player.SalaryLabel + " / " + player.ContractYears + "년";
+            TradeLabel(row.transform, desc, 19, _white, 0.025f, 0.50f, 0.82f, 0.99f, true);
+            string report = player.IsForeignPlayer ? "외국인 선수 교환 제외" :
+                rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
+            TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);
+        }
+
+        private void UpdateTradeSummary()
+        {
+            _tradeSentText.text = "보낼 선수 (" + _tradeSent.Count + "/3)\n" +
+                (_tradeSent.Count == 0 ? "선택 없음" : TradeMarket.PlayerNames(_tradeSent));
+            _tradeReceivedText.text = "받을 선수 (" + _tradeReceived.Count + "/3)\n" +
+                (_tradeReceived.Count == 0 ? "선택 없음" : TradeMarket.PlayerNames(_tradeReceived));
+            float delta = TradeMarket.PayrollDelta(_tradeSent, _tradeReceived);
+            float projected = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) + delta;
+            _tradePayrollText.text = "연봉 변화 " + FormatSignedMoney(delta) + "  /  예상 총연봉 " + FormatMoney(projected) +
+                "\n계약은 그대로 승계됩니다. 상대 선수 능력은 스카우트 추정치입니다.";
+            _tradeReviewButton.interactable = TradeMarket.IsOpen(_session.Calendar.CurrentDate) &&
+                _tradeSent.Count > 0 && _tradeReceived.Count > 0;
+        }
+
+        private int TradeNegotiation()
+        {
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            return gm == null ? 50 : gm.Negotiation;
+        }
+
+        private void ReviewTrade()
+        {
+            var club = CurrentTradeClub;
+            var decision = _session.Trades.Evaluate(_session.Calendar.CurrentDate, club, _session.Roster,
+                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty);
+            if (!decision.Accepted)
+            {
+                ShowModal("트레이드 협상", decision.Message + "\n\n선수 조합을 바꿔 다시 제안할 수 있습니다.", "확인");
+                return;
+            }
+            float delta = TradeMarket.PayrollDelta(_tradeSent, _tradeReceived);
+            ShowConfirmModal("상대 구단 수락", club.Name + " 단장이 조건에 동의했습니다." +
+                "\n보내기: " + TradeMarket.PlayerNames(_tradeSent) +
+                "\n받기: " + TradeMarket.PlayerNames(_tradeReceived) +
+                "\n연봉 변화: " + FormatSignedMoney(delta) + "\n교환을 확정하시겠습니까?", "확정", ConfirmTrade);
+        }
+
+        private void ConfirmTrade()
+        {
+            var result = _session.Trades.Execute(_session.Calendar.CurrentDate, CurrentTradeClub, _session.Roster,
+                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty);
+            if (!result.Accepted)
+            {
+                ShowModal("트레이드 불가", result.Message, "확인");
+                return;
+            }
+            ClearTradeSelection();
+            ShowTradeMarket();
+            ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n기존 계약과 1·2군 구분은 유지되며 등번호는 새로 배정됩니다.", "확인");
+        }
+
+        private void ShowTradeHistory()
+        {
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "TradeHistory", _panel,
+                new Vector2(0.18f, 0.13f), new Vector2(0.82f, 0.87f), Vector2.zero, Vector2.zero);
+            TradeLabel(dialog.transform, "트레이드 거래 내역", 34, _white, 0.05f, 0.87f, 0.95f, 0.97f, true);
+            var history = _session.Trades.History;
+            if (history.Count == 0)
+                TradeLabel(dialog.transform, "아직 성사된 거래가 없습니다.", 24, _muted, 0.05f, 0.50f, 0.95f, 0.65f);
+            else
+            {
+                var content = RuntimeUI.ScrollArea(dialog.transform, "HistoryScroll",
+                    new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.86f), Vector2.zero, Vector2.zero, Mathf.Max(500f, history.Count * 110f));
+                for (int i = 0; i < history.Count; i++)
+                {
+                    var entry = history[history.Count - 1 - i];
+                    float y = -i * 110f;
+                    var row = RuntimeUI.Panel(content, "TradeRecord", _panel2,
+                        new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 104f), new Vector2(0, y));
+                    TradeLabel(row.transform, FormatDate(entry.Date) + "  /  " + entry.ClubName + "  /  연봉 " + FormatSignedMoney(entry.PayrollChangeEok),
+                        22, _white, 0.02f, 0.62f, 0.98f, 0.98f, true);
+                    TradeLabel(row.transform, "보냄: " + entry.Sent + "\n받음: " + entry.Received, 20, _muted, 0.02f, 0.05f, 0.98f, 0.62f);
+                }
+            }
+            RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
+                new Vector2(0.80f, 0.035f), new Vector2(0.95f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+    }
+}
