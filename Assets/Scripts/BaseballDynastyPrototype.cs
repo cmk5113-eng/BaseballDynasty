@@ -110,6 +110,7 @@ namespace BaseballDynasty
         public readonly RosterData Roster = PlayerGenerator.Generate();
         public readonly FinanceData Finance = new();
         public readonly StaffData Staff = StaffGenerator.Generate();
+        public readonly TryoutMarket Tryouts = new();
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -358,7 +359,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.6", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.7", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -476,7 +477,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
@@ -561,7 +562,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, true, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
@@ -653,7 +654,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, true, ShowFinance);
@@ -757,6 +758,295 @@ namespace BaseballDynasty
                 new Vector2(0.48f, y - 0.045f), new Vector2(0.94f, y + 0.045f), Vector2.zero, Vector2.zero);
         }
 
+        private void ShowTransferMarket()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "이적시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+
+            var main = RuntimeUI.Panel(_screen.transform, "TransferMarketMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "선수 영입 시장", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.87f), new Vector2(0.40f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(main.transform, "현재는 트라이아웃 시장을 이용할 수 있습니다. 다른 영입 수단은 이후 단계에서 개방됩니다.",
+                21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
+
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            string scoutLabel = scout == null ? "스카우트팀장 공석" : scout.Name + "  평가 " + scout.GetGrade(scout.PlayerEvaluation);
+            AddMetricCard(main.transform, "스카우팅 책임자", scoutLabel, "평가 오차에 반영", 0.035f, 0.70f, 0.29f, 0.80f);
+            AddMetricCard(main.transform, "2군 인원", _session.Roster.SecondTeam.Count + "명", "계약 선수는 2군 합류", 0.31f, 0.70f, 0.50f, 0.80f);
+            AddMetricCard(main.transform, "트라이아웃 후보", _session.Tryouts.Candidates.Count + "명", "저비용·고위험 시장", 0.52f, 0.70f, 0.72f, 0.80f);
+            AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok), "관찰·계약 재원", 0.74f, 0.70f, 0.965f, 0.80f);
+
+            AddMarketCard(main.transform, "트라이아웃", "미지명·방출·독립리그·군 전역·해외복귀 선수",
+                "평가가 불확실하지만 낮은 비용으로 뎁스를 보강하거나 숨은 자원을 찾을 수 있습니다.",
+                0.035f, 0.40f, ShowTryoutMarket, true);
+            AddMarketCard(main.transform, "외국인 선수", "외국인 3명 + 아시아쿼터", "추후 구현 예정", 0.355f, 0.40f, null, false);
+            AddMarketCard(main.transform, "트레이드", "구단 간 선수 교환", "추후 구현 예정", 0.675f, 0.40f, null, false);
+
+            AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "추후 구현 예정", 0.035f, 0.13f, null, false);
+            AddMarketCard(main.transform, "신인 드래프트", "아마추어 신인 지명", "드래프트 일정에서 추후 구현", 0.355f, 0.13f, null, false);
+            AddMarketCard(main.transform, "웨이버 / 방출", "타 구단 방출 선수", "추후 구현 예정", 0.675f, 0.13f, null, false);
+        }
+
+        private void AddMarketCard(Transform parent, string title, string subtitle, string description,
+            float x, float y, Action onClick, bool active)
+        {
+            var card = RuntimeUI.Panel(parent, "Market_" + title, _panel,
+                new Vector2(x, y), new Vector2(x + 0.29f, y + 0.22f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, title, 28, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.66f), new Vector2(0.94f, 0.92f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, subtitle, 18, active ? new Color(0.48f, 0.68f, 1f) : _muted,
+                TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.06f, 0.47f), new Vector2(0.94f, 0.67f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(card.transform, description, 17, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.06f, 0.18f), new Vector2(0.94f, 0.47f), Vector2.zero, Vector2.zero);
+
+            var button = RuntimeUI.Button(card.transform, active ? "시장 보기" : "준비 중",
+                active ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.58f, 0.03f), new Vector2(0.94f, 0.17f), Vector2.zero, Vector2.zero, onClick);
+            button.interactable = active;
+        }
+
+        private void ShowTryoutMarket()
+        {
+            ClearScreen();
+            if (_session == null)
+                _session = new GameSession();
+
+            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
+                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
+            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
+            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
+            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
+            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
+            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
+            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
+            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
+            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+
+            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
+                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "트라이아웃 시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
+                TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(top.transform, "시장 복귀", _session.ClubColor, Color.white,
+                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, ShowTransferMarket);
+
+            var main = RuntimeUI.Panel(_screen.transform, "TryoutMain", _bg,
+                new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
+
+            RuntimeUI.Label(main.transform, "트라이아웃 후보", 40, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            string confidence = _session.Tryouts.GetScoutQualityLabel(scoutEval);
+            RuntimeUI.Label(main.transform,
+                "현재 평가 신뢰도: " + confidence + "  ·  추가 관찰은 선수당 0.1억  ·  전체 후보 갱신은 0.3억",
+                20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.035f, 0.82f), new Vector2(0.72f, 0.88f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(main.transform, "새 트라이아웃 개최  ·  0.3억", _panel2, _white,
+                new Vector2(0.72f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshTryoutMarket);
+
+            var header = RuntimeUI.Panel(main.transform, "TryoutHeader", _panel2,
+                new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "선수", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "출신", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.19f, 0), new Vector2(0.35f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "POS", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.36f, 0), new Vector2(0.43f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "나이", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.44f, 0), new Vector2(0.51f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "요구연봉", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.52f, 0), new Vector2(0.63f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(header.transform, "평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.65f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+
+            float contentHeight = Mathf.Max(540f, _session.Tryouts.Candidates.Count * 64f);
+            var content = RuntimeUI.ScrollArea(main.transform, "TryoutScroll",
+                new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.745f), Vector2.zero, Vector2.zero, contentHeight);
+
+            for (int i = 0; i < _session.Tryouts.Candidates.Count; i++)
+                AddTryoutRow(content, _session.Tryouts.Candidates[i], i, scoutEval);
+        }
+
+        private void AddTryoutRow(RectTransform content, TryoutCandidate candidate, int index, int scoutEval)
+        {
+            float yTop = -index * 64f;
+            Color rowColor = index % 2 == 0 ? _panel : new Color(0.055f, 0.070f, 0.100f, 1f);
+
+            var row = RuntimeUI.Button(content, "", rowColor, _white,
+                new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowTryoutCandidate(candidate));
+
+            var blank = row.GetComponentInChildren<Text>();
+            if (blank != null)
+                blank.text = "";
+
+            RuntimeUI.Label(row.transform, candidate.Player.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Source, 17, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.19f, 0), new Vector2(0.35f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Player.PrimaryPosition, 18, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(0.36f, 0), new Vector2(0.43f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, candidate.Player.Age.ToString(), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.44f, 0), new Vector2(0.51f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, FormatMoney(candidate.AskingSalaryEok), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.52f, 0), new Vector2(0.63f, 1), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(row.transform, _session.Tryouts.GetVisibleSummary(candidate, scoutEval), 17,
+                new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.65f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowTryoutCandidate(TryoutCandidate candidate)
+        {
+            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
+            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            int negotiation = gm == null ? 50 : gm.Negotiation;
+
+            float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
+            float signingBonus = salary * 0.20f;
+            string detail = _session.Tryouts.GetDetailedReport(candidate, scoutEval);
+
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "TryoutDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
+                new Vector2(0.16f, 0.07f), new Vector2(0.84f, 0.93f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform, candidate.Player.Name + "  ·  " + candidate.Player.PrimaryPosition,
+                37, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+                new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Label(dialog.transform,
+                candidate.Source + "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
+                "\n요구연봉 " + FormatMoney(candidate.AskingSalaryEok) +
+                "  →  협상 제안 " + FormatMoney(salary) +
+                "  ·  계약금 " + FormatMoney(signingBonus) +
+                "\n\n" + detail,
+                21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.05f, 0.18f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
+
+            bool canObserve = candidate.ObservationLevel < 2;
+            var observe = RuntimeUI.Button(dialog.transform,
+                canObserve ? "추가 관찰 0.1억" : "관찰 완료",
+                _panel2, _white,
+                new Vector2(0.42f, 0.045f), new Vector2(0.61f, 0.13f), Vector2.zero, Vector2.zero,
+                canObserve ? () => ObserveTryoutCandidate(candidate) : null);
+            observe.interactable = canObserve;
+
+            RuntimeUI.Button(dialog.transform, "계약", _session.ClubColor, Color.white,
+                new Vector2(0.63f, 0.045f), new Vector2(0.78f, 0.13f), Vector2.zero, Vector2.zero,
+                () => SignTryoutCandidate(candidate));
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.80f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void ObserveTryoutCandidate(TryoutCandidate candidate)
+        {
+            const float cost = 0.1f;
+            if (!_session.Finance.TrySpend(cost))
+            {
+                ShowModal("추가 관찰 실패", "추가 관찰 비용 0.1억을 지불할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            candidate.ObservationLevel++;
+            ShowTryoutMarket();
+            ShowModal("추가 관찰 완료",
+                candidate.Player.Name + "에 대한 스카우팅 정보가 더 정확해졌습니다.\n관찰 비용: 0.1억",
+                "확인");
+        }
+
+        private void RefreshTryoutMarket()
+        {
+            const float cost = 0.3f;
+            if (!_session.Finance.TrySpend(cost))
+            {
+                ShowModal("트라이아웃 개최 실패", "트라이아웃 개최 비용 0.3억을 지불할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            _session.Tryouts.Refresh();
+            ShowTryoutMarket();
+            ShowModal("새 트라이아웃 개최",
+                "새로운 참가자 명단이 생성되었습니다.\n기존 미계약 후보는 시장에서 제외됩니다.\n비용: 0.3억",
+                "확인");
+        }
+
+        private void SignTryoutCandidate(TryoutCandidate candidate)
+        {
+            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
+            int negotiation = gm == null ? 50 : gm.Negotiation;
+            float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
+            float signingBonus = salary * 0.20f;
+
+            if (!_session.Finance.TrySpend(signingBonus))
+            {
+                ShowModal("계약 실패", "계약금 " + FormatMoney(signingBonus) + "을 지불할 현금이 부족합니다.", "확인");
+                return;
+            }
+
+            candidate.Player.SalaryEok = salary;
+            candidate.Player.ContractYears = 1;
+            _session.Roster.AddToSecondTeam(candidate.Player);
+            _session.Tryouts.Remove(candidate);
+
+            ShowTryoutMarket();
+            ShowModal("트라이아웃 계약 완료",
+                candidate.Player.Name + "과 1년 계약했습니다." +
+                "\n연봉: " + FormatMoney(salary) +
+                "\n계약금: " + FormatMoney(signingBonus) +
+                "\n선수는 2군 선수단에 합류합니다.",
+                "확인");
+        }
+
         private void ShowFrontOffice()
         {
             ClearScreen();
@@ -775,7 +1065,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, true, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
@@ -862,7 +1152,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, true, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
@@ -1232,7 +1522,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
             AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
             AddNav(sidebar.transform, "선수단", 0.54f, _rosterLevel == RosterLevel.FirstTeam, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, () => ShowComingSoon("이적시장"));
+            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, _rosterLevel == RosterLevel.SecondTeam, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);

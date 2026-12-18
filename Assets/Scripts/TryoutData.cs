@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+
+namespace BaseballDynasty
+{
+    [Serializable]
+    public sealed class TryoutCandidate
+    {
+        public PlayerData Player;
+        public string Source;
+        public float AskingSalaryEok;
+        public int ObservationLevel;
+        public int ScoutSeed;
+    }
+
+    [Serializable]
+    public sealed class TryoutMarket
+    {
+        public readonly List<TryoutCandidate> Candidates = new();
+        private int _generation;
+
+        public TryoutMarket()
+        {
+            Generate(20270311);
+        }
+
+        public void Refresh()
+        {
+            _generation++;
+            Candidates.Clear();
+            Generate(20270311 + _generation * 97);
+        }
+
+        public void Remove(TryoutCandidate candidate)
+        {
+            Candidates.Remove(candidate);
+        }
+
+        public string GetScoutQualityLabel(int scoutEvaluation)
+        {
+            if (scoutEvaluation >= 88) return "매우 높음";
+            if (scoutEvaluation >= 78) return "높음";
+            if (scoutEvaluation >= 68) return "보통 이상";
+            if (scoutEvaluation >= 58) return "보통";
+            return "낮음";
+        }
+
+        public float GetNegotiatedSalary(TryoutCandidate candidate, int negotiation)
+        {
+            float discount = (negotiation - 50) * 0.0015f;
+            if (discount < 0f) discount = 0f;
+            if (discount > 0.08f) discount = 0.08f;
+            return (float)Math.Round(candidate.AskingSalaryEok * (1f - discount), 2);
+        }
+
+        public string GetVisibleSummary(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            var p = candidate.Player;
+            if (p.IsPitcher)
+            {
+                return "구위 " + EstimateGrade(candidate, p.Stuff, scoutEvaluation, 0) +
+                       "  제구 " + EstimateGrade(candidate, p.Control, scoutEvaluation, 1) +
+                       "  구속 " + EstimateGrade(candidate, p.Velocity, scoutEvaluation, 2) +
+                       "  체력 " + EstimateGrade(candidate, p.Stamina, scoutEvaluation, 3);
+            }
+
+            return "컨택 " + EstimateGrade(candidate, p.Contact, scoutEvaluation, 0) +
+                   "  파워 " + EstimateGrade(candidate, p.Power, scoutEvaluation, 1) +
+                   "  선구 " + EstimateGrade(candidate, p.Discipline, scoutEvaluation, 2) +
+                   "  운동 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3);
+        }
+
+        public string GetDetailedReport(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            var p = candidate.Player;
+            string confidence = GetCandidateConfidence(candidate, scoutEvaluation);
+            string abilities;
+
+            if (p.IsPitcher)
+            {
+                abilities =
+                    "구위 " + EstimateGrade(candidate, p.Stuff, scoutEvaluation, 0) +
+                    "     제구 " + EstimateGrade(candidate, p.Control, scoutEvaluation, 1) +
+                    "     구속 " + EstimateGrade(candidate, p.Velocity, scoutEvaluation, 2) +
+                    "     체력 " + EstimateGrade(candidate, p.Stamina, scoutEvaluation, 3) +
+                    "\n관찰 구종  " + p.PitchSkillText;
+            }
+            else
+            {
+                abilities =
+                    "컨택 " + EstimateGrade(candidate, p.Contact, scoutEvaluation, 0) +
+                    "     파워 " + EstimateGrade(candidate, p.Power, scoutEvaluation, 1) +
+                    "     선구안 " + EstimateGrade(candidate, p.Discipline, scoutEvaluation, 2) +
+                    "     운동능력 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3) +
+                    "\n수비 적성  " + p.PositionSkillText;
+            }
+
+            return "[스카우팅 평가]\n" + abilities +
+                   "\n\n평가 신뢰도: " + confidence +
+                   "\n멘탈 추정: " + EstimateMental(candidate, scoutEvaluation) +
+                   "\n성장 여지: " + EstimateTrait(candidate, p.Growth, scoutEvaluation, 11) +
+                   "\n내구성: " + EstimateTrait(candidate, p.Durability, scoutEvaluation, 12) +
+                   "\n프로의식: " + EstimateTrait(candidate, p.Professionalism, scoutEvaluation, 13) +
+                   "\n\n※ 트라이아웃 평가는 실제 능력과 차이가 날 수 있습니다. 추가 관찰 또는 우수한 스카우트팀장이 오차를 줄입니다.";
+        }
+
+        private string GetCandidateConfidence(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            int score = scoutEvaluation + candidate.ObservationLevel * 12;
+            if (score >= 100) return "매우 높음";
+            if (score >= 84) return "높음";
+            if (score >= 68) return "보통";
+            return "낮음";
+        }
+
+        private string EstimateMental(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            int estimate = Estimate(candidate, candidate.Player.Mental, scoutEvaluation, 9);
+            if (estimate >= 82) return "강한 편";
+            if (estimate >= 68) return "안정적";
+            if (estimate >= 55) return "평범";
+            return "불안정";
+        }
+
+        private string EstimateTrait(TryoutCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            int estimate = Estimate(candidate, actual, scoutEvaluation, slot);
+            if (estimate >= 82) return "매우 좋음";
+            if (estimate >= 70) return "좋은 편";
+            if (estimate >= 58) return "보통";
+            if (estimate >= 46) return "다소 낮음";
+            return "낮음";
+        }
+
+        private string EstimateGrade(TryoutCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            int estimate = Estimate(candidate, actual, scoutEvaluation, slot);
+            return candidate.Player.GetGrade(estimate);
+        }
+
+        private int Estimate(TryoutCandidate candidate, int actual, int scoutEvaluation, int slot)
+        {
+            int error = 16 - (scoutEvaluation - 45) / 5 - candidate.ObservationLevel * 4;
+            if (error < 2) error = 2;
+            if (error > 16) error = 16;
+
+            var rng = new Random(candidate.ScoutSeed + slot * 131 + candidate.ObservationLevel * 997);
+            int noise = rng.Next(-error, error + 1);
+            int estimate = actual + noise;
+
+            if (estimate < 35) estimate = 35;
+            if (estimate > 95) estimate = 95;
+            return estimate;
+        }
+
+        private void Generate(int seed)
+        {
+            var rng = new Random(seed);
+            string[] sources = { "드래프트 미지명", "방출 선수", "독립리그", "군 전역", "해외리그 복귀" };
+            string[] surnames = { "김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권", "황", "송", "류" };
+            string[] given = { "민준", "준영", "태현", "우석", "진우", "현석", "성재", "도윤", "재원", "승민", "정현", "태민", "상우", "건호", "시우", "동하", "현진", "재호" };
+            string[] hitterPos = { "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF" };
+            string[] secondary = { "1B", "3B", "SS", "2B", "3B", "RF", "LF", "CF" };
+            string[] pitches = { "슬라이더", "커브", "체인지업", "포크", "투심", "커터", "스플리터" };
+
+            for (int i = 0; i < 14; i++)
+            {
+                bool pitcher = i < 7;
+                bool hiddenGem = rng.NextDouble() < 0.10;
+                int baseMin = hiddenGem ? 62 : 43;
+                int baseMax = hiddenGem ? 86 : 72;
+
+                var p = new PlayerData
+                {
+                    JerseyNumber = 0,
+                    Name = surnames[i % surnames.Length] + given[(i * 5 + seed) % given.Length],
+                    Age = rng.Next(19, 34),
+                    Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter,
+                    ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
+                    BatSide = rng.NextDouble() < 0.48 ? "우" : "좌",
+                    SalaryEok = 0f,
+                    ContractYears = 1,
+                    Mental = rng.Next(48, 87),
+                    Durability = rng.Next(40, 91),
+                    Recovery = rng.Next(42, 91),
+                    Professionalism = rng.Next(38, 92),
+                    Growth = rng.Next(45, hiddenGem ? 96 : 86),
+                    Consistency = rng.Next(42, 89),
+                    Clutch = rng.Next(40, 89),
+                    Teamwork = rng.Next(42, 90),
+                    Adaptability = rng.Next(44, 92)
+                };
+
+                if (pitcher)
+                {
+                    p.PrimaryPosition = i < 3 ? "SP" : "RP";
+                    p.Stuff = rng.Next(baseMin, baseMax + 1);
+                    p.Control = rng.Next(baseMin - 4, baseMax);
+                    p.Velocity = rng.Next(baseMin - 3, baseMax + 1);
+                    p.Stamina = p.PrimaryPosition == "SP" ? rng.Next(baseMin, baseMax + 1) : rng.Next(baseMin - 7, baseMax - 2);
+                    p.PitchSkills.Add("포심 " + p.GetGrade(Clamp(p.Stuff + rng.Next(-5, 7))));
+                    p.PitchSkills.Add(pitches[(i + 1) % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-10, 6))));
+                    if (p.PrimaryPosition == "SP")
+                        p.PitchSkills.Add(pitches[(i + 3) % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-12, 5))));
+                    p.PositionSkills.Add(p.PrimaryPosition + " A");
+                }
+                else
+                {
+                    int pi = (i - 7) % hitterPos.Length;
+                    p.PrimaryPosition = hitterPos[pi];
+                    p.Contact = rng.Next(baseMin, baseMax + 1);
+                    p.Power = rng.Next(baseMin - 5, baseMax + 1);
+                    p.Discipline = rng.Next(baseMin - 6, baseMax);
+                    p.Athleticism = rng.Next(baseMin - 4, baseMax + 1);
+                    p.PositionSkills.Add(p.PrimaryPosition + " A");
+                    if (secondary[pi] != p.PrimaryPosition)
+                        p.PositionSkills.Add(secondary[pi] + " " + p.GetGrade(rng.Next(52, 78)));
+                }
+
+                float ask = (float)Math.Round(0.30 + rng.NextDouble() * (hiddenGem ? 1.20 : 0.70), 2);
+
+                Candidates.Add(new TryoutCandidate
+                {
+                    Player = p,
+                    Source = sources[(i + seed) % sources.Length],
+                    AskingSalaryEok = ask,
+                    ObservationLevel = 0,
+                    ScoutSeed = seed + i * 337
+                });
+            }
+        }
+
+        private static int Clamp(int value)
+        {
+            if (value < 35) return 35;
+            if (value > 95) return 95;
+            return value;
+        }
+    }
+}

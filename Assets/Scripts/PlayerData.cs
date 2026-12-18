@@ -152,6 +152,20 @@ namespace BaseballDynasty
         {
             return level == RosterLevel.FirstTeam ? FirstTeam : SecondTeam;
         }
+
+        public void AddToSecondTeam(PlayerData player)
+        {
+            int maxNumber = 0;
+
+            foreach (var item in FirstTeam)
+                if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
+
+            foreach (var item in SecondTeam)
+                if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
+
+            player.JerseyNumber = maxNumber + 1;
+            SecondTeam.Add(player);
+        }
     }
 
     public static class PlayerGenerator
