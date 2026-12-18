@@ -115,10 +115,16 @@ namespace BaseballDynasty
         public readonly TryoutMarket Tryouts = new();
         public readonly ForeignPlayerMarket ForeignMarket = new();
         public readonly TradeMarket Trades = new();
+        public readonly FAMarket FreeAgents;
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
         public string SeasonGoal = "중위권 경쟁";
+
+        public GameSession()
+        {
+            FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
+        }
     }
 
     public static class RuntimeUI
@@ -363,7 +369,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.9", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.10", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -532,7 +538,13 @@ namespace BaseballDynasty
                 "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
                 " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
 
-            if (_session.Trades.History.Count > 0)
+            if (_session.FreeAgents.History.Count > 0 && (_session.Trades.History.Count == 0 ||
+                _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date >= _session.Trades.History[_session.Trades.History.Count - 1].Date))
+            {
+                var fa = _session.FreeAgents.History[_session.FreeAgents.History.Count - 1];
+                AddNewsCard(main.transform, 0.17f, "FA 소식", fa.Headline, fa.Detail);
+            }
+            else if (_session.Trades.History.Count > 0)
             {
                 var trade = _session.Trades.History[_session.Trades.History.Count - 1];
                 AddNewsCard(main.transform, 0.17f, "이적시장", trade.ClubName + "와 트레이드 완료",
@@ -811,7 +823,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "선수 영입 시장", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.87f), new Vector2(0.40f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(main.transform, "트라이아웃, 외국인 계약, 구단 간 트레이드 시장을 이용할 수 있습니다.",
+            RuntimeUI.Label(main.transform, "트라이아웃, 외국인 계약, 트레이드, FA 시장을 이용할 수 있습니다.",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
 
@@ -830,7 +842,7 @@ namespace BaseballDynasty
                 0.355f, 0.40f, ShowForeignPlayerMarket, true);
             AddMarketCard(main.transform, "트레이드", "9개 상대 구단과 선수 교환", "단장 협상과 구단별 전력 보강 목표를 반영합니다.", 0.675f, 0.40f, OpenTradeMarket, true);
 
-            AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "추후 구현 예정", 0.035f, 0.13f, null, false);
+            AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "보호선수 지정과 타 구단 영입 경쟁을 진행합니다.", 0.035f, 0.13f, OpenFAMarket, true);
             AddMarketCard(main.transform, "신인 드래프트", "아마추어 신인 지명", "드래프트 일정에서 추후 구현", 0.355f, 0.13f, null, false);
             AddMarketCard(main.transform, "웨이버 / 방출", "타 구단 방출 선수", "추후 구현 예정", 0.675f, 0.13f, null, false);
         }
@@ -1924,6 +1936,7 @@ namespace BaseballDynasty
             string body =
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
+                (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년") +
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
                 "\n\n[스킬]\n" + skillText +
@@ -2019,6 +2032,7 @@ namespace BaseballDynasty
             var milestone = _session.Calendar.AdvanceToNextMilestone();
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
+            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName);
 
             string financeSummary = "";
             if (settledMonths > 0)
@@ -2032,8 +2046,8 @@ namespace BaseballDynasty
 
             ShowHome();
             ShowModal(milestone.Title,
-                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary +
-                "\n\n※ 실제 이벤트 내용은 아직 구현되지 않았습니다.",
+                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + faSummary +
+                (milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장에서 계약을 진행할 수 있습니다." : "\n\n※ 경기 및 기타 주요 이벤트는 아직 구현되지 않았습니다."),
                 "확인");
         }
 

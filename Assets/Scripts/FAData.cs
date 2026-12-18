@@ -1,0 +1,357 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public sealed class FAOffer
+    {
+        public int Years;
+        public float SalaryEok;
+        public float BonusEok;
+        public float OptionEok;
+        public float Guaranteed => Years * SalaryEok + BonusEok;
+        public float Maximum => Guaranteed + Years * OptionEok;
+    }
+
+    public sealed class FACandidate
+    {
+        public PlayerData Player;
+        public TradeClub Origin; // null = 사용자 구단
+        public string Grade;
+        public float PreviousSalaryEok;
+        public FAOffer Asking;
+        public string Preference;
+        public bool IsOwn => Origin == null;
+    }
+
+    public sealed class FABid
+    {
+        public TradeClub Club;
+        public FAOffer Offer;
+    }
+
+    public sealed class FACompensation
+    {
+        public float CashEok;
+        public PlayerData Player;
+    }
+
+    public sealed class FARecord
+    {
+        public DateTime Date;
+        public string Headline;
+        public string Detail;
+    }
+
+    public sealed class FAMarket
+    {
+        private readonly RosterData _own;
+        private readonly FinanceData _finance;
+        private readonly TradeMarket _trade;
+        private readonly Dictionary<TradeClub, int> _rivalAcquisitions = new();
+        private int _ownAcquisitions;
+        private int _lastSeasonClosed;
+        public int WindowYear { get; private set; }
+        public int DeclaredCount { get; private set; }
+        public int ExternalLimit => DeclaredCount <= 10 ? 1 : DeclaredCount <= 20 ? 2 : DeclaredCount <= 30 ? 3 : 4;
+        public int OwnAcquisitions => _ownAcquisitions;
+        public readonly List<FACandidate> Candidates = new();
+        public readonly List<FARecord> History = new();
+
+        public FAMarket(RosterData own, FinanceData finance, TradeMarket trade, DateTime start)
+        {
+            _own = own; _finance = finance; _trade = trade;
+            WindowYear = start.Year;
+            _lastSeasonClosed = start.Year - 1;
+            var rng = new Random(20261201);
+            var selected = new List<(PlayerData Player, TradeClub Club)>();
+            foreach (var club in Teams())
+            {
+                var roster = Roster(club);
+                foreach (var p in Players(roster))
+                {
+                    p.IsCollegeGraduate = p.Age >= 23 && rng.NextDouble() < 0.30;
+                    int debutAge = p.IsCollegeGraduate ? 22 : 19;
+                    p.ServiceSeasons = Math.Max(0, p.Age - debutAge - (roster.FirstTeam.Contains(p) ? rng.Next(0, 3) : rng.Next(3, 8)));
+                    p.FARankingSalaryHistory.Add(p.SalaryEok);
+                }
+                // 2027년 1월 시작 시 직전 시즌 종료를 이미 마친 소수의 FA를 설정한다.
+                var eligible = roster.FirstTeam.Where(p => p.ContractYears == 1 && Eligible(p))
+                    .OrderByDescending(p => p.SalaryEok * (0.6 + rng.NextDouble() * 0.8)).Take(3);
+                selected.AddRange(eligible.Select(p => (p, club)));
+            }
+            Declare(selected);
+            DeclaredCount = Candidates.Count;
+        }
+
+        public static int RequiredService(PlayerData p) => p.FAContractsSigned > 0 ? 4 : p.IsCollegeGraduate ? 7 : 8;
+        private static bool Eligible(PlayerData p) => !p.IsForeignPlayer && p.ServiceSeasons >= RequiredService(p);
+        private IEnumerable<TradeClub> Teams()
+        {
+            yield return null;
+            foreach (var club in _trade.Clubs) yield return club;
+        }
+        private RosterData Roster(TradeClub club) => club == null ? _own : club.Roster;
+        private static IEnumerable<PlayerData> Players(RosterData roster) => roster.FirstTeam.Concat(roster.SecondTeam);
+        private static float Ability(PlayerData p) => p.IsPitcher
+            ? (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f
+            : (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
+        private static float Round(float x) => (float)Math.Round(x, 1);
+        private static float RankingSalary(PlayerData p) => p.FARankingSalaryHistory.Count == 0 ? p.SalaryEok : p.FARankingSalaryHistory.Average();
+        private static bool IsRanked(PlayerData p) => !p.IsForeignPlayer && p.FAContractsSigned == 0;
+        public string OriginName(FACandidate c, string ownName) => c.IsOwn ? ownName : c.Origin.Name;
+        public static string OfferText(FAOffer offer) => offer.Years + "년 / 연봉 " + offer.SalaryEok.ToString("0.0") +
+            "억 / 계약금 " + offer.BonusEok.ToString("0.0") + "억 / 연간 옵션 " + offer.OptionEok.ToString("0.0") + "억";
+
+        private void Declare(List<(PlayerData Player, TradeClub Club)> selected)
+        {
+            var leagueRanks = Teams().SelectMany(c => Players(Roster(c))).Where(IsRanked)
+                .OrderByDescending(RankingSalary).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+            var localRanks = new Dictionary<PlayerData, int>();
+            foreach (var club in Teams())
+            {
+                var ranked = Players(Roster(club)).Where(IsRanked).OrderByDescending(RankingSalary)
+                    .ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+                for (int i = 0; i < ranked.Count; i++) localRanks[ranked[i]] = i + 1;
+            }
+            foreach (var item in selected)
+            {
+                var p = item.Player;
+                string grade;
+                if (p.FAContractsSigned >= 2 || p.FirstFAGrade == "C" || (p.FAContractsSigned == 0 && p.Age >= 35)) grade = "C";
+                else if (p.FAContractsSigned == 1) grade = "B";
+                else
+                {
+                    int overall = leagueRanks.IndexOf(p) + 1;
+                    int local = localRanks.TryGetValue(p, out int rank) ? rank : int.MaxValue;
+                    // 두 순위 중 더 낮은 등급을 채택한다.
+                    grade = overall > 0 && overall <= 30 && local <= 3 ? "A" :
+                        overall > 0 && overall <= 60 && local <= 10 ? "B" : "C";
+                }
+                float annual = Round(Math.Max(0.8f, p.SalaryEok * 0.8f + Math.Max(0f, Ability(p) - 55f) * 0.20f));
+                int years = p.Age >= 35 ? 2 : p.Age >= 32 ? 3 : 4;
+                var offer = new FAOffer { Years = years, SalaryEok = annual, BonusEok = Round(annual * years * 0.32f), OptionEok = Round(annual * 0.15f) };
+                var preferences = new[] { "보장액 우선", "장기 계약", "원소속 선호", "즉시전력 대우" };
+                int style = (p.Teamwork + p.Age + p.Professionalism) % preferences.Length;
+                Candidates.Add(new FACandidate { Player = p, Origin = item.Club, Grade = grade, PreviousSalaryEok = p.SalaryEok,
+                    Asking = offer, Preference = preferences[style] });
+                // 승인 FA는 계약 대기 상태로 분리하여 이중 소속과 미계약 연봉 지출을 막는다.
+                var roster = Roster(item.Club);
+                roster.FirstTeam.Remove(p);
+                roster.SecondTeam.Remove(p);
+                p.ContractYears = 0;
+            }
+        }
+
+        public static int ProtectionLimit(FACandidate c) => c.Grade == "A" ? 20 : c.Grade == "B" ? 25 : 0;
+        public List<PlayerData> ProtectionPool(TradeClub club = null)
+            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && p.FAProtectionExemptSeason != WindowYear)
+                .OrderByDescending(ProtectionValue).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+
+        private static float ProtectionValue(PlayerData p)
+            => Ability(p) + Math.Max(0, 30 - p.Age) * Math.Max(0, p.Growth - 50) / 35f - p.SalaryEok * 0.7f;
+        public List<PlayerData> RecommendedProtection(FACandidate entry, TradeClub club = null)
+            => ProtectionPool(club).Take(ProtectionLimit(entry)).ToList();
+
+        public FACompensation Compensation(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protectedPlayers)
+        {
+            if (c.Origin == buyer) return new FACompensation();
+            if (c.Grade == "C") return new FACompensation { CashEok = Round(c.PreviousSalaryEok * 1.5f) };
+            var best = ProtectionPool(buyer).FirstOrDefault(p => !protectedPlayers.Contains(p));
+            float cashOnly = Round(c.PreviousSalaryEok * (c.Grade == "A" ? 3f : 2f));
+            float playerCash = Round(c.PreviousSalaryEok * (c.Grade == "A" ? 2f : 1f));
+            // 원소속 단장이 보상선수의 가치와 추가 현금의 가치를 비교해 선택한다.
+            float playerValue = best == null ? 0f : Math.Max(0f, ProtectionValue(best) - 48f) * 0.22f;
+            if (best != null && playerValue > cashOnly - playerCash)
+                return new FACompensation { CashEok = playerCash, Player = best };
+            return new FACompensation { CashEok = cashOnly };
+        }
+
+        private int Acquisitions(TradeClub club) => club == null ? _ownAcquisitions :
+            (_rivalAcquisitions.TryGetValue(club, out int n) ? n : 0);
+        private float Cash(TradeClub club) => club == null ? _finance.CashEok : club.CashEok;
+        private void ChangeCash(TradeClub club, float amount)
+        {
+            if (club == null) _finance.CashEok += amount;
+            else club.CashEok += amount;
+        }
+        private float Payroll(TradeClub club) => Players(Roster(club)).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
+
+        private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        private string Validate(FACandidate c, TradeClub buyer, FAOffer offer, IReadOnlyCollection<PlayerData> protection)
+        {
+            if (!Candidates.Contains(c)) return "이미 계약을 체결했거나 시장에 없는 선수입니다.";
+            if (offer == null || offer.Years < 1 || offer.Years > 6 || !Finite(offer.SalaryEok) || !Finite(offer.BonusEok) ||
+                !Finite(offer.OptionEok) || offer.SalaryEok < 0.3f || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
+                offer.OptionEok < 0f || offer.OptionEok > offer.SalaryEok)
+                return "계약은 1~6년, 연봉 0.3억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
+            if (buyer != c.Origin)
+            {
+                if (Acquisitions(buyer) >= ExternalLimit) return "이번 FA 시장의 외부 영입 한도를 모두 사용했습니다.";
+                var pool = ProtectionPool(buyer);
+                int limit = Math.Min(pool.Count, ProtectionLimit(c));
+                if (limit > 0 && (protection == null || protection.Count != limit ||
+                    protection.Distinct().Count() != limit || protection.Any(p => !pool.Contains(p))))
+                    return "보호선수 명단을 다시 확인하세요.";
+            }
+            var compensation = Compensation(c, buyer, protection ?? Array.Empty<PlayerData>());
+            if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
+            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.OptionEok - (compensation.Player?.SalaryEok ?? 0f)
+                > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
+            return null;
+        }
+
+        private float Score(FACandidate c, TradeClub buyer, FAOffer offer)
+        {
+            float score = offer.Guaranteed + offer.Years * offer.OptionEok * 0.46f;
+            if (c.Preference == "장기 계약") score *= 1f + 0.035f * (offer.Years - 1);
+            if (c.Preference == "보장액 우선") score += offer.BonusEok * 0.12f;
+            if (c.Preference == "원소속 선호" && buyer == c.Origin) score *= 1.12f;
+            if (c.Preference == "즉시전력 대우" && buyer != null && buyer.PriorityPosition == c.Player.PrimaryPosition) score *= 1.10f;
+            return score;
+        }
+
+        public FABid BestRivalBid(FACandidate c)
+        {
+            FABid best = null;
+            float bestScore = -1f;
+            foreach (var club in _trade.Clubs)
+            {
+                float interest = club == c.Origin ? 1f : club.PriorityPosition == c.Player.PrimaryPosition ? 1.04f : 0.80f;
+                if (club.Strategy == "리빌딩" && c.Player.Age >= 33 && club != c.Origin) interest -= 0.08f;
+                interest += (club.Negotiation - 70) * 0.002f;
+                var offer = new FAOffer
+                {
+                    Years = c.Asking.Years,
+                    SalaryEok = Round(c.Asking.SalaryEok * interest),
+                    BonusEok = Round(c.Asking.BonusEok * interest),
+                    OptionEok = c.Asking.OptionEok
+                };
+                if (Validate(c, club, offer, RecommendedProtection(c, club)) != null) continue;
+                float score = Score(c, club, offer);
+                if (score > bestScore) { bestScore = score; best = new FABid { Club = club, Offer = offer }; }
+            }
+            return best;
+        }
+
+        public string Review(FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
+        {
+            string problem = Validate(c, null, offer, protection);
+            if (problem != null) return problem;
+            var best = BestRivalBid(c);
+            float score = Score(c, null, offer);
+            float premium = difficulty == "하드코어" ? 0.08f : difficulty == "어려움" ? 0.04f : 0f;
+            float floor = Score(c, c.Origin, c.Asking) * (0.93f + premium - Math.Max(0, negotiation - 50) * 0.0015f);
+            if (score < floor) return "선수가 제안을 거절했습니다. 희망 계약 조건을 고려해 조정해 보세요.";
+            if (best != null && score < Score(c, best.Club, best.Offer) * (1f + premium * 0.5f - Math.Max(0, negotiation - 50) * 0.0007f))
+                return best.Club.Name + "의 경쟁 제안이 더 매력적입니다. 계약 조건을 개선해야 합니다.";
+            return null;
+        }
+
+        public string Sign(DateTime date, string ownName, FACandidate c, FAOffer offer,
+            IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
+        {
+            string problem = Review(c, offer, protection, negotiation, difficulty);
+            if (problem != null) return problem;
+            Complete(date, ownName, c, null, offer, protection);
+            return null;
+        }
+
+        private void Complete(DateTime date, string ownName, FACandidate c, TradeClub buyer, FAOffer offer,
+            IReadOnlyCollection<PlayerData> protection)
+        {
+            var comp = Compensation(c, buyer, protection ?? Array.Empty<PlayerData>());
+            ChangeCash(buyer, -offer.BonusEok - comp.CashEok);
+            ChangeCash(c.Origin, comp.CashEok);
+            if (comp.Player != null)
+            {
+                var from = Roster(buyer);
+                bool wasFirst = from.FirstTeam.Remove(comp.Player);
+                from.SecondTeam.Remove(comp.Player);
+                comp.Player.FAProtectionExemptSeason = WindowYear;
+                if (wasFirst) Roster(c.Origin).AddToFirstTeam(comp.Player);
+                else Roster(c.Origin).AddToSecondTeam(comp.Player);
+            }
+            bool external = buyer != c.Origin;
+            if (external)
+            {
+                if (buyer == null) _ownAcquisitions++;
+                else _rivalAcquisitions[buyer] = Acquisitions(buyer) + 1;
+                c.Player.TradeBlockedUntil = date.AddYears(1);
+            }
+            var p = c.Player;
+            if (p.FAContractsSigned == 0) p.FirstFAGrade = c.Grade;
+            p.FAContractsSigned++;
+            p.ServiceSeasons = 0;
+            p.ContractYears = offer.Years;
+            p.SalaryEok = offer.SalaryEok;
+            p.FAAnnualOptionEok = offer.OptionEok;
+            p.FAProtectionExemptSeason = WindowYear;
+            Roster(buyer).AddToFirstTeam(p);
+            Candidates.Remove(c);
+            string fromName = OriginName(c, ownName);
+            string buyerName = buyer == null ? ownName : buyer.Name;
+            History.Add(new FARecord { Date = date, Headline = p.Name + " / " + buyerName + (external ? " 이적" : " 재계약"),
+                Detail = fromName + " → " + buyerName + " · " + OfferText(offer) +
+                    (external ? " · 보상금 " + comp.CashEok.ToString("0.0") + "억" +
+                    (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
+        }
+
+        public string Advance(DateTime date, string ownName)
+        {
+            int before = History.Count;
+            string close = "";
+            if (date.Month == 12 && date.Year > _lastSeasonClosed)
+            {
+                _lastSeasonClosed = date.Year;
+                WindowYear = date.Year + 1;
+                _ownAcquisitions = 0; _rivalAcquisitions.Clear();
+                var newlyEligible = new List<(PlayerData Player, TradeClub Club)>();
+                float ownOptions = 0f;
+                foreach (var club in Teams())
+                {
+                    var roster = Roster(club);
+                    foreach (var p in Players(roster).ToList())
+                    {
+                        bool first = roster.FirstTeam.Contains(p);
+                        if (p.IsForeignPlayer) continue;
+                        float paid = p.FAAnnualOptionEok > 0f && first && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
+                        ChangeCash(club, -paid);
+                        if (club == null) ownOptions += paid;
+                        p.FARankingSalaryHistory.Add(p.SalaryEok + paid);
+                        if (p.FARankingSalaryHistory.Count > 3) p.FARankingSalaryHistory.RemoveAt(0);
+                        p.Age++;
+                        if (first) p.ServiceSeasons++;
+                        p.ContractYears = Math.Max(0, p.ContractYears - 1);
+                        if (p.ContractYears > 0) continue;
+                        p.FAAnnualOptionEok = 0f;
+                        if (Eligible(p) && first) newlyEligible.Add((p, club));
+                        else p.ContractYears = 1; // 비FA 연봉 협상 시스템 구현 전까지 임시 갱신
+                    }
+                }
+                foreach (var c in Candidates) c.Player.Age++;
+                Declare(newlyEligible);
+                DeclaredCount = Candidates.Count;
+                close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
+                    "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억";
+            }
+            else if (date.Month == 2 || date.Month == 3)
+            {
+                // 진행할 때 상대 구단들이 실제 계약한다. 원소속 FA도 경쟁 대상이다.
+                int limit = date.Month == 2 ? Math.Max(1, Candidates.Count / 3) : Candidates.Count;
+                foreach (var c in Candidates.OrderByDescending(p => p.Asking.Guaranteed).ToList())
+                {
+                    if (limit <= 0) break;
+                    var bid = BestRivalBid(c);
+                    if (bid == null) continue;
+                    if (date.Month == 2 && Score(c, bid.Club, bid.Offer) < Score(c, c.Origin, c.Asking) * 0.90f) continue;
+                    Complete(date, ownName, c, bid.Club, bid.Offer, RecommendedProtection(c, bid.Club));
+                    limit--;
+                }
+            }
+            int signed = History.Count - before;
+            return close + (signed > 0 ? "\n\nAI 구단 FA 계약 " + signed + "건 체결 (FA 거래 내역에서 확인)" : "");
+        }
+    }
+}

@@ -11,6 +11,7 @@ namespace BaseballDynasty
         public string PriorityPosition;
         public int Negotiation;
         public float PayrollBudgetEok;
+        public float CashEok = 320f;
         public RosterData Roster;
     }
 
@@ -93,7 +94,7 @@ namespace BaseballDynasty
                 return Reject("양쪽에서 최소 한 명씩 선택하세요.");
             if (sent.Count > MaxPlayersPerSide || received.Count > MaxPlayersPerSide)
                 return Reject("한 구단당 최대 3명까지 제안할 수 있습니다.");
-            if (!ValidSelection(own, sent) || !ValidSelection(club.Roster, received))
+            if (!ValidSelection(own, sent, date) || !ValidSelection(club.Roster, received, date))
                 return Reject("선수 소속이 변경되었거나 교환 대상이 아닙니다.");
             if (!HasDepthAfter(own, sent, received) || !HasDepthAfter(club.Roster, received, sent))
                 return Reject("교환 후 한 구단의 투수 또는 야수 인원이 지나치게 부족합니다.");
@@ -135,11 +136,11 @@ namespace BaseballDynasty
             return decision;
         }
 
-        private static bool ValidSelection(RosterData roster, IReadOnlyList<PlayerData> players)
+        private static bool ValidSelection(RosterData roster, IReadOnlyList<PlayerData> players, DateTime date)
         {
             var distinct = new HashSet<PlayerData>();
             foreach (var p in players)
-                if (p == null || p.IsForeignPlayer || !distinct.Add(p) ||
+                if (p == null || p.IsForeignPlayer || date < p.TradeBlockedUntil || !distinct.Add(p) ||
                     (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return false;
             return true;
         }

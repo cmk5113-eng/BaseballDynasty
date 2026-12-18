@@ -32,6 +32,16 @@ namespace BaseballDynasty
         public bool IsAsianQuota;
         public int ForeignContractTotalUsd;
 
+        // FA 인정연수 및 계약 이력 (정규시즌 등록일수 시스템 전까지 연 단위로 관리)
+        public int ServiceSeasons;
+        public bool IsCollegeGraduate;
+        public int FAContractsSigned;
+        public string FirstFAGrade = "";
+        public float FAAnnualOptionEok;
+        public int FAProtectionExemptSeason;
+        public DateTime TradeBlockedUntil = DateTime.MinValue;
+        public readonly List<float> FARankingSalaryHistory = new();
+
         // 타자 기본 능력 4
         public int Contact;
         public int Power;
