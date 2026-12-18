@@ -117,6 +117,7 @@ namespace BaseballDynasty
         public readonly TradeMarket Trades = new();
         public readonly FAMarket FreeAgents;
         public readonly DraftMarket Draft;
+        public readonly RosterManagement RosterManagement;
         public int FanCount = 128000;
         public int Popularity = 52;
         public float ClubValueEok = 520f;
@@ -126,6 +127,7 @@ namespace BaseballDynasty
         {
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
             Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
+            RosterManagement = new RosterManagement(Roster, Trades, Staff, Finance, Tryouts, Calendar.CurrentDate);
         }
     }
 
@@ -371,7 +373,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.11", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.12", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -1066,6 +1068,11 @@ namespace BaseballDynasty
 
         private void SignTryoutCandidate(TryoutCandidate candidate)
         {
+            if (RosterManagement.DomesticCount(_session.Roster) >= RosterManagement.DomesticLimit)
+            {
+                ShowModal("등록 불가", "국내 선수 정원 68명에 도달했습니다.", "확인");
+                return;
+            }
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             int negotiation = gm == null ? 50 : gm.Negotiation;
             float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
@@ -1079,6 +1086,8 @@ namespace BaseballDynasty
 
             candidate.Player.SalaryEok = salary;
             candidate.Player.ContractYears = 1;
+            candidate.Player.SalaryEffectiveSeason = _session.Calendar.CurrentDate.Year;
+            candidate.Player.RenewalPendingSeason = 0;
             _session.Roster.AddToSecondTeam(candidate.Player);
             _session.Tryouts.Remove(candidate);
 
@@ -1336,6 +1345,7 @@ namespace BaseballDynasty
 
             _session.Roster.AddToFirstTeam(candidate.Player);
             _session.ForeignMarket.Remove(candidate);
+            _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
 
             ShowForeignPlayerMarket();
             ShowModal("외국인 선수 계약 완료",
@@ -1344,7 +1354,7 @@ namespace BaseballDynasty
                 "\n총액: " + FormatUsd(totalUsd) +
                 "\n연봉: " + FormatMoney(candidate.Player.SalaryEok) +
                 "\n계약금 즉시 지출: " + FormatMoney(signingBonusEok) +
-                "\n선수는 1군 선수단에 합류합니다.",
+                "\n감독이 선수의 1군 등록 여부를 결정합니다.",
                 "확인");
         }
 
@@ -1855,9 +1865,12 @@ namespace BaseballDynasty
             var players = _session.Roster.GetPlayers(_rosterLevel);
             string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
 
-            RuntimeUI.Label(main.transform, rosterName + " 등록 선수 " + players.Count + "명  ·  선수를 누르면 상세 평가를 확인할 수 있습니다.",
+            RuntimeUI.Label(main.transform, rosterName + " 등록 선수 " + players.Count + "명  ·  국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68명  ·  계약 협상 " + _session.RosterManagement.PendingCount + "명",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.63f, 0.88f), Vector2.zero, Vector2.zero);
+
+            RuntimeUI.Button(main.transform, "운영 / 육성", _panel2, _white,
+                new Vector2(0.50f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero, ShowRosterControl);
 
             RuntimeUI.Button(main.transform, "1군", _rosterLevel == RosterLevel.FirstTeam ? _session.ClubColor : _panel2, _white,
                 new Vector2(0.72f, 0.86f), new Vector2(0.83f, 0.94f), Vector2.zero, Vector2.zero,
@@ -1961,10 +1974,12 @@ namespace BaseballDynasty
                 "\n\n[스카우트 코멘트]\n" + player.GetScoutingComment() +
                 "\n\n※ 내구성·회복력·프로의식·성장성·일관성·클러치·팀워크·적응력은 내부 히든 능력치입니다.";
 
-            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body);
+            body += "\n\n[선수단 운영] " + RosterManagement.ConditionLabel(player) + " / " + player.LatestTrainingReport +
+                "\n" + player.LastRosterMovement + " / 등록일수 " + player.RegistrationDays + "일 / 훈련 " + RosterManagement.FocusLabel(player);
+            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player);
         }
 
-        private void ShowPlayerModal(string title, string body)
+        private void ShowPlayerModal(string title, string body, PlayerData player)
         {
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
@@ -1976,11 +1991,20 @@ namespace BaseballDynasty
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.95f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(dialog.transform, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f), Vector2.zero, Vector2.zero);
+            var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f),
+                Vector2.zero, Vector2.zero, 820f);
+            RuntimeUI.Label(report, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(dialog.transform, "육성 / 이동", _panel2, _white,
+                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(player));
+            var renew = RuntimeUI.Button(dialog.transform, "재계약", _panel2, _white,
+                new Vector2(0.30f, 0.04f), new Vector2(0.50f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(player));
+            renew.interactable = player.RenewalPendingSeason > 0;
+            RuntimeUI.Button(dialog.transform, "방출", new Color(0.45f, 0.12f, 0.15f), _white,
+                new Vector2(0.52f, 0.04f), new Vector2(0.70f, 0.12f), Vector2.zero, Vector2.zero, () => ConfirmPlayerRelease(player));
             RuntimeUI.Button(dialog.transform, "닫기", _accent, Color.white,
-                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
+                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, () => ShowRoster());
         }
 
         private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
@@ -2056,8 +2080,10 @@ namespace BaseballDynasty
             var milestone = _session.Calendar.AdvanceToNextMilestone();
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
+            string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
             string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName);
             string draftSummary = _session.Draft.Advance(milestone.Date);
+            _session.RosterManagement.ReviewAll(milestone.Date);
 
             string financeSummary = "";
             if (settledMonths > 0)
@@ -2076,7 +2102,7 @@ namespace BaseballDynasty
             }
             ShowHome();
             ShowModal(milestone.Title,
-                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + faSummary + draftSummary +
+                $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + financeSummary + rosterSummary + faSummary + draftSummary +
                 (milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장에서 계약을 진행할 수 있습니다." : "\n\n※ 경기 및 기타 주요 이벤트는 아직 구현되지 않았습니다."),
                 "확인");
         }

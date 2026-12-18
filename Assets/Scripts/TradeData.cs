@@ -96,6 +96,9 @@ namespace BaseballDynasty
                 return Reject("한 구단당 최대 3명까지 제안할 수 있습니다.");
             if (!ValidSelection(own, sent, date) || !ValidSelection(club.Roster, received, date))
                 return Reject("선수 소속이 변경되었거나 교환 대상이 아닙니다.");
+            if (RosterManagement.DomesticCount(own) - sent.Count + received.Count > RosterManagement.DomesticLimit ||
+                RosterManagement.DomesticCount(club.Roster) - received.Count + sent.Count > RosterManagement.DomesticLimit)
+                return Reject("교환 후 국내 선수 정원 68명을 초과합니다.");
             if (!HasDepthAfter(own, sent, received) || !HasDepthAfter(club.Roster, received, sent))
                 return Reject("교환 후 한 구단의 투수 또는 야수 인원이 지나치게 부족합니다.");
             if (Payroll(club.Roster) - PayrollDelta(sent, received) > club.PayrollBudgetEok + 0.001f)

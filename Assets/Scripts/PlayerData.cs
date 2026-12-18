@@ -48,6 +48,20 @@ namespace BaseballDynasty
         public int FAProtectionExemptSeason;
         public DateTime TradeBlockedUntil = DateTime.MinValue;
         public readonly List<float> FARankingSalaryHistory = new();
+        public int RegistrationSeason;
+        public int RegistrationDays;
+        public int LastSeasonRegistrationDays;
+        public int ServiceCarryDays;
+        public int RenewalPendingSeason;
+        public int SalaryEffectiveSeason;
+        public float PriorSeasonSalaryEok;
+
+        // 훈련과 컨디션 상태
+        public int TrainingFocus;
+        public float TrainingFatigue = 12f;
+        public string LatestTrainingReport = "관찰 전";
+        public string LastRosterMovement = "변동 없음";
+        public readonly float[] SkillTrainingProgress = new float[4];
 
         // 타자 기본 능력 4
         public int Contact;

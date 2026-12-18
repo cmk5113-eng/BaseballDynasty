@@ -141,6 +141,7 @@ namespace BaseballDynasty
                 roster.FirstTeam.Remove(p);
                 roster.SecondTeam.Remove(p);
                 p.ContractYears = 0;
+                p.RenewalPendingSeason = 0;
             }
         }
 
@@ -183,9 +184,9 @@ namespace BaseballDynasty
         {
             if (!Candidates.Contains(c)) return "이미 계약을 체결했거나 시장에 없는 선수입니다.";
             if (offer == null || offer.Years < 1 || offer.Years > 6 || !Finite(offer.SalaryEok) || !Finite(offer.BonusEok) ||
-                !Finite(offer.OptionEok) || offer.SalaryEok < 0.3f || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
+                !Finite(offer.OptionEok) || offer.SalaryEok < RosterManagement.MinimumSalaryEok || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
                 offer.OptionEok < 0f || offer.OptionEok > offer.SalaryEok)
-                return "계약은 1~6년, 연봉 0.3억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
+                return "계약은 1~6년, 연봉 0.33억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
             if (buyer != c.Origin)
             {
                 if (Acquisitions(buyer) >= ExternalLimit) return "이번 FA 시장의 외부 영입 한도를 모두 사용했습니다.";
@@ -196,6 +197,10 @@ namespace BaseballDynasty
                     return "보호선수 명단을 다시 확인하세요.";
             }
             var compensation = Compensation(c, buyer, protection ?? Array.Empty<PlayerData>());
+            if (RosterManagement.DomesticCount(Roster(buyer)) + 1 - (compensation.Player == null ? 0 : 1) > RosterManagement.DomesticLimit)
+                return "계약 후 영입 구단의 국내 선수 정원 68명을 초과합니다.";
+            if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
+                return "보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다.";
             if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
             if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.OptionEok - (compensation.Player?.SalaryEok ?? 0f)
                 > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
@@ -284,7 +289,11 @@ namespace BaseballDynasty
             if (p.FAContractsSigned == 0) p.FirstFAGrade = c.Grade;
             p.FAContractsSigned++;
             p.ServiceSeasons = 0;
+            p.ServiceCarryDays = 0;
+            p.RegistrationDays = 0;
+            p.RenewalPendingSeason = 0;
             p.ContractYears = offer.Years;
+            p.SalaryEffectiveSeason = date.Year;
             p.SalaryEok = offer.SalaryEok;
             p.FAAnnualOptionEok = offer.OptionEok;
             p.FAProtectionExemptSeason = WindowYear;
@@ -314,20 +323,27 @@ namespace BaseballDynasty
                     var roster = Roster(club);
                     foreach (var p in Players(roster).ToList())
                     {
-                        bool first = roster.FirstTeam.Contains(p);
-                        if (p.IsForeignPlayer || p.DraftEntrySeason > date.Year) continue;
-                        float paid = p.FAAnnualOptionEok > 0f && first && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
+                        if (p.DraftEntrySeason > date.Year) continue;
+                        if (p.IsForeignPlayer)
+                        {
+                            p.Age++;
+                            p.ContractYears = Math.Max(0, p.ContractYears - 1);
+                            if (p.ContractYears == 0) RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                            continue;
+                        }
+                        bool registeredSeason = p.RegistrationSeason == date.Year && p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason;
+                        float paid = p.FAAnnualOptionEok > 0f && registeredSeason && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
                         ChangeCash(club, -paid);
                         if (club == null) ownOptions += paid;
                         p.FARankingSalaryHistory.Add(p.SalaryEok + paid);
                         if (p.FARankingSalaryHistory.Count > 3) p.FARankingSalaryHistory.RemoveAt(0);
                         p.Age++;
-                        if (first) p.ServiceSeasons++;
+                        RosterManagement.CreditRegistrationSeason(p, date.Year);
                         p.ContractYears = Math.Max(0, p.ContractYears - 1);
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
-                        if (Eligible(p) && first) newlyEligible.Add((p, club));
-                        else p.ContractYears = 1; // 비FA 연봉 협상 시스템 구현 전까지 임시 갱신
+                        if (Eligible(p)) newlyEligible.Add((p, club));
+                        else RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
                     }
                 }
                 foreach (var c in Candidates) c.Player.Age++;

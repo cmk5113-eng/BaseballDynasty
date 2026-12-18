@@ -215,8 +215,9 @@ namespace BaseballDynasty
                 return;
             }
             ClearTradeSelection();
+            _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
             ShowTradeMarket();
-            ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n기존 계약과 1·2군 구분은 유지되며 등번호는 새로 배정됩니다.", "확인");
+            ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n계약은 유지되며 등번호는 새로 배정되고 감독이 선수단을 재편합니다.", "확인");
         }
 
         private void ShowTradeHistory()

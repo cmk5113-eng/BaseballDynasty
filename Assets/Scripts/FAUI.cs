@@ -146,7 +146,7 @@ namespace BaseballDynasty
             _faBonus = FAField(dialog.transform, "일시 계약금", DecimalText(_faDraft.BonusEok), 0.485f, 0.22f);
             _faOption = FAField(dialog.transform, "연간 성과 옵션", DecimalText(_faDraft.OptionEok), 0.725f, 0.23f);
             _faFeedback = TradeLabel(dialog.transform, "", 21, _muted, 0.045f, 0.145f, 0.955f, 0.325f);
-            TradeLabel(dialog.transform, "옵션: 시즌 종료 시 1군 소속 및 기량 평가 B 이상이면 지급 (경기 시뮬레이션 전 임시 기준)",
+            TradeLabel(dialog.transform, "옵션: 시즌 1군 등록 145일 이상 및 기량 평가 B 이상이면 지급 (경기 기록 시스템 전 임시 기준)",
                 19, _muted, 0.045f, 0.325f, 0.955f, 0.41f);
             foreach (var field in new[] { _faYears, _faSalary, _faBonus, _faOption })
                 field.onValueChanged.AddListener(_ => UpdateFAPreview());
@@ -169,11 +169,11 @@ namespace BaseballDynasty
         private bool ReadFAOffer()
         {
             if (!int.TryParse(_faYears.text, out int years) || years < 1 || years > 6 ||
-                !ParseFAAmount(_faSalary.text, out float salary) || salary < 0.3f || salary > 1000f ||
+                !ParseFAAmount(_faSalary.text, out float salary) || salary < RosterManagement.MinimumSalaryEok || salary > 1000f ||
                 !ParseFAAmount(_faBonus.text, out float bonus) || bonus < 0 || bonus > 5000f ||
                 !ParseFAAmount(_faOption.text, out float option) || option < 0 || option > salary)
             {
-                _faFeedback.text = "1~6년, 연봉 0.3억 이상, 계약금 0 이상 및 연봉 이하의 연간 옵션을 입력하세요.";
+                _faFeedback.text = "1~6년, 연봉 0.33억 이상, 계약금 0 이상 및 연봉 이하의 연간 옵션을 입력하세요.";
                 return false;
             }
             _faDraft = new FAOffer { Years = years, SalaryEok = salary, BonusEok = bonus, OptionEok = option };
@@ -211,6 +211,7 @@ namespace BaseballDynasty
                     string result = market.Sign(_session.Calendar.CurrentDate, _session.ClubName, _faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
                     if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
                     string playerName = _faCandidate.Player.Name;
+                    _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
                     ShowFAMarket();
                     ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다.", "확인");
                 });

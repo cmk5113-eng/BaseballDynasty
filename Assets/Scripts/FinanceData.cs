@@ -62,9 +62,9 @@ namespace BaseballDynasty
         {
             float total = 0f;
             foreach (var player in roster.FirstTeam)
-                if (player.DraftEntrySeason <= year) total += player.SalaryEok;
+                if (player.DraftEntrySeason <= year) total += player.SalaryEffectiveSeason > year ? player.PriorSeasonSalaryEok : player.SalaryEok;
             foreach (var player in roster.SecondTeam)
-                if (player.DraftEntrySeason <= year) total += player.SalaryEok;
+                if (player.DraftEntrySeason <= year) total += player.SalaryEffectiveSeason > year ? player.PriorSeasonSalaryEok : player.SalaryEok;
             return total;
         }
 

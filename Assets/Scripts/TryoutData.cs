@@ -27,8 +27,18 @@ namespace BaseballDynasty
         public void Refresh()
         {
             _generation++;
-            Candidates.Clear();
+            Candidates.RemoveAll(c => c.Source != "구단 방출");
             Generate(20270311 + _generation * 97);
+        }
+
+        public void RegisterReleased(PlayerData player, float previousSalary)
+        {
+            if (player == null || player.IsForeignPlayer || Candidates.Exists(c => c.Player == player)) return;
+            Candidates.Add(new TryoutCandidate
+            {
+                Player = player, Source = "구단 방출", AskingSalaryEok = Math.Max(0.33f, (float)Math.Round(previousSalary * 0.70f, 2)),
+                ObservationLevel = 2, ScoutSeed = unchecked(player.Name.GetHashCode() + player.JerseyNumber * 337)
+            });
         }
 
         public void Remove(TryoutCandidate candidate)
@@ -50,7 +60,7 @@ namespace BaseballDynasty
             float discount = (negotiation - 50) * 0.0015f;
             if (discount < 0f) discount = 0f;
             if (discount > 0.08f) discount = 0.08f;
-            return (float)Math.Round(candidate.AskingSalaryEok * (1f - discount), 2);
+            return Math.Max(0.33f, (float)Math.Round(candidate.AskingSalaryEok * (1f - discount), 2));
         }
 
         public string GetVisibleSummary(TryoutCandidate candidate, int scoutEvaluation)

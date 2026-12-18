@@ -1,0 +1,393 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public enum DevelopmentPolicy { Balanced, Youth, Recovery }
+
+    public sealed class RosterActionRecord
+    {
+        public DateTime Date;
+        public string Title;
+        public string Detail;
+    }
+
+    public sealed class RosterManagement
+    {
+        public const int DomesticLimit = 68;
+        public const float MinimumSalaryEok = 0.33f;
+        public const int RegistrationDaysPerSeason = 145;
+        private readonly RosterData _own;
+        private readonly TradeMarket _trade;
+        private readonly StaffData _staff;
+        private readonly FinanceData _finance;
+        private readonly TryoutMarket _tryouts;
+        public DevelopmentPolicy Policy = DevelopmentPolicy.Balanced;
+        public readonly List<RosterActionRecord> History = new();
+
+        public RosterManagement(RosterData own, TradeMarket trade, StaffData staff, FinanceData finance, TryoutMarket tryouts, DateTime start)
+        {
+            _own = own; _trade = trade; _staff = staff; _finance = finance; _tryouts = tryouts;
+            foreach (var p in Players(_own))
+            {
+                EnsurePotential(p);
+                // 첫 시즌의 일반 1년 계약은 시무식에서 재협상할 수 있다.
+                if (!p.IsForeignPlayer && p.ContractYears == 1) p.RenewalPendingSeason = start.Year;
+            }
+            foreach (var club in _trade.Clubs)
+                foreach (var p in Players(club.Roster)) EnsurePotential(p);
+        }
+
+        public static IEnumerable<PlayerData> Players(RosterData roster) => roster.FirstTeam.Concat(roster.SecondTeam);
+        public static int DomesticCount(RosterData roster) => Players(roster).Count(p => !p.IsForeignPlayer);
+        public static int FirstTeamLimit(DateTime date)
+            => date.Month == 9 || (date.Month == 8 && date.Day >= 25) ? 34 : 29;
+        public static string PolicyLabel(DevelopmentPolicy policy) => policy == DevelopmentPolicy.Youth ? "유망주 육성" :
+            policy == DevelopmentPolicy.Recovery ? "회복 중시" : "균형 육성";
+        public static string ConditionLabel(PlayerData p) => p.TrainingFatigue >= 75f ? "매우 피로" :
+            p.TrainingFatigue >= 50f ? "피로" : p.TrainingFatigue >= 25f ? "보통" : "양호";
+        public static string[] FocusOptions(PlayerData p) => p.IsPitcher ?
+            new[] { "균형", "구위", "제구", "구속", "체력" } : new[] { "균형", "컨택", "파워", "선구안", "운동능력" };
+        public static string FocusLabel(PlayerData p) => FocusOptions(p)[Math.Max(0, Math.Min(4, p.TrainingFocus))];
+        public bool Owns(PlayerData p) => p != null && (_own.FirstTeam.Contains(p) || _own.SecondTeam.Contains(p));
+
+        private static float Ability(PlayerData p) => p.IsPitcher ?
+            (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f :
+            (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
+        private static float Clip(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
+        private static float RoundMoney(float n) => (float)Math.Round(n, 2);
+        private static int[] Stats(PlayerData p) => p.IsPitcher ? new[] { p.Stuff, p.Control, p.Velocity, p.Stamina } :
+            new[] { p.Contact, p.Power, p.Discipline, p.Athleticism };
+
+        private static void SetStats(PlayerData p, int[] values)
+        {
+            if (p.IsPitcher) { p.Stuff = values[0]; p.Control = values[1]; p.Velocity = values[2]; p.Stamina = values[3]; }
+            else { p.Contact = values[0]; p.Power = values[1]; p.Discipline = values[2]; p.Athleticism = values[3]; }
+        }
+
+        private static void EnsurePotential(PlayerData p)
+        {
+            if (p.PotentialOverall > 0) return;
+            float remaining = Math.Max(0, 31 - p.Age) * Math.Max(0, p.Growth - 35) / 35f;
+            p.PotentialOverall = Math.Min(98, Math.Max((int)Math.Ceiling(Ability(p)), (int)Math.Round(Ability(p) + remaining)));
+        }
+
+        public static void CreditRegistrationSeason(PlayerData p, int year)
+        {
+            int days = p.RegistrationSeason == year ? p.RegistrationDays : 0;
+            p.LastSeasonRegistrationDays = days;
+            if (days >= RegistrationDaysPerSeason) p.ServiceSeasons++;
+            else
+            {
+                p.ServiceCarryDays += days;
+                if (p.ServiceCarryDays >= RegistrationDaysPerSeason)
+                {
+                    p.ServiceSeasons++;
+                    p.ServiceCarryDays -= RegistrationDaysPerSeason;
+                }
+            }
+            p.RegistrationDays = 0;
+            p.RegistrationSeason = year + 1;
+        }
+
+        private static void AccrueRegistration(RosterData roster, DateTime from, DateTime to)
+        {
+            for (int year = from.Year; year <= to.Year; year++)
+            {
+                DateTime start = new DateTime(year, 3, 25);
+                DateTime end = new DateTime(year, 10, 1);
+                DateTime low = from > start ? from : start;
+                DateTime high = to < end ? to : end;
+                int days = Math.Max(0, (high.Date - low.Date).Days);
+                if (days == 0) continue;
+                foreach (var p in roster.FirstTeam)
+                {
+                    if (p.IsForeignPlayer || p.DraftEntrySeason > year) continue;
+                    if (p.RegistrationSeason != year) { p.RegistrationSeason = year; p.RegistrationDays = 0; }
+                    p.RegistrationDays += days;
+                }
+            }
+        }
+
+        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive)
+        {
+            EnsurePotential(p);
+            int[] stats = Stats(p);
+            float ageFactor = p.Age <= 23 ? 1.28f : p.Age <= 27 ? 1f : p.Age <= 30 ? 0.52f : p.Age <= 33 ? 0.15f : 0f;
+            float maturity = (p.Growth * 0.005f + p.Professionalism * 0.002f + coach * 0.003f);
+            float potentialRoom = Math.Max(0f, p.PotentialOverall - Ability(p));
+            float development = (0.18f + potentialRoom * 0.016f) * ageFactor * maturity;
+            if (!firstTeam && p.Age <= 25) development *= 1.10f;
+            if (policy == DevelopmentPolicy.Youth && p.Age <= 25) development *= 1.32f;
+            else if (policy == DevelopmentPolicy.Recovery) development *= 0.82f;
+            development *= 1f - p.TrainingFatigue * 0.005f;
+            float decline = p.Age < 32 ? 0f : (p.Age - 31) * 0.075f * (1.20f - p.Durability * 0.006f);
+            int before = stats.Sum();
+            for (int i = 0; i < 4; i++)
+            {
+                float focus = p.TrainingFocus == 0 ? 1f : p.TrainingFocus == i + 1 ? 2.0f : 0.667f;
+                float gain = development * focus - decline * (i == 2 || i == 3 ? 1.18f : 0.90f);
+                if (stats.Average() >= p.PotentialOverall && gain > 0f) gain = 0f;
+                p.SkillTrainingProgress[i] += gain * months;
+                while (p.SkillTrainingProgress[i] >= 1f)
+                {
+                    if (stats[i] >= 99 || stats.Average() >= p.PotentialOverall) { p.SkillTrainingProgress[i] = 0f; break; }
+                    stats[i]++;
+                    p.SkillTrainingProgress[i] -= 1f;
+                }
+                while (p.SkillTrainingProgress[i] <= -1f)
+                {
+                    stats[i] = Math.Max(35, stats[i] - 1);
+                    p.SkillTrainingProgress[i] += 1f;
+                }
+            }
+            SetStats(p, stats);
+            float load = competitive && firstTeam ? 17f : 7f;
+            if (policy == DevelopmentPolicy.Youth && p.Age <= 25) load += 5f;
+            if (policy == DevelopmentPolicy.Recovery) load -= 7f;
+            float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f;
+            p.TrainingFatigue = Clip(p.TrainingFatigue + (load - recovery) * months, 0f, 100f);
+            int change = stats.Sum() - before;
+            p.LatestTrainingReport = change > 0 ? "기량 향상 관찰" : change < 0 ? "기량 저하 관찰" :
+                p.TrainingFatigue >= 50f ? "피로 관리 필요" : "기량 유지";
+            return Math.Sign(change);
+        }
+
+        private int CoachRating(PlayerData p, bool first)
+        {
+            var coach = _staff.GetByRole(p.IsPitcher ? StaffRole.PitchingCoach : StaffRole.HittingCoach);
+            var development = _staff.GetByRole(StaffRole.DevelopmentDirector);
+            int role = coach?.Development ?? 45;
+            int director = development?.Development ?? 45;
+            return first ? role : (role + director * 2) / 3;
+        }
+
+        private static bool IsCompetitive(DateTime from, DateTime to) =>
+            from.Month >= 4 && from.Month <= 9 || (from.Month == 3 && to.Month >= 4);
+
+        public string AdvanceBetween(DateTime from, DateTime to)
+        {
+            int improved = 0, declined = 0, promoted = 0, demoted = 0;
+            int medical = _staff.GetByRole(StaffRole.MedicalDirector)?.Medical ?? 45;
+            var cursor = from;
+            while (cursor < to)
+            {
+                var nextMonth = new DateTime(cursor.Year, cursor.Month, 1).AddMonths(1);
+                var end = nextMonth < to ? nextMonth : to;
+                var expansion = new DateTime(cursor.Year, 8, 25);
+                if (cursor < expansion && expansion < end) end = expansion;
+                // 이전 이적 등으로 엔트리가 초과되었다면 등록일수 계산 전에 정리한다.
+                if (_own.FirstTeam.Count > FirstTeamLimit(cursor))
+                {
+                    var change = Review(_own, null, cursor, true);
+                    promoted += change.Promoted; demoted += change.Demoted;
+                }
+                foreach (var club in _trade.Clubs)
+                    if (club.Roster.FirstTeam.Count > FirstTeamLimit(cursor)) Review(club.Roster, club, cursor, false);
+                AccrueRegistration(_own, cursor, end);
+                foreach (var club in _trade.Clubs) AccrueRegistration(club.Roster, cursor, end);
+                float months = (float)(end - cursor).TotalDays / 30.4375f;
+                bool competitive = IsCompetitive(cursor, end);
+                foreach (var p in Players(_own))
+                {
+                    if (p.DraftEntrySeason > cursor.Year) continue;
+                    bool first = _own.FirstTeam.Contains(p);
+                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, months, competitive);
+                    if (delta > 0) improved++;
+                    if (delta < 0) declined++;
+                }
+                foreach (var club in _trade.Clubs)
+                {
+                    var policy = club.Strategy == "리빌딩" ? DevelopmentPolicy.Youth : DevelopmentPolicy.Balanced;
+                    foreach (var p in Players(club.Roster))
+                        if (p.DraftEntrySeason <= cursor.Year)
+                            Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, months, competitive);
+                }
+                var ownChange = Review(_own, null, end, true);
+                promoted += ownChange.Promoted; demoted += ownChange.Demoted;
+                foreach (var club in _trade.Clubs) Review(club.Roster, club, end, false);
+                cursor = end;
+            }
+            if (to.Month == 3 && to.Day >= 25) AutoRenewAll(to);
+            string detail = "훈련 평가 향상 " + improved + "건 / 저하 " + declined + "건 · 승격 " + promoted + "명 / 강등 " + demoted + "명";
+            if (to > from) History.Add(new RosterActionRecord { Date = to, Title = "선수단 운영 보고", Detail = detail });
+            return "\n\n" + detail;
+        }
+
+        // 감독의 구상에 맞게 1군을 구성한다. 지명 후 입단 대기 신인은 제외한다.
+        private (int Promoted, int Demoted) Review(RosterData roster, TradeClub club, DateTime date, bool own, PlayerData requested = null, bool promote = false)
+        {
+            var previous = new HashSet<PlayerData>(roster.FirstTeam);
+            int limit = FirstTeamLimit(date);
+            var manager = _staff.GetByRole(StaffRole.Manager);
+            int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
+            bool youth = own ? Policy == DevelopmentPolicy.Youth : club.Strategy == "리빌딩";
+            var available = Players(roster).Where(p => p.DraftEntrySeason <= date.Year).Distinct().ToList();
+            float Score(PlayerData p)
+            {
+                int error = Math.Max(1, 11 - (evaluation - 45) / 5);
+                var random = new Random(unchecked(p.Name.GetHashCode() + p.JerseyNumber * 31 + date.Year * 53));
+                float bias = (float)(random.NextDouble() * 2 - 1) * error;
+                return Ability(p) + bias - p.TrainingFatigue * 0.16f + (previous.Contains(p) ? 1.6f : 0f) +
+                    (youth && p.Age <= 24 ? 2.5f : 0f) + (p == requested ? (promote ? 4f : -4f) : 0f);
+            }
+            var sorted = available.OrderByDescending(Score).ToList();
+            var chosen = new List<PlayerData>();
+            int targetPitchers = limit >= 34 ? 16 : 14;
+            void Take(Func<PlayerData, bool> predicate, int n)
+            {
+                foreach (var p in sorted)
+                {
+                    if (n == 0 || chosen.Count >= limit) break;
+                    if (!chosen.Contains(p) && predicate(p)) { chosen.Add(p); n--; }
+                }
+            }
+            Take(p => p.IsPitcher && p.PrimaryPosition == "SP", 5);
+            Take(p => p.IsPitcher && p.PrimaryPosition == "CP", 1);
+            Take(p => p.IsPitcher, targetPitchers - chosen.Count);
+            Take(p => !p.IsPitcher && p.PrimaryPosition == "C", 2);
+            foreach (var position in new[] { "1B", "2B", "3B", "SS", "LF", "CF", "RF" })
+                Take(p => !p.IsPitcher && p.PrimaryPosition == position, 1);
+            Take(p => !p.IsPitcher, limit - chosen.Count);
+            Take(p => true, limit - chosen.Count);
+            // 모든 선수 객체와 등번호, 계약은 유지한다.
+            var all = Players(roster).Distinct().ToList();
+            roster.FirstTeam.Clear();
+            roster.FirstTeam.AddRange(chosen);
+            roster.SecondTeam.Clear();
+            roster.SecondTeam.AddRange(all.Where(p => !chosen.Contains(p)));
+            int promoted = chosen.Count(p => !previous.Contains(p));
+            int demoted = previous.Count(p => !chosen.Contains(p));
+            foreach (var p in chosen.Where(p => !previous.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + " 1군 승격";
+            foreach (var p in previous.Where(p => !chosen.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + " 2군 강등";
+            return (promoted, demoted);
+        }
+
+        public string ReviewOwn(DateTime date)
+        {
+            var move = Review(_own, null, date, true);
+            string detail = "감독 평가에 따른 승격 " + move.Promoted + "명 / 강등 " + move.Demoted + "명";
+            History.Add(new RosterActionRecord { Date = date, Title = "감독 선수단 재편", Detail = detail });
+            return detail;
+        }
+
+        public string RequestPlayerMove(PlayerData p, DateTime date)
+        {
+            if (!Owns(p)) return "우리 구단 선수가 아닙니다.";
+            bool promote = !_own.FirstTeam.Contains(p);
+            Review(_own, null, date, true, p, promote);
+            bool moved = _own.FirstTeam.Contains(p) == promote;
+            string detail = p.Name + (moved ? (promote ? " 1군 승격 승인" : " 2군 강등 승인") : " 기존 소속 유지 결정");
+            History.Add(new RosterActionRecord { Date = date, Title = "감독 개별 검토", Detail = detail });
+            return detail;
+        }
+
+        public void ReviewAll(DateTime date)
+        {
+            Review(_own, null, date, true);
+            foreach (var club in _trade.Clubs)
+            {
+                foreach (var p in Players(club.Roster))
+                    if (p.RenewalPendingSeason > 0) CloseExpiredContract(p, false, p.RenewalPendingSeason);
+                Review(club.Roster, club, date, false);
+            }
+        }
+
+        public int PendingCount => Players(_own).Count(p => p.RenewalPendingSeason > 0);
+
+        public static float AskingSalary(PlayerData p)
+        {
+            float strength = Math.Max(0f, Ability(p) - 55f);
+            float market = MinimumSalaryEok + strength * strength * 0.006f;
+            float use = p.LastSeasonRegistrationDays >= RegistrationDaysPerSeason ? 1.1f :
+                p.LastSeasonRegistrationDays > 60 ? 0.95f : 0.82f;
+            // 실제 연봉조정·감액 규칙 전까지 기존 연봉 75%를 하한으로 두는 모형이다.
+            float ask = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * 0.75f, p.SalaryEok * 0.62f + market * 0.38f * use));
+            return (float)(Math.Ceiling(ask * 100d - 0.0001d) / 100d);
+        }
+
+        public static void CloseExpiredContract(PlayerData p, bool user, int season)
+        {
+            p.ContractYears = 1;
+            if (user) p.RenewalPendingSeason = season;
+            else { p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season; p.SalaryEok = AskingSalary(p); p.RenewalPendingSeason = 0; }
+        }
+
+        public string ReviewRenewal(PlayerData p, float salary, int negotiation, DateTime date)
+        {
+            if (!Owns(p) || p.RenewalPendingSeason <= 0) return "현재 연봉협상 대상이 아닙니다.";
+            if (p.RenewalPendingSeason < date.Year) return "지난 시즌 협상은 종료되었습니다.";
+            if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < MinimumSalaryEok || salary > 1000f)
+                return "연봉은 0.33억 이상 1000억 이하로 입력하세요.";
+            float floor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * 0.75f, AskingSalary(p) * (0.95f - Math.Max(0, negotiation - 50) * 0.001f)));
+            if (salary + 0.0001f < floor) return "선수가 연봉 조건을 거절했습니다. 제안액을 조정하세요.";
+            return null;
+        }
+
+        private void FinishRenewal(PlayerData p, float salary, DateTime date)
+        {
+            float before = p.SalaryEok;
+            if (p.RenewalPendingSeason > date.Year) { p.PriorSeasonSalaryEok = before; p.SalaryEffectiveSeason = p.RenewalPendingSeason; }
+            else p.SalaryEffectiveSeason = date.Year;
+            p.SalaryEok = salary;
+            p.ContractYears = 1;
+            p.RenewalPendingSeason = 0;
+            if (p.IsForeignPlayer) p.ForeignContractTotalUsd = (int)Math.Min(int.MaxValue, Math.Round(salary * 100000000d / 1400d));
+            History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 연봉 재계약",
+                Detail = before.ToString("0.00") + "억 → " + salary.ToString("0.00") + "억 / 1년" });
+        }
+
+        public string Renew(PlayerData p, float salary, int negotiation, DateTime date)
+        {
+            string problem = ReviewRenewal(p, salary, negotiation, date);
+            if (problem != null) return problem;
+            FinishRenewal(p, salary, date);
+            return null;
+        }
+
+        public int AutoRenewAll(DateTime date)
+        {
+            var pending = Players(_own).Where(p => p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
+            foreach (var p in pending) FinishRenewal(p, AskingSalary(p), date);
+            return pending.Count;
+        }
+
+        public float ReleaseCost(PlayerData p, DateTime date)
+        {
+            if (p.RenewalPendingSeason > 0) return 0f;
+            float fraction = p.DraftEntrySeason > date.Year || date.Month == 12 ? 1f :
+                Math.Max(0, 13 - date.Month) / 12f;
+            return RoundMoney(p.SalaryEok * (Math.Max(0, p.ContractYears - 1) + fraction));
+        }
+
+        public string CanRelease(PlayerData p, DateTime date)
+        {
+            if (!Owns(p)) return "현재 소속 선수가 아닙니다.";
+            var remaining = Players(_own).Where(x => x != p).ToList();
+            if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)
+                return "전력 유지에 필요한 최소 선수 인원에 도달했습니다.";
+            if (_finance.CashEok + 0.0001f < ReleaseCost(p, date)) return "잔여 보장연봉을 지불할 현금이 부족합니다.";
+            return null;
+        }
+
+        public string Release(PlayerData p, DateTime date)
+        {
+            string problem = CanRelease(p, date);
+            if (problem != null) return problem;
+            float cost = ReleaseCost(p, date);
+            float lastSalary = p.SalaryEok;
+            _finance.CashEok -= cost;
+            _own.FirstTeam.Remove(p);
+            _own.SecondTeam.Remove(p);
+            p.ContractYears = 0;
+            p.RenewalPendingSeason = 0;
+            p.FAAnnualOptionEok = 0f;
+            if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary);
+            History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 방출",
+                Detail = "계약 정산 " + cost.ToString("0.00") + "억 / " + (p.IsForeignPlayer ? "외국인 계약 종료" : "트라이아웃 시장 이동") });
+            ReviewOwn(date);
+            return null;
+        }
+    }
+}
