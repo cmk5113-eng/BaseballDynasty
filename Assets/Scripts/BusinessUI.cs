@@ -178,7 +178,7 @@ namespace BaseballDynasty
                 TradeLabel(card.transform, offer.AttendanceBonusEok == 0 ? "추가 관중 조건 없음" :
                     "홈 관중 " + offer.AttendanceThreshold.ToString("N0") + "명 이상\n경기당 " + Money2(offer.AttendanceBonusEok) + " 보너스",
                     20, _muted, 0.06f, 0.23f, 0.94f, 0.45f);
-                RuntimeUI.Button(card.transform, offer.Negotiated ? "협상 완료" : "보장액 협상", _panel, _white, new Vector2(.06f,.06f),new Vector2(.48f,.20f),Vector2.zero,Vector2.zero,()=>{string result=business.NegotiateSponsor(offer,_session.Calendar.CurrentDate);AutoSaveReport();ShowSponsorOffers(slot);if(result!=null) ShowModal("협상 결과",result,"확인");}).interactable = !offer.Negotiated;
+                RuntimeUI.Button(card.transform, offer.Negotiated ? "협상 완료" : "보장액 협상", _panel, _white, new Vector2(.06f,.06f),new Vector2(.48f,.20f),Vector2.zero,Vector2.zero,()=>{string result=business.NegotiateSponsor(offer,_session.Calendar.CurrentDate,_session.Owner.BusinessBonus);AutoSaveReport();ShowSponsorOffers(slot);if(result!=null) ShowModal("협상 결과",result,"확인");}).interactable = !offer.Negotiated;
                 RuntimeUI.Button(card.transform, "계약 체결", _session.ClubColor, _white, new Vector2(0.50f, 0.06f), new Vector2(0.94f, 0.20f), Vector2.zero, Vector2.zero,
                     () => ShowConfirmModal("스폰서 계약", offer.Brand + " / " + offer.Months + "개월\n월 기본 보장액 " + Money2(offer.MonthlyGuaranteeEok) +
                         (offer.AttendanceBonusEok > 0 ? "\n관중 보너스 경기당 " + Money2(offer.AttendanceBonusEok) : ""), "체결", () =>

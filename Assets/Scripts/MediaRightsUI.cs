@@ -15,9 +15,9 @@ namespace BaseballDynasty
             for(int i=0;i<2;i++)
             {
                 bool longTerm=i==1;float y=.62f-i*.15f;
-                RuntimeUI.Button(d.transform,(longTerm?"3년 안정 계약":"1년 단기 계약")+" / 월 "+ExactEok(b.MediaOffer(longTerm)),_session.ClubColor,_white,
+                RuntimeUI.Button(d.transform,(longTerm?"3년 안정 계약":"1년 단기 계약")+" / 월 "+ExactEok(b.MediaOffer(longTerm,_session.Owner.BusinessBonus)),_session.ClubColor,_white,
                     new Vector2(.05f,y-.12f),new Vector2(.95f,y),Vector2.zero,Vector2.zero,()=>ShowConfirmModal("중계권 계약","다음 시즌 1월부터 "+(longTerm?"3년":"1년")+"간 적용됩니다.","체결",()=>{
-                        string error=b.SignMedia(longTerm,date);if(error==null)AutoSaveReport();ShowModal("중계권 계약",error??"계약 체결 완료","확인");
+                        string error=b.SignMedia(longTerm,date,_session.Owner.BusinessBonus);if(error==null)AutoSaveReport();ShowModal("중계권 계약",error??"계약 체결 완료","확인");
                     }));
             }
             var latest=b.MediaRights.LastOrDefault();

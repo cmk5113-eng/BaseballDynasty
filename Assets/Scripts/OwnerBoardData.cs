@@ -234,9 +234,9 @@ namespace BaseballDynasty
             var r = Snapshot(s, m, date, quarter, final);
             float delta = r.Score >= 90 ? 4f : r.Score >= 78 ? 2f : r.Score >= 64 ? 0f : r.Score >= 50 ? -3f : -6f;
             if (final) delta *= 2f;
-            Trust = Clamp(Trust + delta, 0f, 100f);
+            Trust = Clamp(Trust + s.Owner.AdjustTrustDelta(delta), 0f, 100f);
             r.TrustAfter = Trust; Reviews.Add(r);
-            if (final) m.Closed = true;
+            if (final) { m.Closed = true; s.Owner.RewardSeason(m.Year, r.Score); }
             string title = m.Year + "년 " + (final ? "연간 경영 평가" : quarter + "분기 경영 평가");
             s.Newsroom.Publish(date, NewsCategory.Finance, title + " " + Grade(r.Score),
                 r.Detail + "\n종합 " + r.Score.ToString("0") + "점 / 모기업 신임 " + r.TrustBefore.ToString("0") + " → " + Trust.ToString("0") +

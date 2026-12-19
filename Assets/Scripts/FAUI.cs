@@ -196,7 +196,7 @@ namespace BaseballDynasty
         {
             if (!ReadFAOffer()) return;
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
             var market = _session.FreeAgents;
             string rejection = market.Review(_faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
             if (rejection != null)

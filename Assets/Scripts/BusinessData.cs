@@ -211,29 +211,29 @@ namespace BaseballDynasty
         }
         private static float Round(float v) => (float)Math.Round(v, 2);
 
-        public string NegotiateSponsor(SponsorOffer offer, DateTime date)
+        public string NegotiateSponsor(SponsorOffer offer, DateTime date, float ownerBonus = 0f)
         {
             if (offer == null || date.Date != Cursor || !GetOffers(offer.Slot,date).Contains(offer) || ActiveSponsor(offer.Slot,date) != null)
                 return "현재 협상 가능한 제안이 아닙니다.";
             if (offer.Negotiated) return "이미 협상한 제안입니다.";
             offer.Negotiated = true;
             int skill = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 40;
-            float leverage = (skill - 50) * .0015f + (Own.Popularity - 50) * .001f;
+            float leverage = (skill - 50) * .0015f + (Own.Popularity - 50) * .001f + Clamp(ownerBonus, -.02f, .07f);
             if (leverage < .025f) return "기업이 증액을 거절했습니다. 기존 조건은 유지됩니다.";
             offer.MonthlyGuaranteeEok = Round(offer.MonthlyGuaranteeEok * (1f + Clamp(leverage,.025f,.12f)));
             return null;
         }
 
         public float LocalMediaMonthly(int year) => MediaRights.Where(c => c.StartYear <= year && c.EndYear >= year).Sum(c => c.MonthlyEok);
-        public float MediaOffer(bool longTerm) => Round(Clamp(.35f + Own.Popularity*.012f + Own.FanCount/500000f +
-            ((_staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50)-50)*.008f,.25f,2.5f) * (longTerm ? .90f : 1.08f));
-        public string SignMedia(bool longTerm, DateTime date)
+        public float MediaOffer(bool longTerm, float ownerBonus = 0f) => Round(Clamp(.35f + Own.Popularity*.012f + Own.FanCount/500000f +
+            ((_staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50)-50)*.008f,.25f,2.5f) * (longTerm ? .90f : 1.08f) * (1f + Clamp(ownerBonus, -.02f, .07f)));
+        public string SignMedia(bool longTerm, DateTime date, float ownerBonus = 0f)
         {
             if(date.Date != Cursor) return "현재 날짜에만 계약할 수 있습니다.";
             int start=date.Year+1;
             int end=start+(longTerm?2:0);
             if(MediaRights.Any(c=>c.StartYear<=end && c.EndYear>=start)) return "해당 시즌에 이미 계약이 있습니다.";
-            MediaRights.Add(new MediaRightsContract { StartYear=start, EndYear=end, MonthlyEok=MediaOffer(longTerm), Partner=longTerm?"지역 스포츠 네트워크":"디지털 스포츠 채널" });
+            MediaRights.Add(new MediaRightsContract { StartYear=start, EndYear=end, MonthlyEok=MediaOffer(longTerm, ownerBonus), Partner=longTerm?"지역 스포츠 네트워크":"디지털 스포츠 채널" });
             return null;
         }
 

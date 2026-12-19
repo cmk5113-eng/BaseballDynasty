@@ -35,8 +35,8 @@ namespace BaseballDynasty
             var analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector);
             var date = s.Calendar.CurrentDate;
             int support = analyst == null ? 0 : Math.Max(0, (analyst.DataAnalysis - 50) / 8);
-            return Math.Min(100, (scout?.PlayerEvaluation ?? 45) + s.Facilities.ScoutingBonus(date)
-                + support + s.Facilities.AnalyticsEvaluation(date));
+            return Math.Max(1, Math.Min(100, (scout?.PlayerEvaluation ?? 45) + s.Facilities.ScoutingBonus(date)
+                + support + s.Facilities.AnalyticsEvaluation(date) + s.Owner.NetworkBonus));
         }
         public static int MonthlyCapacity(GameSession s)
         {

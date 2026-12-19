@@ -141,6 +141,7 @@ namespace BaseballDynasty
         public ScoutingData Scouting = new();
         public GmDelegation Delegation = new();
         public InternationalData International = new();
+        public OwnerProfile Owner = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -643,7 +644,8 @@ namespace BaseballDynasty
             RuntimeUI.Button(main.transform, "모기업 / 경영", _panel2, _white, new Vector2(0.035f, 0.82f), new Vector2(0.235f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
             RuntimeUI.Label(main.transform, "모기업 신임 " + OwnerBoardData.TrustLabel(_session.Board.Trust), 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.25f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+                new Vector2(0.25f, 0.82f), new Vector2(0.64f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "구단주 / 능력치", _panel2, _white, new Vector2(0.72f, 0.82f), new Vector2(0.965f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerProfile);
 
             AddMetricCard(main.transform, "구단 가치", FormatMoney(_session.ClubValueEok),
                 "프로토타입 추정치", 0.035f, 0.715f, 0.245f, 0.82f);
@@ -1013,7 +1015,7 @@ namespace BaseballDynasty
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             int scoutEval = ScoutingData.FieldEvaluation(_session);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
 
             float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
             float signingBonus = salary * 0.20f;
@@ -1096,7 +1098,7 @@ namespace BaseballDynasty
                 return;
             }
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
             float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
             float signingBonus = salary * 0.20f;
 
@@ -1251,7 +1253,7 @@ namespace BaseballDynasty
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             int scoutEval = ScoutingData.FieldEvaluation(_session);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
 
             int negotiatedTotalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
             int signingBonusUsd = (int)Math.Round(negotiatedTotalUsd * 0.20);
@@ -1347,7 +1349,7 @@ namespace BaseballDynasty
             }
 
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = gm == null ? 50 : gm.Negotiation;
+            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
             int totalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
             int signingBonusUsd = (int)Math.Round(totalUsd * 0.20);
             int salaryUsd = totalUsd - signingBonusUsd;

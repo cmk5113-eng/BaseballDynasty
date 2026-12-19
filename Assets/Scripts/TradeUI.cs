@@ -186,7 +186,7 @@ namespace BaseballDynasty
         private int TradeNegotiation()
         {
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            return gm == null ? 50 : gm.Negotiation;
+            return _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
         }
 
         private void ReviewTrade()

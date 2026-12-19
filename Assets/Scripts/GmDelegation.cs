@@ -25,11 +25,12 @@ namespace BaseballDynasty
                 foreach (var p in RosterManagement.Players(s.Roster).Where(p => !p.IsForeignPlayer && p.RenewalPendingSeason > 0)
                     .OrderByDescending(p => p.LastSeasonRegistrationDays).ThenBy(p => p.Name).ToList())
                 {
-                    var quote = s.RosterManagement.RenewalQuote(p, gm.Negotiation);
+                    int negotiation = s.Owner.EffectiveNegotiation(gm.Negotiation);
+                    var quote = s.RosterManagement.RenewalQuote(p, negotiation);
                     float offer = quote.CounterEok;
                     float projected = s.Finance.GetAnnualPlayerPayroll(s.Roster) - p.SalaryEok + offer;
                     if (projected > cap && offer > p.SalaryEok) continue;
-                    if (s.RosterManagement.Renew(p, offer, gm.Negotiation, date) == null) renewed++;
+                    if (s.RosterManagement.Renew(p, offer, negotiation, date) == null) renewed++;
                 }
             }
             if (ScoutWatchlist && s.Staff.GetByRole(StaffRole.ScoutingDirector) != null && s.Finance.CashEok >= 20f)

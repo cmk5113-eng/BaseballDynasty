@@ -8,7 +8,7 @@ namespace BaseballDynasty
 {
     public sealed partial class BaseballDynastyApp
     {
-        private int RosterNegotiation => _session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
+        private int RosterNegotiation => _session.Owner.EffectiveNegotiation(_session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50);
         private static string ExactEok(float value) => value.ToString("0.00", CultureInfo.InvariantCulture) + "억";
 
         private GameObject RosterDialog(string name, float left = 0.18f, float bottom = 0.12f)
@@ -156,7 +156,7 @@ namespace BaseballDynasty
                 " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일",
                 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
             TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
-                (quote.Rejections >= 3 ? "희망 연봉만 수락" : "단장 협상력에 따라 조정 가능"),
+                (quote.Rejections >= 3 ? "희망 연봉만 수락" : "단장 및 구단주 협상력에 따라 조정 가능"),
                 22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.95f, 0.64f, true);
             var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.42f), new Vector2(0.48f, 0.54f), Vector2.zero, Vector2.zero);
