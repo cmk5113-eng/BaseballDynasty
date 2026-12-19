@@ -263,7 +263,7 @@ namespace BaseballDynasty
             {
                 var first = new HashSet<PlayerData>(club.Roster.FirstTeam);
                 bool rosterChanged = false;
-                foreach (var bat in bats.Where(b => b.PA > 0))
+                foreach (var bat in bats.Where(b => b.PA > 0 || b.FieldingOuts > 0 || b.EntryRole == "대주자"))
                 {
                     float baseline = 0.0031f * Clamp(bat.PA / 4f, 0.45f, 1.5f);
                     var e = MaybeInjure(bat.Player, club, game.Date, game.IsFutures ? InjuryOrigin.FuturesGame : InjuryOrigin.Game, first.Contains(bat.Player), baseline);

@@ -366,7 +366,7 @@ namespace BaseballDynasty
 
             foreach (StaffRole role in Enum.GetValues(typeof(StaffRole)))
             {
-                for (int i = 0; i < 2; i++)
+                for (int i = 0; i < (role == StaffRole.Manager ? 5 : 2); i++)
                 {
                     float salary = GetCandidateSalary(role, rng);
                     int years = rng.Next(1, 4);
@@ -396,7 +396,14 @@ namespace BaseballDynasty
             return role switch
             {
                 StaffRole.GeneralManager => variant == 0 ? "유망주와 재정 효율을 중시하는 장기 운영형" : "즉시전력과 적극적인 시장 개입을 선호",
-                StaffRole.Manager => variant == 0 ? "데이터와 매치업을 중시하는 전략형" : "선수 신뢰와 라커룸 장악을 중시",
+                StaffRole.Manager => variant switch
+                {
+                    0 => "데이터와 매치업을 중시하는 전략형",
+                    1 => "선수 신뢰와 라커룸 장악을 중시",
+                    2 => "기동력과 스몰볼을 중시하는 작전형",
+                    3 => "장타와 빅이닝을 중시하는 공격형",
+                    _ => "유망주 육성과 로테이션을 중시"
+                },
                 StaffRole.BenchCoach => variant == 0 ? "세밀한 경기 준비와 감독 보좌에 강점" : "선수단 소통과 분위기 관리에 강점",
                 StaffRole.PitchingCoach => variant == 0 ? "제구와 변화구 완성도를 중시" : "구속과 구위 향상을 중시",
                 StaffRole.HittingCoach => variant == 0 ? "출루와 선구안을 중시" : "장타와 강한 타구 생산을 중시",

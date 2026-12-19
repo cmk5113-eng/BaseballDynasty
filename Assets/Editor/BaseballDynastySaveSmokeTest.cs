@@ -67,7 +67,7 @@ public static class BaseballDynastySaveSmokeTest
         Check(a.Rivals.Reports.Count == b.Rivals.Reports.Count && a.Rivals.Moves.Count == b.Rivals.Moves.Count &&
             a.Trades.Clubs.Zip(b.Trades.Clubs, (x, y) => Math.Abs(x.CashEok - y.CashEok) < .001f && x.Strategy == y.Strategy).All(x => x), "상대 구단 자동 운영");
         Check(a.RosterManagement.History.Count == b.RosterManagement.History.Count, "선수단 운영 이력");
-        string Signature(LeagueSeason s) => string.Join("|", s.Schedule.Where(g => g.Played).Select(g => g.Date.Ticks + ":" + g.AwayRuns + ":" + g.HomeRuns));
+        string Signature(LeagueSeason s) => string.Join("|", s.Schedule.Where(g => g.Played).Select(g => g.Date.Ticks + ":" + g.AwayRuns + ":" + g.HomeRuns + ":" + (g.TacticalReport?.Events.Count ?? 0)));
         Check(Signature(a.League.Current) == Signature(b.League.Current) && Signature(a.League.Futures.Current) == Signature(b.League.Futures.Current), "경기 결과");
     }
     private static void Advance(GameSession s)

@@ -231,7 +231,7 @@ namespace BaseballDynasty
                 foreach (var b in batting)
                 {
                     var s = Get(b.Player);
-                    s.BattingGames++; s.Batting.Add(b); s.RecordPosition(b.Position, pitching.Sum(p => p.Outs), b.PA);
+                    s.BattingGames++; s.Batting.Add(b); s.RecordPosition(b.Position, b.LineupSlot > 0 ? b.FieldingOuts : pitching.Sum(p => p.Outs), b.PA);
                 }
                 foreach (var p in pitching)
                 {

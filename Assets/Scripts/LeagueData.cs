@@ -25,6 +25,9 @@ namespace BaseballDynasty
     {
         public PlayerData Player;
         public string Position;
+        // Nonzero lineup slot marks the new substitution-aware game record; legacy lines retain zero.
+        public int LineupSlot, EntryInning, FieldingOuts, SH;
+        public string EntryRole;
         public int PA, AB, H, Doubles, Triples, HR, BB, HBP, K, R, RBI, SB, CS, SF, GIDP;
         public int Singles => H - Doubles - Triples - HR;
         public int TB => H + Doubles + Triples * 2 + HR * 3;
@@ -37,7 +40,7 @@ namespace BaseballDynasty
         {
             PA += b.PA; AB += b.AB; H += b.H; Doubles += b.Doubles; Triples += b.Triples;
             HR += b.HR; BB += b.BB; HBP += b.HBP; K += b.K; R += b.R; RBI += b.RBI;
-            SB += b.SB; CS += b.CS; SF += b.SF; GIDP += b.GIDP;
+            SB += b.SB; CS += b.CS; SF += b.SF; GIDP += b.GIDP; SH += b.SH;
         }
     }
 
@@ -91,6 +94,7 @@ namespace BaseballDynasty
         public bool IsFutures;
         public int PostseasonStage = -1;
         public MatchBusinessRecord Business;
+        public ManagerGameReport TacticalReport;
         public readonly List<InjuryEpisode> Injuries = new();
         public readonly List<int> AwayInnings = new();
         public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
@@ -201,7 +205,7 @@ namespace BaseballDynasty
         {
             foreach (var line in batting)
             {
-                var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line); s.RecordPosition(line.Position, pitching.Sum(p => p.Outs), line.PA);
+                var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line); s.RecordPosition(line.Position, line.LineupSlot > 0 ? line.FieldingOuts : pitching.Sum(p => p.Outs), line.PA);
                 s.ClubSplit(club).AddBatting(line, date, line.Player.JerseyNumber);
             }
             foreach (var line in pitching)
@@ -295,6 +299,7 @@ namespace BaseballDynasty
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
+        public Dictionary<PlayerData, List<PitchWork>> RecentPitchWorkload = new();
         private readonly Dictionary<PlayerData, DateTime> _lastGame = new();
         private readonly GameRandom _random = new GameRandom(20270325);
         private readonly GameRandom _futuresRandom = new GameRandom(20270320);
@@ -369,12 +374,13 @@ namespace BaseballDynasty
         private sealed class TeamGame
         {
             public LeagueClub Club;
-            public List<BattingLine> Batters;
+            public List<BattingLine> Batters, Order;
             public List<PitchingLine> Pitchers;
-            public List<PlayerData> Arms;
-            public int BatIndex, Runs;
+            public List<PlayerData> Arms, Bench;
+            public int BatIndex, Runs, PinchHits, PinchRuns, DefReplacements, Bunts, IntentionalWalks, LastPHInning;
             public PitchingLine Active;
-            public int Manager;
+            public ManagerPlan Plan;
+            public ManagerGameReport Report;
             public float Preparation, Chemistry;
         }
 
@@ -383,11 +389,47 @@ namespace BaseballDynasty
         private static float PitcherValue(PlayerData p) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p) * .25f;
         private int Rest(Dictionary<PlayerData, DateTime> map, PlayerData p, DateTime date) =>
             map.TryGetValue(p, out var last) ? Math.Max(0, (date - last).Days) : 99;
-        private float Wear(PlayerData p, DateTime date)
+        // Weighted rolling workload includes consecutive-day reliever usage.
+        public float Wear(PlayerData p, DateTime date)
         {
-            int days = Rest(_lastPitch, p, date);
-            return days >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - days) / 4f;
+            if (RecentPitchWorkload.TryGetValue(p, out var log))
+            {
+                float wear = log.Where(x => x.Date < date).Sum(x =>
+                {
+                    int days = (date.Date - x.Date.Date).Days;
+                    return days == 1 ? x.Pitches * .70f : days == 2 ? x.Pitches * .38f : days == 3 ? x.Pitches * .16f : 0f;
+                });
+                if (log.Any(x => x.Date.Date == date.Date.AddDays(-1)) && log.Any(x => x.Date.Date == date.Date.AddDays(-2))) wear += 12f;
+                return wear;
+            }
+            // Existing saves have only most recent appearance.
+            int rest = Rest(_lastPitch, p, date);
+            return rest >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - rest) / 4f;
         }
+        private void NotePitchWork(PlayerData p, DateTime date, int pitches)
+        {
+            if (!RecentPitchWorkload.TryGetValue(p, out var list))
+            {
+                list = new List<PitchWork>(); RecentPitchWorkload.Add(p, list);
+            }
+            list.RemoveAll(x => x.Date.Date < date.Date.AddDays(-5));
+            var previous = list.FirstOrDefault(x => x.Date.Date == date.Date);
+            if (previous == null) list.Add(new PitchWork { Date = date.Date, Pitches = pitches }); else previous.Pitches += pitches;
+        }
+        private float ObservedForm(PlayerData p, bool futures)
+        {
+            var r = (futures ? Futures.Current : Current).Record(p);
+            if (r == null) return 0;
+            return p.IsPitcher ? (r.Pitching.Outs >= 45 ? Clamp((4.35f - r.Pitching.ERA) * 1.5f, -5f, 5f) : 0f) :
+                (r.Batting.PA >= 50 ? Clamp((r.Batting.OPS - .71f) * 13f, -5f, 5f) : 0f);
+        }
+        private float PitchChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures)
+            => PitcherValue(p) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+                (plan.Youth > 0f && p.Age <= 25 ? 2.8f : 0f);
+        private float HitChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures)
+            => HitterValue(p) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+                (p.Power - 65f) * (plan.Power - 1f) * .34f + (p.Athleticism - 65f) * (plan.Steal - 1f) * .22f +
+                (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
         {
             bool Eligible(PlayerData p) => !p.Retired && p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
@@ -399,13 +441,20 @@ namespace BaseballDynasty
             if (available.Count < minimum) available.AddRange(club.Roster.SecondTeam.Where(Eligible).Take(minimum - available.Count));
             return available.Distinct().ToList();
         }
-        private PlayerData Starter(LeagueClub club, DateTime date, bool futures)
+        private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan)
         {
             var arms = Available(club, true, date, futures);
-            var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(PitcherValue).Take(5).ToList();
-            if (rotation.Count < 5) rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitcherValue(p) + p.Stamina * 0.12f).Take(5 - rotation.Count));
-            return rotation.OrderByDescending(p => Rest(_lastStart, p, date) >= 5 ? 1000f + PitcherValue(p) - Wear(p, date) * 0.35f :
-                Rest(_lastStart, p, date) * 100f + PitcherValue(p) - Wear(p, date)).FirstOrDefault();
+            var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(p => PitchChoice(p, plan, date, futures)).Take(plan.RotationSize).ToList();
+            if (rotation.Count < plan.RotationSize)
+                rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitchChoice(p, plan, date, futures) + p.Stamina * .17f).Take(plan.RotationSize - rotation.Count));
+            // Prefer the regular rotation, but a sufficiently rested long reliever can make a spot start.
+            var pool = rotation.Where(p => Rest(_lastStart, p, date) >= plan.RotationSize && Wear(p, date) <= 65f).ToList();
+            if (pool.Count == 0) pool = rotation.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 65f).ToList();
+            if (pool.Count == 0)
+                pool = arms.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 55f && p.Stamina >= 56).ToList();
+            if (pool.Count == 0) pool = rotation;
+            return pool.OrderByDescending(p => Math.Min(12, Rest(_lastStart, p, date)) * (plan.Rest * 2.2f) +
+                PitchChoice(p, plan, date, futures) + p.Stamina * .10f - Wear(p, date) * .45f).FirstOrDefault();
         }
         private float FieldFit(PlayerData p, string position)
         {
@@ -414,32 +463,44 @@ namespace BaseballDynasty
             if (p.PositionSkills.Any(x => x.StartsWith(position + " ", StringComparison.Ordinal))) return 12f;
             return -18f;
         }
-        private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching)
+        private bool CanCover(PlayerData p, string position) => position == "DH" || FieldFit(p, position) >= 12f;
+
+        private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching, ManagerPlan plan)
         {
             var available = Available(club, false, game.Date, game.IsFutures);
             var selected = new List<BattingLine>();
-            int tactics = club.Id == 0 ? _staff.GetByRole(game.IsFutures ? StaffRole.DevelopmentDirector : StaffRole.Manager)?.Tactics ?? 50 : club.Rival.Negotiation;
             float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
-            if (club.Id == 0) tactics = Math.Min(99, tactics + (int)preparation);
-            // 수비 포지션을 먼저 채우고, 출루·장타 능력을 바탕으로 타순을 정한다.
             foreach (string position in new[] { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" })
             {
                 var pick = available.Where(p => selected.All(b => b.Player != p))
-                    .OrderByDescending(p => HitterValue(p) + FieldFit(p, position) + (game.IsFutures ? Math.Min(8f, Rest(_lastGame, p, game.Date) * 2f) + (p.Age <= 24 ? 2.5f : 0f) : 0f) +
-                    (opposingStarter != null && p.BatSide != opposingStarter.ThrowHand ? 1.5f : 0f)).FirstOrDefault();
-                if (pick != null) selected.Add(new BattingLine { Player = pick, Position = position });
+                    .OrderByDescending(p => HitChoice(p, plan, game.Date, game.IsFutures) + FieldFit(p, position) +
+                        ManagerTactics.PlatoonFit(plan, p, opposingStarter) +
+                        (game.IsFutures ? Math.Min(8f, Rest(_lastGame, p, game.Date) * 2f) : Math.Min(4f, Rest(_lastGame, p, game.Date) * .7f * plan.Rest)))
+                    .FirstOrDefault();
+                if (pick != null) selected.Add(new BattingLine { Player = pick, Position = position, EntryInning = 1, EntryRole = "선발" });
             }
             var lineup = new List<BattingLine>();
             var remaining = new List<BattingLine>(selected);
             for (int spot = 0; spot < selected.Count; spot++)
             {
-                var b = remaining.OrderByDescending(x => spot == 0 ? x.Player.Discipline * 0.45f + x.Player.Contact * 0.35f + x.Player.Athleticism * 0.20f :
-                    spot == 1 ? x.Player.Contact * 0.55f + x.Player.Discipline * 0.45f :
-                    spot >= 2 && spot <= 4 ? x.Player.Power * 0.65f + x.Player.Contact * 0.35f : HitterValue(x.Player)).First();
-                lineup.Add(b); remaining.Remove(b);
+                float Score(BattingLine x)
+                {
+                    var p = x.Player;
+                    float value = spot == 0 ? p.Discipline * .43f + p.Contact * .30f + p.Athleticism * .27f :
+                        spot == 1 ? p.Contact * .54f + p.Discipline * .46f :
+                        spot >= 2 && spot <= 4 ? p.Power * .65f + p.Contact * .35f : HitChoice(p, plan, game.Date, game.IsFutures);
+                    if (spot <= 1) value += (p.Athleticism - 65f) * (plan.Steal - 1f) * .48f;
+                    if (spot >= 2 && spot <= 4) value += (p.Power - 65f) * (plan.Power - 1f) * .52f;
+                    return value + ManagerTactics.EvaluationBias(plan, p, game.Date.Year) * .35f + ManagerTactics.PlatoonFit(plan, p, opposingStarter) * .5f;
+                }
+                var b = remaining.OrderByDescending(Score).First();
+                b.LineupSlot = spot + 1; lineup.Add(b); remaining.Remove(b);
             }
             batting.AddRange(lineup);
-            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date, game.IsFutures), Manager = tactics, Preparation = preparation, Chemistry = ClubhouseData.CohesionModifier(club.Roster, game.IsFutures) };
+            var team = new TeamGame { Club = club, Batters = batting, Order = lineup, Pitchers = pitching,
+                Arms = Available(club, true, game.Date, game.IsFutures),
+                Bench = available.Where(p => lineup.All(b => b.Player != p)).ToList(),
+                Plan = plan, Report = game.TacticalReport, Preparation = preparation, Chemistry = ClubhouseData.CohesionModifier(club.Roster, game.IsFutures) };
             if (starter != null)
             {
                 team.Active = new PitchingLine { Player = starter, Starts = 1 };
@@ -448,24 +509,100 @@ namespace BaseballDynasty
             return team;
         }
 
-        private void ChooseReliever(TeamGame defense, int inning, int lead, int runnersOn, DateTime date)
+        private void ChooseReliever(TeamGame defense, int inning, int lead, int outs, int runnersOn, DateTime date, bool top, PlayerData nextBatter, bool futures)
         {
             var active = defense.Active;
-            if (active == null) return;
-            int pitchLimit = active.Starts > 0 ? (int)(62 + active.Player.Stamina * 0.53f - Wear(active.Player, date) * 0.22f) :
-                (int)(15 + active.Player.Stamina * 0.21f);
-            int hook = Math.Max(1, 5 - (defense.Manager - 50) / 18);
-            bool change = active.Pitches >= pitchLimit || (active.Starts > 0 && active.R >= hook && active.Pitches >= 45) ||
-                (inning >= 9 && lead > 0 && lead <= 3 && active.Outs >= 3 && active.Pitches >= 25);
-            if (!change) return;
-            var arm = defense.Arms.Where(p => defense.Pitchers.All(x => x.Player != p))
-                .OrderByDescending(p => PitcherValue(p) - Wear(p, date) * 0.72f +
-                    (p.PrimaryPosition != "SP" ? 8 : -8) + (inning >= 9 && lead > 0 && lead <= 3 && p.PrimaryPosition == "CP" ? 14 : 0))
-                .FirstOrDefault();
-            if (arm == null) return;
+            if (active == null || active.Pitches <= 0) return;
+            bool starter = active.Starts > 0;
+            var plan = defense.Plan;
+            float baseLimit = starter ? 63 + active.Player.Stamina * .51f - Wear(active.Player, date) * .24f : 16 + active.Player.Stamina * .22f;
+            int pitchLimit = (int)Clamp(baseLimit * (starter ? plan.StarterPatience : 1f / (.82f + plan.BullpenAggression * .18f)), starter ? 55 : 18, starter ? 128 : 43);
+            int hook = Math.Max(2, (int)Math.Round((5.0f - (plan.Tactics - 50) / 22f) * plan.StarterPatience));
+            bool lateClose = inning >= 7 && Math.Abs(lead) <= 3;
+            bool closer = inning >= 9 && lead > 0 && lead <= 3;
+            bool tired = active.Pitches >= pitchLimit;
+            bool poor = starter && active.R >= hook && active.Pitches >= 34;
+            bool leverage = lateClose && (runnersOn >= 2 || closer) && active.Pitches >= (starter ? 65 : 18) && plan.BullpenAggression >= .95f;
+            bool blowout = Math.Abs(lead) >= 6 && inning >= 5 && starter && active.Pitches >= 68 && plan.StarterPatience <= 1.05f;
+            if (!tired && !poor && !leverage && !blowout) return;
+            var candidates = defense.Arms.Where(p => defense.Pitchers.All(x => x.Player != p)).ToList();
+            if (candidates.Count == 0) return;
+            float ReliefScore(PlayerData p)
+            {
+                float quality = PitchChoice(p, plan, date, futures);
+                float score = quality - Wear(p, date) * (.62f + plan.Rest * .17f) + (p.PrimaryPosition != "SP" ? 7f : -8f);
+                if (closer && p.PrimaryPosition == "CP") score += 22f;
+                else if (p.PrimaryPosition == "CP") score -= lateClose ? 4f : 13f;
+                if (lateClose && inning < 9 && p.PrimaryPosition == "RP") score += 6f * plan.BullpenAggression;
+                if (nextBatter != null && nextBatter.BatSide != "양" && nextBatter.BatSide == p.ThrowHand)
+                    score += plan.Platoon * 3.5f;
+                if (Math.Abs(lead) >= 5) score += p.Stamina * .09f - quality * .48f; // long relief, preserve leverage arms
+                return score;
+            }
+            var arm = candidates.OrderByDescending(ReliefScore).First();
             active.ExitLead = lead;
-            defense.Active = new PitchingLine { Player = arm, SaveOpportunity = lead > 0 && (lead <= 3 || lead <= runnersOn + 2) };
+            defense.Active = new PitchingLine { Player = arm, SaveOpportunity = inning >= 6 && lead > 0 && (lead <= 3 || lead <= runnersOn + 2) };
             defense.Pitchers.Add(defense.Active);
+            string reason = closer && arm.PrimaryPosition == "CP" ? "마무리 투입" : tired ? "투구수·피로" : poor ? "실점 증가" : leverage ? "승부처 매치업" : "점수차·불펜 관리";
+            defense.Report?.Add(defense.Club.Id, inning, top, outs, lead, "투수 교체", active.Player.Name + " → " + arm.Name + " (" + reason + ")", active.Player, arm);
+        }
+
+        // Substitution replaces only the active batting slot. Previous appearances and runner responsibility remain in the box score.
+        private BattingLine ReplaceBatter(TeamGame team, int index, PlayerData incoming, string role, int inning, bool top, int outs, int lead)
+        {
+            var outgoing = team.Order[index];
+            if (!team.Bench.Remove(incoming)) return outgoing;
+            var line = new BattingLine { Player = incoming, Position = outgoing.Position, LineupSlot = outgoing.LineupSlot,
+                EntryInning = inning, EntryRole = role };
+            team.Order[index] = line;
+            team.Batters.Add(line);
+            team.Report?.Add(team.Club.Id, inning, top, outs, lead, role, outgoing.Player.Name + " → " + incoming.Name + " (" + outgoing.LineupSlot + "번 타순)", outgoing.Player, incoming);
+            return line;
+        }
+        private void TryPinchHit(TeamGame offense, PlayerData pitcher, int index, int inning, bool top, int outs, int lead, DateTime date, bool futures)
+        {
+            var plan = offense.Plan;
+            int start = plan.BenchUse >= 1.25f ? 7 : 8;
+            if (inning < start || lead < -3 || lead > 1 || offense.PinchHits >= (plan.BenchUse >= 1.25f ? 3 : 2) ||
+                offense.LastPHInning == inning || offense.Bench.Count == 0) return;
+            var current = offense.Order[index];
+            if (current.EntryRole != "선발") return;
+            float Score(PlayerData p) => HitChoice(p, plan, date, futures) + ManagerTactics.PlatoonFit(plan, p, pitcher);
+            var candidate = offense.Bench.Where(p => CanCover(p, current.Position)).OrderByDescending(Score).FirstOrDefault();
+            if (candidate == null) return;
+            float minimum = Clamp(6f - (plan.BenchUse - 1f) * 3f - (plan.Tactics - 60) * .025f, 3.5f, 8f);
+            if (Score(candidate) - Score(current.Player) < minimum) return;
+            ReplaceBatter(offense, index, candidate, "대타", inning, top, outs, lead);
+            offense.PinchHits++; offense.LastPHInning = inning;
+        }
+        private void TryPinchRun(TeamGame offense, Runner[] bases, int inning, bool top, int outs, int lead)
+        {
+            if (inning < 8 || Math.Abs(lead) > 1 || offense.PinchRuns >= (offense.Plan.Steal > 1.25f ? 2 : 1) || offense.Bench.Count == 0) return;
+            for (int baseIndex = 1; baseIndex >= 0; baseIndex--)
+            {
+                var runner = bases[baseIndex];
+                if (runner == null || runner.Batter.EntryRole != "선발") continue;
+                int index = offense.Order.IndexOf(runner.Batter);
+                if (index < 0 || runner.Batter.Player.Athleticism >= 72) continue;
+                var candidate = offense.Bench.Where(p => CanCover(p, runner.Batter.Position))
+                    .OrderByDescending(p => p.Athleticism - Math.Max(0, HitterValue(runner.Batter.Player) - HitterValue(p)) * .3f).FirstOrDefault();
+                if (candidate == null || candidate.Athleticism - runner.Batter.Player.Athleticism < (offense.Plan.Steal > 1.25f ? 11 : 15)) continue;
+                runner.Batter = ReplaceBatter(offense, index, candidate, "대주자", inning, top, outs, lead);
+                offense.PinchRuns++; return;
+            }
+        }
+        private void TryDefensiveReplacement(TeamGame defense, int inning, bool top, int lead)
+        {
+            if (inning < 8 || lead < 1 || lead > 3 || defense.DefReplacements > 0 || defense.Bench.Count == 0 || defense.Plan.BenchUse < .85f) return;
+            for (int i = 0; i < defense.Order.Count; i++)
+            {
+                var line = defense.Order[i]; if (line.Position == "DH") continue;
+                var candidate = defense.Bench.Where(p => CanCover(p, line.Position) && HitterValue(p) >= HitterValue(line.Player) - 13f)
+                    .OrderByDescending(p => FieldFit(p, line.Position)).FirstOrDefault();
+                if (candidate == null || FieldFit(candidate, line.Position) - FieldFit(line.Player, line.Position) < 8f) continue;
+                ReplaceBatter(defense, i, candidate, "대수비", inning, top, 0, lead);
+                defense.DefReplacements++; return;
+            }
         }
 
         private void SimulateAndRecord(BallGame game, int maxInnings)
@@ -485,13 +622,19 @@ namespace BaseballDynasty
 
         private void Simulate(BallGame game, int maxInnings)
         {
-            var awayStarter = Starter(game.Away, game.Date, game.IsFutures); var homeStarter = Starter(game.Home, game.Date, game.IsFutures);
-            var away = BuildTeam(game.Away, awayStarter, homeStarter, game, game.AwayBatters, game.AwayPitchers);
-            var home = BuildTeam(game.Home, homeStarter, awayStarter, game, game.HomeBatters, game.HomePitchers);
-            if (away.Batters.Count != 9 || home.Batters.Count != 9 || away.Active == null || home.Active == null)
+            float awayPrep = game.Away.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            float homePrep = game.Home.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            var awayPlan = ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
+            var homePlan = ManagerTactics.ForClub(game.Home, _staff, game.IsFutures, homePrep);
+            game.TacticalReport = new ManagerGameReport { Away = awayPlan, Home = homePlan };
+            var awayStarter = Starter(game.Away, game.Date, game.IsFutures, awayPlan);
+            var homeStarter = Starter(game.Home, game.Date, game.IsFutures, homePlan);
+            var away = BuildTeam(game.Away, awayStarter, homeStarter, game, game.AwayBatters, game.AwayPitchers, awayPlan);
+            var home = BuildTeam(game.Home, homeStarter, awayStarter, game, game.HomeBatters, game.HomePitchers, homePlan);
+            if (away.Order.Count != 9 || home.Order.Count != 9 || away.Active == null || home.Active == null)
             {
                 game.Forfeit = true;
-                bool a = away.Batters.Count == 9 && away.Active != null, h = home.Batters.Count == 9 && home.Active != null;
+                bool a = away.Order.Count == 9 && away.Active != null, h = home.Order.Count == 9 && home.Active != null;
                 game.AwayRuns = a && !h ? 9 : 0; game.HomeRuns = h && !a ? 9 : 0;
                 game.AwayBatters.Clear(); game.HomeBatters.Clear(); game.AwayPitchers.Clear(); game.HomePitchers.Clear();
                 return;
@@ -521,6 +664,7 @@ namespace BaseballDynasty
             foreach (var arm in away.Pitchers.Concat(home.Pitchers))
             {
                 _lastPitch[arm.Player] = game.Date; _lastPitches[arm.Player] = arm.Pitches;
+                NotePitchWork(arm.Player, game.Date, arm.Pitches);
                 if (arm.Starts > 0) _lastStart[arm.Player] = game.Date;
             }
         }
@@ -529,14 +673,16 @@ namespace BaseballDynasty
         {
             var random = futures ? _futuresRandom : _random;
             var bases = new Runner[3];
+            bool top = !home;
+            TryDefensiveReplacement(defense, inning, top, defense.Runs - offense.Runs);
             if (futures && inning >= 10)
             {
-                ChooseReliever(defense, inning, defense.Runs - offense.Runs, 2, date);
-                int count = offense.Batters.Count;
+                int count = offense.Order.Count;
                 int next = offense.BatIndex % count;
+                ChooseReliever(defense, inning, defense.Runs - offense.Runs, 0, 2, date, top, offense.Order[next].Player, futures);
                 // 선행하는 두 타순을 무사 1·2루에 배치한다. 자동 주자의 득점은 비자책.
-                bases[0] = new Runner { Batter = offense.Batters[(next + count - 1) % count], Responsible = defense.Active, Unearned = true };
-                bases[1] = new Runner { Batter = offense.Batters[(next + count - 2) % count], Responsible = defense.Active, Unearned = true };
+                bases[0] = new Runner { Batter = offense.Order[(next + count - 1) % count], Responsible = defense.Active, Unearned = true };
+                bases[1] = new Runner { Batter = offense.Order[(next + count - 2) % count], Responsible = defense.Active, Unearned = true };
             }
             int outs = 0, plate = 0;
             int walkOff = home && inning >= 9 ? defense.Runs + 1 : -1;
@@ -550,18 +696,58 @@ namespace BaseballDynasty
             }
             while (outs < 3 && plate < 100 && (walkOff < 0 || offense.Runs < walkOff))
             {
-                ChooseReliever(defense, inning, defense.Runs - offense.Runs, bases.Count(b => b != null), date);
+                int slot = offense.BatIndex % offense.Order.Count;
+                int battingLead = offense.Runs - defense.Runs;
+                ChooseReliever(defense, inning, -battingLead, outs, bases.Count(b => b != null), date, top, offense.Order[slot].Player, futures);
                 var p = defense.Active;
                 var pitcher = p.Player;
-                if (bases[0] != null && bases[1] == null && random.NextDouble() < 0.014 + Math.Max(0, bases[0].Batter.Player.Athleticism - 60) * 0.0012)
+                TryPinchRun(offense, bases, inning, top, outs, battingLead);
+                if (bases[0] != null && bases[1] == null &&
+                    random.NextDouble() < ManagerTactics.StealChance(offense.Plan, bases[0].Batter.Player, pitcher, inning, battingLead, outs))
                 {
-                    float steal = Clamp(0.66f + (bases[0].Batter.Player.Athleticism - 60) * 0.006f - (pitcher.Control - 65) * 0.0015f, 0.45f, 0.88f);
-                    if (random.NextDouble() < steal) { bases[0].Batter.SB++; bases[1] = bases[0]; bases[0] = null; }
-                    else { bases[0].Batter.CS++; bases[0] = null; outs++; p.Outs++; if (outs == 3) break; }
+                    var thief = bases[0].Batter;
+                    if (random.NextDouble() < ManagerTactics.StealSuccess(thief.Player, pitcher))
+                    {
+                        thief.SB++; bases[1] = bases[0]; bases[0] = null;
+                        offense.Report?.Add(offense.Club.Id, inning, top, outs, battingLead, "도루", thief.Player.Name + " 2루 도루 성공", thief.Player);
+                    }
+                    else
+                    {
+                        thief.CS++; bases[0] = null; outs++; p.Outs++;
+                        offense.Report?.Add(offense.Club.Id, inning, top, outs, battingLead, "도루 실패", thief.Player.Name + " 도루자", thief.Player);
+                        if (outs == 3) break;
+                    }
                 }
-                var b = offense.Batters[offense.BatIndex++ % offense.Batters.Count];
+                TryPinchHit(offense, pitcher, slot, inning, top, outs, battingLead, date, futures);
+                var b = offense.Order[slot]; offense.BatIndex++;
                 var batter = b.Player; b.PA++; plate++;
                 var runner = new Runner { Batter = b, Responsible = p };
+                // Late intentional walk: open first base, close score and a much less threatening next hitter.
+                var nextHitter = offense.Order[offense.BatIndex % offense.Order.Count].Player;
+                if (inning >= 7 && Math.Abs(battingLead) <= 1 && bases[0] == null && (bases[1] != null || bases[2] != null) &&
+                    outs >= 1 && defense.IntentionalWalks < 2 && defense.Plan.Tactics >= 65 && HitterValue(batter) - HitterValue(nextHitter) >= 9f &&
+                    random.NextDouble() < .30f * defense.Plan.Platoon)
+                {
+                    b.BB++; p.BB++; bases[0] = runner; defense.IntentionalWalks++;
+                    defense.Report?.Add(defense.Club.Id, inning, top, outs, -battingLead, "고의4구", batter.Name + " 승부 회피 → " + nextHitter.Name + " 상대", null, batter);
+                    continue;
+                }
+                // Sacrifice model: no runner on third, zero outs, late/close game; resolved without a fabricated hit.
+                if (inning >= 6 && battingLead >= -1 && battingLead <= 1 && outs == 0 && bases[2] == null &&
+                    (bases[0] != null || bases[1] != null) && offense.Bunts < 2 && batter.Power <= 67 &&
+                    random.NextDouble() < .085f * offense.Plan.Bunt)
+                {
+                    offense.Bunts++; p.Pitches += random.Next(1, 4);
+                    bool success = random.NextDouble() < Clamp(.73f + (batter.Contact - 65) * .003f + (offense.Plan.Tactics - 60) * .002f, .58f, .90f);
+                    if (success)
+                    {
+                        b.SH++; bases[2] = bases[1]; bases[1] = bases[0]; bases[0] = null;
+                    }
+                    else b.AB++;
+                    outs++; p.Outs++;
+                    offense.Report?.Add(offense.Club.Id, inning, top, outs - 1, battingLead, "희생번트", batter.Name + (success ? " 주자 진루 성공" : " 번트 실패 · 타자 아웃"), batter);
+                    continue;
+                }
                 float fatigue = Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f;
                 float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry;
                 float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry;
@@ -576,7 +762,8 @@ namespace BaseballDynasty
                 float hr = Clamp(0.027f + (batter.Power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
                 float dbl = Clamp(0.044f + (batter.Power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
-                float single = Clamp(0.159f + (contact - 68) * 0.0021f - (stuff - 68) * 0.0010f + platoon + (home ? 0.006f : 0), 0.07f, 0.26f);
+                float fielding = defense.Order.Where(x => x.Position != "DH").Average(x => FieldFit(x.Player, x.Position));
+                float single = Clamp(0.159f + (contact - 68) * 0.0021f - (stuff - 68) * 0.0010f + platoon + (home ? 0.006f : 0) - (fielding - 13f) * .00045f, 0.07f, 0.26f);
                 double roll = random.NextDouble();
                 p.Pitches += random.Next(2, 7);
                 if (roll < k) { b.AB++; b.K++; p.K++; outs++; p.Outs++; continue; }
@@ -633,6 +820,8 @@ namespace BaseballDynasty
                 else b.AB++;
                 outs++; p.Outs++;
             }
+            // The players actually defending this half-inning receive the outs, not the entire game's total.
+            foreach (var line in defense.Order) if (line.Position != "DH") line.FieldingOuts += outs;
         }
     }
 }

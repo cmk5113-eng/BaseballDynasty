@@ -241,7 +241,7 @@ namespace BaseballDynasty
             var manager = _staff.GetByRole(StaffRole.Manager);
             int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
             if (own) evaluation = Math.Min(100, evaluation + (_finance.Facilities?.AnalyticsEvaluation(date) ?? 0));
-            bool youth = own ? Policy == DevelopmentPolicy.Youth : club.Strategy == "리빌딩";
+            bool youth = own ? Policy == DevelopmentPolicy.Youth || ManagerTactics.Classify(manager) == ManagerPhilosophy.Development : club.Strategy == "리빌딩";
             var available = Players(roster).Where(p => !p.Retired && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).Distinct().ToList();
             float Score(PlayerData p)
             {

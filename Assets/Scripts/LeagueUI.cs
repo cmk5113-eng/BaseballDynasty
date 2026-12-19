@@ -398,6 +398,9 @@ namespace BaseballDynasty
                 RuntimeUI.Button(dialog.transform, "경기 부상 기록 (" + game.Injuries.Count + ")", _panel2, _white,
                     new Vector2(0.04f, 0.026f), new Vector2(0.34f, 0.09f), Vector2.zero, Vector2.zero,
                     () => ShowModal("경기 부상 기록", string.Join("\n\n", game.Injuries.Select(e => e.Player.Name + " · " + e.Diagnosis + " / " + InjuryData.SeverityLabel(e.Severity) + "\n발생 " + FormatDate(e.Start) + " / " + (e.ActualReturn.HasValue && e.ActualReturn.Value <= _session.Calendar.CurrentDate ? "복귀 " + FormatDate(e.ActualReturn.Value) : "복귀 예상 " + FormatDate(e.ExpectedReturn)))), "확인"));
+            var tactics = RuntimeUI.Button(dialog.transform, game.TacticalReport == null ? "전술 기록 없음" : "감독 전술 로그", _panel2, _white,
+                new Vector2(0.37f, 0.026f), new Vector2(0.64f, 0.09f), Vector2.zero, Vector2.zero, () => ShowTacticsReport(game));
+            tactics.interactable = game.TacticalReport != null;
             RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
                 new Vector2(0.83f, 0.026f), new Vector2(0.96f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
         }
@@ -416,8 +419,8 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, value, 19, header ? _muted : _white, 0.02f, 0, 0.98f, 1, header);
             }
             BoxRow("타자 / 포지션        타수   안타   홈런   타점   득점", true);
-            foreach (var b in bats)
-                BoxRow(b.Player.Name + " " + b.Position + "     " + b.AB + "       " + b.H + "       " + b.HR + "       " + b.RBI + "       " + b.R, false);
+            foreach (var b in bats.OrderBy(b => b.LineupSlot == 0 ? int.MaxValue : b.LineupSlot).ThenBy(b => b.EntryInning))
+                BoxRow((b.LineupSlot > 0 ? b.LineupSlot + " " : "") + b.Player.Name + " " + b.Position + (b.LineupSlot > 0 && b.EntryRole != "선발" ? " [" + b.EntryRole + "]" : "") + "     " + b.AB + "       " + b.H + "       " + b.HR + "       " + b.RBI + "       " + b.R, false);
             BoxRow("투수                       이닝   실점   탈삼진   볼넷", true);
             foreach (var p in arms)
                 BoxRow(p.Player.Name + (p.W > 0 ? " (승)" : p.L > 0 ? " (패)" : p.Saves > 0 ? " (S)" : p.Holds > 0 ? " (H)" : "") +

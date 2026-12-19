@@ -43,6 +43,13 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 5)
+            {
+                if (type == typeof(BallGame) && field.Name == nameof(BallGame.TacticalReport)) return false;
+                if (type == typeof(LeagueSimulation) && field.Name == nameof(LeagueSimulation.RecentPitchWorkload)) return false;
+                if (type == typeof(BattingLine) && (field.Name == nameof(BattingLine.LineupSlot) || field.Name == nameof(BattingLine.EntryInning) ||
+                    field.Name == nameof(BattingLine.FieldingOuts) || field.Name == nameof(BattingLine.EntryRole) || field.Name == nameof(BattingLine.SH))) return false;
+            }
             if (version < 4 && ((type == typeof(GameSession) && field.Name == nameof(GameSession.Clubhouse)) ||
                 (type == typeof(PlayerData) && field.Name == nameof(PlayerData.Psychology)))) return false;
             if (version < 3 && type == typeof(GameSession) && field.Name == nameof(GameSession.Rivals)) return false;
@@ -271,6 +278,7 @@ namespace BaseballDynasty
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version < 5 && value is LeagueSimulation oldLeague) oldLeague.RecentPitchWorkload = new Dictionary<PlayerData, List<PitchWork>>();
                 if (_version < 4 && value is GameSession oldSession) oldSession.Clubhouse = new ClubhouseData();
                 if (_version < 3 && value is GameSession legacySession) legacySession.Rivals = new RivalOperations();
                 if (_version == 1)
