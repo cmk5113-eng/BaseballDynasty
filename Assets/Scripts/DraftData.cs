@@ -93,31 +93,51 @@ namespace BaseballDynasty
                 var roster = Roster(c);
                 return roster.FirstTeam.Count == 0 ? 0f : roster.FirstTeam.Average(Ability) + roster.FirstTeam.Count * 0.08f;
             }));
-            var rng = new Random(year * 479 + 20270101);
+            // Independent annual cohort and player streams: save/load and scouting do not reroll talent.
+            var cohort = new GameRandom(unchecked(year * 1039 + 71129));
+            var rng = new GameRandom(unchecked(year * 479 + 20270101));
+            double classStrength = cohort.NextDouble();
+            double pitcherShare = 0.45 + cohort.NextDouble() * 0.17;
+            double collegeShare = 0.19 + cohort.NextDouble() * 0.14;
             string[] surnames = { "김","이","박","최","정","강","조","윤","장","임","한","오","서","신","권","황","류","안","송","홍" };
             string[] given = { "재윤","민호","건형","태준","시현","유준","승호","진혁","현성","시원","성준","은우","도겸","현태","준하","지완","재혁","윤호","규현","하준","강민","유찬","태민","승찬","동준","현민","연우","시환","재하","건민" };
             string[] high = { "한빛고","청해고","백운고","남강고","성원고","동명고","서린고","해솔고","한결고","금호고","은산고","푸른고" };
             string[] college = { "한빛대","청해대","태원대","동명대","서린대","해솔대","연성대","은산대" };
             string[] positions = { "C","1B","2B","3B","SS","LF","CF","RF" };
             string[] pitches = { "슬라이더","커브","체인지업","포크","투심","커터" };
-            // 이름 조합을 중복 없이 섞고, 평가 순위는 실제 능력과 독립된 노이즈를 포함한다.
-            var names = (from surname in surnames from name in given select surname + name).OrderBy(_ => rng.Next()).ToArray();
+            // Fisher-Yates keeps names unique within each class.
+            var names = (from surname in surnames from name in given select surname + name).ToArray();
+            for (int i = names.Length - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                string swap = names[i]; names[i] = names[j]; names[j] = swap;
+            }
             var publicScores = new Dictionary<DraftProspect, float>();
             for (int i = 0; i < ProspectCount; i++)
             {
-                bool isCollege = rng.NextDouble() < 0.25;
-                bool pitcher = rng.NextDouble() < 0.54;
+                bool isCollege = rng.NextDouble() < collegeShare;
+                bool pitcher = rng.NextDouble() < pitcherShare;
+                // Rare franchise talent, high-upside starters, regulars and depth prospects.
+                // Ceiling is sampled first, then readiness; an advanced college player
+                // need not have a high ceiling, and a raw high-school player can be elite.
                 double tier = rng.NextDouble();
-                int baseline = tier < 0.06 ? rng.Next(64, 75) : tier < 0.27 ? rng.Next(54, 66) : rng.Next(42, 58);
-                if (isCollege) baseline += 3;
-                int ceiling = Clamp(baseline + rng.Next(isCollege ? 6 : 10, isCollege ? 23 : 35), baseline, 98);
+                double elite = 0.025 + classStrength * 0.035;
+                double highTier = elite + 0.12 + classStrength * 0.09;
+                double regular = highTier + 0.38;
+                int ceiling = tier < elite ? rng.Next(88, 99) :
+                    tier < highTier ? rng.Next(78, 88) :
+                    tier < regular ? rng.Next(68, 78) : rng.Next(52, 68);
+                int gap = rng.Next(isCollege ? 5 : 12, isCollege ? 22 : 34);
+                if (rng.NextDouble() < 0.13) gap -= 5; // polished prospects
+                int baseline = Clamp(ceiling - gap, 38, 76);
+                int archetype = rng.Next(5);
                 var p = new PlayerData
                 {
                     Name = names[i], Age = isCollege ? rng.Next(21, 24) : 19, IsCollegeGraduate = isCollege,
                     Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
                     BatSide = rng.NextDouble() < 0.5 ? "우" : "좌", Nationality = "한국",
                     SalaryEok = RookieSalaryEok, ContractYears = 1, PotentialOverall = ceiling,
-                    Growth = Clamp(45 + (ceiling - baseline) + rng.Next(-8, 13), 40, 96),
+                    Growth = Clamp(42 + (ceiling - baseline) + rng.Next(-12, 21), 35, 96),
                     Mental = rng.Next(52, 88), Durability = rng.Next(45, 94), Recovery = rng.Next(48, 94),
                     Professionalism = rng.Next(40, 94), Consistency = rng.Next(42, 90), Clutch = rng.Next(42, 91),
                     Teamwork = rng.Next(48, 94), Adaptability = rng.Next(45, 93)
@@ -125,40 +145,81 @@ namespace BaseballDynasty
                 if (pitcher)
                 {
                     p.PrimaryPosition = rng.NextDouble() < 0.6 ? "SP" : "RP";
-                    p.Stuff = Clamp(baseline + rng.Next(-9, 10), 35, 90);
-                    p.Control = Clamp(baseline + rng.Next(-12, 10), 35, 90);
-                    p.Velocity = Clamp(baseline + rng.Next(-6, 16), 35, 96);
-                    p.Stamina = Clamp(baseline + rng.Next(-10, 10), 35, 92);
+                    p.Stuff = RookieSkill(rng, baseline, archetype, 0);
+                    p.Control = RookieSkill(rng, baseline, archetype, 1);
+                    p.Velocity = RookieSkill(rng, baseline, archetype, 2);
+                    p.Stamina = RookieSkill(rng, baseline, archetype, 3);
+                    if (p.PrimaryPosition == "SP") p.Stamina = Clamp(p.Stamina + 4, 35, 94);
+                    else p.Stamina = Clamp(p.Stamina - 4, 35, 94);
                     p.PitchSkills.Add("포심 " + p.GetGrade(p.Stuff));
-                    p.PitchSkills.Add(pitches[rng.Next(pitches.Length)] + " " + p.GetGrade(Clamp(p.Stuff - 5, 35, 95)));
+                    var repertoire = pitches.ToList();
+                    int pitchCount = p.PrimaryPosition == "SP" ? rng.Next(2, 4) : rng.Next(1, 3);
+                    for (int j = 0; j < pitchCount; j++)
+                    {
+                        int index = rng.Next(repertoire.Count);
+                        p.PitchSkills.Add(repertoire[index] + " " + p.GetGrade(Clamp(p.Stuff - j * 4 + rng.Next(-8, 5), 35, 95)));
+                        repertoire.RemoveAt(index);
+                    }
                 }
                 else
                 {
                     p.PrimaryPosition = positions[rng.Next(positions.Length)];
-                    p.Contact = Clamp(baseline + rng.Next(-8, 11), 35, 93);
-                    p.Power = Clamp(baseline + rng.Next(-12, 12), 35, 95);
-                    p.Discipline = Clamp(baseline + rng.Next(-9, 10), 35, 91);
-                    p.Athleticism = Clamp(baseline + rng.Next(-9, 13), 35, 94);
+                    p.Contact = RookieSkill(rng, baseline, archetype, 0);
+                    p.Power = RookieSkill(rng, baseline, archetype, 1);
+                    p.Discipline = RookieSkill(rng, baseline, archetype, 2);
+                    p.Athleticism = RookieSkill(rng, baseline, archetype, 3);
                 }
                 p.PositionSkills.Add(p.PrimaryPosition + " A");
                 p.PotentialOverall = Math.Max(ceiling, (int)Math.Ceiling(Ability(p)));
-                float apparent = Ability(p) + rng.Next(-12, 13);
+                // Amateur results reflect current skills, opposition and small-sample noise,
+                // not the hidden career ceiling.
+                float apparent = Ability(p) + rng.Next(-14, 15) - (isCollege ? 4 : 0);
                 int games = rng.Next(12, 38);
                 string stats = pitcher ?
-                    games + "G  ERA " + Math.Max(0.45f, 5.8f - apparent * 0.062f).ToString("0.00") +
-                    "  K/9 " + Math.Max(4.0f, apparent * 0.16f).ToString("0.0") :
-                    games + "G  OPS " + Math.Max(0.38f, 0.48f + apparent * 0.006f).ToString("0.000") +
-                    "  AVG " + Math.Max(0.15f, 0.12f + apparent * 0.0034f).ToString("0.000");
+                    games + "G  ERA " + Math.Max(0.35f, 6.4f - apparent * 0.073f + rng.Next(-6, 7) * 0.08f).ToString("0.00") +
+                    "  K/9 " + Math.Max(3.5f, (p.Stuff + p.Velocity) * 0.09f + rng.Next(-15, 16) * 0.1f).ToString("0.0") :
+                    games + "G  OPS " + Math.Max(0.35f, 0.35f + apparent * 0.009f + rng.Next(-8, 9) * 0.01f).ToString("0.000") +
+                    "  AVG " + Math.Max(0.14f, 0.10f + p.Contact * 0.0035f + rng.Next(-30, 31) * 0.001f).ToString("0.000");
                 var prospect = new DraftProspect
                 {
                     Player = p, School = isCollege ? college[rng.Next(college.Length)] : high[rng.Next(high.Length)],
                     AmateurStats = stats, ScoutSeed = rng.Next(1, int.MaxValue)
                 };
                 Prospects.Add(prospect);
-                publicScores[prospect] = apparent * 0.63f + p.PotentialOverall * 0.37f + rng.Next(-8, 9);
+                // Public rankings combine performance and noisy independent upside reports.
+                float perceivedCeiling = p.PotentialOverall + rng.Next(-15, 16);
+                publicScores[prospect] = apparent * 0.56f + perceivedCeiling * 0.44f + rng.Next(-6, 7);
             }
             Prospects.Sort((a, b) => publicScores[b].CompareTo(publicScores[a]));
             for (int i = 0; i < Prospects.Count; i++) Prospects[i].PublicRank = i + 1;
+        }
+
+        private static int RookieSkill(GameRandom rng, int baseline, int archetype, int slot)
+        {
+            // Four specialist profiles and one balanced profile. A standout skill
+            // is offset by weaker tools; the overall ceiling still bounds the average.
+            int modifier = archetype == 4 ? 0 : archetype == slot ? 13 : -4;
+            return Clamp(baseline + modifier + rng.Next(-8, 9), 35, 96);
+        }
+
+        public string RemainingClassReport(int evaluation)
+        {
+            if (Prospects.Count == 0) return "잔여 유망주가 없습니다.";
+            var grades = Prospects.GroupBy(c => PotentialGrade(c, evaluation))
+                .ToDictionary(g => g.Key, g => g.Count());
+            var positions = Prospects.GroupBy(c => c.Player.PrimaryPosition)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+                .Select(g => g.Key + " " + g.Count() + "명");
+            int pitchers = Prospects.Count(c => c.Player.IsPitcher);
+            int college = Prospects.Count(c => c.Player.IsCollegeGraduate);
+            int top = Prospects.Count(c => c.PublicRank <= 20);
+            return "잔여 " + Prospects.Count + "명 / 공개 상위 20위 중 " + top + "명\n" +
+                "투수 " + pitchers + "명 / 야수 " + (Prospects.Count - pitchers) + "명\n" +
+                "고교 " + (Prospects.Count - college) + "명 / 대학 " + college + "명\n\n" +
+                "잠재력 추정 등급\n" + string.Join("  ", new[] { "S", "A", "B", "C", "D", "E" }
+                    .Select(g => g + " " + (grades.TryGetValue(g, out int n) ? n : 0) + "명")) +
+                "\n\n포지션별 잔여 인원\n" + string.Join("  ", positions) +
+                "\n\n스카우트 추정치이며 실제 잠재력과 다를 수 있습니다.";
         }
 
         private static int Estimate(DraftProspect c, float actual, int evaluation, int slot, int observation)

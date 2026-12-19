@@ -43,7 +43,11 @@ namespace BaseballDynasty
             var top = RuntimeUI.Panel(_screen.transform, "DraftTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, "신인 드래프트", 28, _white, 0.03f, 0f, 0.42f, 1f, true);
-            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, 0.42f, 0f, 0.73f, 1f);
+            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 22, _muted, 0.36f, 0f, 0.63f, 1f);
+            var classReport = RuntimeUI.Button(top.transform, "신인 분석", _panel2, _white,
+                new Vector2(0.64f, 0.16f), new Vector2(0.80f, 0.84f), Vector2.zero, Vector2.zero,
+                () => ShowModal(draft.ClassYear + " 신인 분석", draft.RemainingClassReport(DraftScoutEvaluation), "닫기"));
+            classReport.GetComponentInChildren<Text>().fontSize = 22;
             RuntimeUI.Button(top.transform, "시장 복귀", _session.ClubColor, _white,
                 new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, ShowTransferMarket);
 
