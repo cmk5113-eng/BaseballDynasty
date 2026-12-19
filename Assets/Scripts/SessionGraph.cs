@@ -41,8 +41,10 @@ namespace BaseballDynasty
             return Utf8.GetString(bytes);
         }
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
-        private static bool LegacyField(Type type, FieldInfo field)
+        private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 3 && type == typeof(GameSession) && field.Name == nameof(GameSession.Rivals)) return false;
+            if (version != 1) return true;
             return !(type == typeof(GameSession) && field.Name == nameof(GameSession.Career)) &&
                 !(type == typeof(PlayerData) && field.Name == nameof(PlayerData.Retired)) &&
                 !(type == typeof(RosterData) && field.Name == nameof(RosterData.RetiredNumbers)) &&
@@ -54,7 +56,7 @@ namespace BaseballDynasty
             if (!FieldCache.TryGetValue(key, out var fields))
             {
                 fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                    .Where(field => version != 1 || LegacyField(t, field))
+                    .Where(field => LegacyField(t, field, version))
                     .OrderBy(field => field.Name, StringComparer.Ordinal).ToArray();
                 FieldCache.Add(key, fields);
             }
@@ -267,6 +269,7 @@ namespace BaseballDynasty
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version < 3 && value is GameSession legacySession) legacySession.Rivals = new RivalOperations();
                 if (_version == 1)
                 {
                     // 생성자가 실행되지 않는 기존 객체에 신규 필드의 기본값을 부여한다.

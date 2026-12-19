@@ -403,6 +403,7 @@ namespace BaseballDynasty
             p.ContractYears = 0;
             p.RenewalPendingSeason = 0;
             p.FAAnnualOptionEok = 0f;
+            p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 구단 방출";
             if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary);
             History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 방출",
                 Detail = "계약 정산 " + cost.ToString("0.00") + "억 / " + (p.IsForeignPlayer ? "외국인 계약 종료" : "트라이아웃 시장 이동") });

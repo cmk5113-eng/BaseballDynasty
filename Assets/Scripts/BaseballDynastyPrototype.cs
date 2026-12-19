@@ -134,6 +134,7 @@ namespace BaseballDynasty
         public readonly FacilityData Facilities;
         public readonly InjuryData Injuries;
         public CareerData Career = new();
+        public RivalOperations Rivals = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -403,7 +404,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.20", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.21", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -932,7 +933,7 @@ namespace BaseballDynasty
 
             AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "보호선수 지정과 타 구단 영입 경쟁을 진행합니다.", 0.035f, 0.13f, OpenFAMarket, true);
             AddMarketCard(main.transform, "신인 드래프트", "10개 구단 / 11라운드", "200명의 유망주를 관찰하고 지명 및 계약합니다.", 0.355f, 0.13f, OpenDraftMarket, true);
-            AddMarketCard(main.transform, "웨이버 / 방출", "타 구단 방출 선수", "추후 구현 예정", 0.675f, 0.13f, null, false);
+            AddMarketCard(main.transform, "상대 구단 운영", "9개 경쟁 구단의 운영 동향", "전략·재정·재계약 포기·영입·구단 간 트레이드를 확인합니다.", 0.675f, 0.13f, OpenRivalCenter, true);
         }
 
         private void AddMarketCard(Transform parent, string title, string subtitle, string description,
@@ -1137,6 +1138,8 @@ namespace BaseballDynasty
 
         private void SignTryoutCandidate(TryoutCandidate candidate)
         {
+            if (candidate == null || !_session.Tryouts.Candidates.Contains(candidate) || candidate.Player.Retired)
+            { ShowModal("계약 불가", "현재 시장에 없는 선수입니다.", "확인"); return; }
             if (RosterManagement.DomesticCount(_session.Roster) >= RosterManagement.DomesticLimit)
             {
                 ShowModal("등록 불가", "국내 선수 정원 68명에 도달했습니다.", "확인");
@@ -2185,13 +2188,15 @@ namespace BaseballDynasty
             _session.Business.Own.Capacity = _session.Facilities.StadiumCapacityAt(milestone.Date);
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
+            _session.Rivals.SettleBetween(_session, previousDate, milestone.Date);
             string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
-            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName, _session.Career, _session.League);
+            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName, _session.Career, _session.League, _session.Rivals, _session.Tryouts);
             string draftSummary = _session.Draft.Advance(milestone.Date);
             var completedSeason = _session.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
                 _session.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
             string careerSummary = _session.Career.ProcessSeasonEnd(_session, milestone.Date);
+            string rivalSummary = _session.Rivals.Advance(_session, milestone.Date);
             _session.RosterManagement.ReviewAll(milestone.Date);
             string saveMessage = AutoSaveReport();
 
@@ -2258,7 +2263,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + nextStep + saveMessage, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();

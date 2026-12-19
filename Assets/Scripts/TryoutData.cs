@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BaseballDynasty
 {
@@ -31,9 +32,23 @@ namespace BaseballDynasty
             Generate(20270311 + _generation * 97);
         }
 
+        // Add a fresh scouting batch without deleting candidates the owner has observed.
+        public void Restock(ISet<string> unavailableNames)
+        {
+            var names = new HashSet<string>(unavailableNames.Concat(Candidates.Select(c => c.Player.Name)));
+            int count = Candidates.Count;
+            _generation++;
+            Generate(20270311 + _generation * 97);
+            for (int i = count; i < Candidates.Count;)
+            {
+                if (!names.Add(Candidates[i].Player.Name)) Candidates.RemoveAt(i);
+                else i++;
+            }
+        }
+
         public void RegisterReleased(PlayerData player, float previousSalary)
         {
-            if (player == null || player.IsForeignPlayer || Candidates.Exists(c => c.Player == player)) return;
+            if (player == null || player.Retired || player.IsForeignPlayer || Candidates.Exists(c => c.Player == player)) return;
             Candidates.Add(new TryoutCandidate
             {
                 Player = player, Source = "구단 방출", AskingSalaryEok = Math.Max(0.33f, (float)Math.Round(previousSalary * 0.70f, 2)),

@@ -235,8 +235,10 @@ namespace BaseballDynasty
             {
                 var p = candidate.Player;
                 if (p.Retired) { session.Tryouts.Candidates.Remove(candidate); continue; }
+                var release = session.Rivals.LastRelease(p);
+                if (release?.Date == date) continue; // FA closing already aged this player today.
                 p.Age++;
-                if (TryRetireUnattached(p, 0, p.JerseyNumber, league, date)) session.Tryouts.Candidates.Remove(candidate);
+                if (TryRetireUnattached(p, release?.ClubId ?? 0, p.JerseyNumber, league, date)) session.Tryouts.Candidates.Remove(candidate);
             }
             var employed = new HashSet<PlayerData>(league.Clubs.SelectMany(c => RosterManagement.Players(c.Roster)));
             foreach (var c in session.FreeAgents.Candidates) employed.Add(c.Player);
@@ -244,6 +246,7 @@ namespace BaseballDynasty
             foreach (var c in session.ForeignMarket.Candidates) employed.Add(c.Player);
             foreach (var p in KnownPlayers(league).Where(p => !p.Retired && !employed.Contains(p)).ToList())
             {
+                if (session.Rivals.LastRelease(p)?.Date == date) continue;
                 p.Age++;
                 TryRetireUnattached(p, -1, 0, league, date);
             }

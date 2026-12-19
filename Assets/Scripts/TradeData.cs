@@ -142,6 +142,30 @@ namespace BaseballDynasty
             return decision;
         }
 
+        // AI-to-AI trades share the normal roster, injury and budget rules, without touching the owner's trade history.
+        public bool TryRivalSwap(DateTime date, TradeClub left, TradeClub right, PlayerData outgoing, PlayerData incoming)
+        {
+            if (!IsOpen(date) || left == null || right == null || left == right || !Clubs.Contains(left) || !Clubs.Contains(right) ||
+                outgoing == null || incoming == null || outgoing.Retired || incoming.Retired || outgoing.ContractYears <= 0 || incoming.ContractYears <= 0 ||
+                outgoing.DraftEntrySeason > date.Year || incoming.DraftEntrySeason > date.Year) return false;
+            var sent = new[] { outgoing }; var received = new[] { incoming };
+            if (!ValidSelection(left.Roster, sent, date) || !ValidSelection(right.Roster, received, date)) return false;
+            if (Injuries != null && (Injuries.IsUnavailable(outgoing, date) || Injuries.IsUnavailable(incoming, date))) return false;
+            if (!HasDepthAfter(left.Roster, sent, received) || !HasDepthAfter(right.Roster, received, sent)) return false;
+            float delta = incoming.SalaryEok + incoming.FAAnnualOptionEok - outgoing.SalaryEok - outgoing.FAAnnualOptionEok;
+            if (RivalOperations.Payroll(left) + delta > left.PayrollBudgetEok + .001f ||
+                RivalOperations.Payroll(right) - delta > right.PayrollBudgetEok + .001f) return false;
+            // Position/age fit can justify a modest value difference but never a one-sided giveaway.
+            if (Value(incoming, left, left.Roster) < Value(outgoing, left, left.Roster) * .82f ||
+                Value(outgoing, right, right.Roster) < Value(incoming, right, right.Roster) * .82f) return false;
+            bool leftFirst = left.Roster.FirstTeam.Remove(outgoing); left.Roster.SecondTeam.Remove(outgoing);
+            bool rightFirst = right.Roster.FirstTeam.Remove(incoming); right.Roster.SecondTeam.Remove(incoming);
+            AddPlayer(left.Roster, incoming, rightFirst); AddPlayer(right.Roster, outgoing, leftFirst);
+            outgoing.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트레이드 → " + right.Name;
+            incoming.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트레이드 → " + left.Name;
+            return true;
+        }
+
         private static bool ValidSelection(RosterData roster, IReadOnlyList<PlayerData> players, DateTime date)
         {
             var distinct = new HashSet<PlayerData>();

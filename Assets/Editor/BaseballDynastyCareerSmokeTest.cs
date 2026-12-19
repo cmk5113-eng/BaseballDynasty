@@ -74,7 +74,7 @@ public static class BaseballDynastyCareerSmokeTest
         session.Roster.AddToSecondTeam(newPlayer);
         Check(newPlayer.JerseyNumber != originalNumber && !session.Roster.ReserveRetiredNumber(originalNumber),
             "영구결번 재사용 오류");
-        var v2 = GameSaveStore.Decode(GameSaveStore.Encode(session), 2);
+        var v2 = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
         var retired = v2.Career.Retirements.Single();
         Check(retired.Player.Retired && retired.LastJerseyNumber == originalNumber && v2.Roster.RetiredNumbers.Contains(originalNumber) &&
             v2.League.Seasons[0].Record(retired.Player) != null &&

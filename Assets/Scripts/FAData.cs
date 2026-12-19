@@ -201,7 +201,7 @@ namespace BaseballDynasty
                 return "계약 후 영입 구단의 국내 선수 정원 68명을 초과합니다.";
             if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
                 return "보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다.";
-            if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
+            if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
             if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.OptionEok - (compensation.Player?.SalaryEok ?? 0f)
                 > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
             return null;
@@ -223,8 +223,7 @@ namespace BaseballDynasty
             float bestScore = -1f;
             foreach (var club in _trade.Clubs)
             {
-                float interest = club == c.Origin ? 1f : club.PriorityPosition == c.Player.PrimaryPosition ? 1.04f : 0.80f;
-                if (club.Strategy == "리빌딩" && c.Player.Age >= 33 && club != c.Origin) interest -= 0.08f;
+                float interest = RivalOperations.FAInterest(club, c);
                 interest += (club.Negotiation - 70) * 0.002f;
                 var offer = new FAOffer
                 {
@@ -307,7 +306,7 @@ namespace BaseballDynasty
                     (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
         }
 
-        public string Advance(DateTime date, string ownName, CareerData career = null, LeagueSimulation league = null)
+        public string Advance(DateTime date, string ownName, CareerData career = null, LeagueSimulation league = null, RivalOperations operations = null, TryoutMarket tryouts = null)
         {
             int before = History.Count;
             string close = "";
@@ -332,6 +331,7 @@ namespace BaseballDynasty
                             if (p.ContractYears == 0)
                             {
                                 if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
+                                if (operations != null && league != null && operations.TryNonRenewal(p, club, clubId, league, date, tryouts)) continue;
                                 RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
                             }
                             continue;
@@ -349,7 +349,8 @@ namespace BaseballDynasty
                         p.FAAnnualOptionEok = 0f;
                         if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
                         if (Eligible(p)) newlyEligible.Add((p, club));
-                        else RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                        else if (operations == null || league == null || !operations.TryNonRenewal(p, club, clubId, league, date, tryouts))
+                            RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
                     }
                 }
                 foreach (var c in Candidates.ToList())
@@ -374,6 +375,8 @@ namespace BaseballDynasty
                     if (bid == null) continue;
                     if (date.Month == 2 && Score(c, bid.Club, bid.Offer) < Score(c, c.Origin, c.Asking) * 0.90f) continue;
                     Complete(date, ownName, c, bid.Club, bid.Offer, RecommendedProtection(c, bid.Club));
+                    if (operations != null && league != null)
+                        operations.RecordFA(date, league.Clubs.FirstOrDefault(team => team.Rival == bid.Club)?.Id ?? -1, c, bid.Offer);
                     limit--;
                 }
             }

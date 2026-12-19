@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BaseballDynasty
 {
@@ -43,6 +44,34 @@ namespace BaseballDynasty
             Generate(20270401 + _generation * 113);
         }
 
+        // Keep previously scouted players and create new fictional names for fresh candidates.
+        public void Restock(ISet<string> unavailableNames)
+        {
+            var names = new HashSet<string>(unavailableNames.Concat(Candidates.Select(c => c.Player.Name)));
+            int count = Candidates.Count;
+            _generation++;
+            Generate(20270401 + _generation * 113);
+            string[] western = { "James", "Cole", "Luke", "Dylan", "Adrian", "Owen", "Miles", "Nathan", "Cody", "Bryce", "Derek", "Wes" };
+            string[] latin = { "Miguel", "Rafael", "Javier", "Alex", "Andres", "Emilio", "Jose", "Cristian", "Daniel", "Pablo", "Jorge", "Felix" };
+            string[] japan = { "Haruto", "Riku", "Yuto", "Daiki", "Kenta", "Sho", "Takumi", "Sora", "Yuki", "Hiro", "Ren", "Ryo" };
+            string[] taiwan = { "Yu-Ting", "Chih-Hao", "Wei-Lun", "Cheng-Han", "Chun-Wei", "Po-Yu", "Tzu-Chieh", "Chia-Hao", "Kuan-Yu", "Cheng-Yu", "Hung-Yu", "Yu-Hsuan" };
+            for (int i = count; i < Candidates.Count;)
+            {
+                var p = Candidates[i].Player;
+                string surname = p.Name.Substring(p.Name.IndexOf(' ') + 1);
+                var first = p.Nationality == "일본" ? japan : p.Nationality == "대만" ? taiwan :
+                    p.Nationality == "미국" || p.Nationality == "호주" ? western : latin;
+                bool unique = false;
+                for (int k = 0; k < first.Length; k++)
+                {
+                    string suggestion = first[(_generation * 3 + i + k) % first.Length] + " " + surname;
+                    if (!names.Add(suggestion)) continue;
+                    p.Name = suggestion; unique = true; break;
+                }
+                if (!unique || Candidates.Take(i).Count(x => x.IsAsianQuota == Candidates[i].IsAsianQuota) >= (Candidates[i].IsAsianQuota ? 10 : 20)) Candidates.RemoveAt(i); else i++;
+            }
+        }
+
         public void Remove(ForeignPlayerCandidate candidate)
         {
             Candidates.Remove(candidate);
@@ -71,6 +100,8 @@ namespace BaseballDynasty
 
         public bool CanSign(ForeignPlayerCandidate candidate, RosterData roster, out string message)
         {
+            if (candidate == null || !Candidates.Contains(candidate) || candidate.Player.Retired)
+            { message = "시장에 없는 선수입니다."; return false; }
             if (candidate.IsAsianQuota)
             {
                 if (roster.GetAsianQuotaCount() >= 1)
