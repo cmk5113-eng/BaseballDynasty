@@ -42,17 +42,18 @@ namespace BaseballDynasty
             TradeLabel(main.transform, _session.ClubName + " 사업 운영", 36, _white, 0.035f, 0.9f, 0.78f, 0.98f, true);
             RuntimeUI.Button(main.transform, "재무 현황", _panel2, _white, new Vector2(0.80f, 0.90f), new Vector2(0.965f, 0.97f),
                 Vector2.zero, Vector2.zero, ShowFinance);
-            string[] tabs = { "관중 / 팬", "가격 / 마케팅", "스폰서" };
+            string[] tabs = { "관중 / 팬", "가격 / 마케팅", "스폰서", "팬덤 전략" };
             for (int i = 0; i < tabs.Length; i++)
             {
-                int index = i; float x = 0.035f + i * 0.31f;
+                int index = i; float x = 0.035f + i * 0.235f;
                 RuntimeUI.Button(main.transform, tabs[i], _businessTab == index ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, 0.79f), new Vector2(x + 0.29f, 0.87f), Vector2.zero, Vector2.zero,
+                    new Vector2(x, 0.79f), new Vector2(x + 0.22f, 0.87f), Vector2.zero, Vector2.zero,
                     () => { _businessTab = index; ShowBusiness(); });
             }
             if (_businessTab == 0) DrawBusinessOverview(main.transform, business);
             else if (_businessTab == 1) DrawBusinessPolicies(main.transform, business);
-            else DrawSponsors(main.transform, business);
+            else if (_businessTab == 2) DrawSponsors(main.transform, business);
+            else DrawFanStrategy(main.transform, business);
         }
 
         private void DrawBusinessOverview(Transform parent, BusinessData business)
