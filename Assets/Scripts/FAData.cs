@@ -307,7 +307,7 @@ namespace BaseballDynasty
                     (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
         }
 
-        public string Advance(DateTime date, string ownName)
+        public string Advance(DateTime date, string ownName, CareerData career = null, LeagueSimulation league = null)
         {
             int before = History.Count;
             string close = "";
@@ -321,6 +321,7 @@ namespace BaseballDynasty
                 foreach (var club in Teams())
                 {
                     var roster = Roster(club);
+                    int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
                     foreach (var p in Players(roster).ToList())
                     {
                         if (p.DraftEntrySeason > date.Year) continue;
@@ -328,7 +329,11 @@ namespace BaseballDynasty
                         {
                             p.Age++;
                             p.ContractYears = Math.Max(0, p.ContractYears - 1);
-                            if (p.ContractYears == 0) RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                            if (p.ContractYears == 0)
+                            {
+                                if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
+                                RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                            }
                             continue;
                         }
                         bool registeredSeason = p.RegistrationSeason == date.Year && p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason;
@@ -342,11 +347,17 @@ namespace BaseballDynasty
                         p.ContractYears = Math.Max(0, p.ContractYears - 1);
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
+                        if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
                         if (Eligible(p)) newlyEligible.Add((p, club));
                         else RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
                     }
                 }
-                foreach (var c in Candidates) c.Player.Age++;
+                foreach (var c in Candidates.ToList())
+                {
+                    c.Player.Age++;
+                    int originId = c.Origin == null ? 0 : (league?.Clubs.FirstOrDefault(team => team.Rival == c.Origin)?.Id ?? -1);
+                    if (career != null && league != null && career.TryRetireUnattached(c.Player, originId, c.Player.JerseyNumber, league, date)) Candidates.Remove(c);
+                }
                 Declare(newlyEligible);
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +

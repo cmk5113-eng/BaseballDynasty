@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace BaseballDynasty
+{
+    public sealed partial class BaseballDynastyApp
+    {
+        private int _careerTab, _careerSort;
+        private bool _careerOwnOnly = true;
+
+        private void OpenCareerCenter()
+        {
+            _careerTab = 0; _careerOwnOnly = true; _careerSort = 0;
+            ShowCareerCenter();
+        }
+        private string CareerClub(int id) => id >= 0 && id < _session.League.Clubs.Count ? LeagueName(_session.League.Clubs[id]) : "미소속";
+        private void ShowCareerCenter()
+        {
+            var dialog = RosterDialog("CareerCenter", 0.08f, 0.06f);
+            TradeLabel(dialog.transform, "구단 역사 및 리그 기록", 38, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
+            int championships = _session.League.Seasons.Count(s => s.Postseason?.Complete == true && s.Postseason.Champion.Id == 0);
+            TradeLabel(dialog.transform, _session.ClubName + "  ·  한국시리즈 우승 " + championships + "회  ·  영구결번 " +
+                _session.Career.JerseyHonors.Count(h => h.ClubId == 0) + "명  ·  기록 시작 2027년", 23, _muted, 0.035f, 0.855f, 0.96f, 0.91f);
+            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당" };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int tab = i;
+                float x = 0.035f + i * 0.154f;
+                RuntimeUI.Button(dialog.transform, tabs[i], tab == _careerTab ? _session.ClubColor : _panel2, _white,
+                    new Vector2(x, 0.77f), new Vector2(x + 0.145f, 0.845f), Vector2.zero, Vector2.zero,
+                    () => { _careerTab = tab; _careerSort = 0; ShowCareerCenter(); });
+            }
+            if (_careerTab == 0) DrawCareerHistory(dialog.transform);
+            else if (_careerTab == 1 || _careerTab == 2) DrawCareerLeaders(dialog.transform, _careerTab == 2);
+            else if (_careerTab == 3) DrawRetirementHistory(dialog.transform);
+            else if (_careerTab == 4) DrawJerseyHistory(dialog.transform);
+            else DrawHallHistory(dialog.transform);
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.79f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+        private RectTransform CareerTable(Transform parent, string[] headers, float[] bounds, int count, float top = 0.69f)
+        {
+            var header = RuntimeUI.Panel(parent, "CareerHeader", _panel2, new Vector2(0.035f, top - 0.055f),
+                new Vector2(0.965f, top), Vector2.zero, Vector2.zero);
+            LeagueColumns(header.transform, headers, bounds, true);
+            return RuntimeUI.ScrollArea(parent, "CareerRows", new Vector2(0.035f, 0.105f), new Vector2(0.965f, top - 0.065f),
+                Vector2.zero, Vector2.zero, Mathf.Max(380f, count * 59f));
+        }
+        private void CareerScope(Transform parent)
+        {
+            RuntimeUI.Button(parent, _careerOwnOnly ? "우리 구단" : "전체 리그", _panel2, _white,
+                new Vector2(0.035f, 0.70f), new Vector2(0.19f, 0.755f), Vector2.zero, Vector2.zero,
+                () => { _careerOwnOnly = !_careerOwnOnly; ShowCareerCenter(); });
+        }
+        private void DrawCareerHistory(Transform parent)
+        {
+            TradeLabel(parent, "정규시즌 순위와 한국시리즈 결과 · 2군은 북부리그 순위", 21, _muted, 0.035f, 0.70f, 0.96f, 0.755f);
+            var seasons = _session.League.Seasons.AsEnumerable().Reverse().ToList();
+            string[] headers = { "시즌", "1군 순위", "승-패-무", "승률", "2군", "우리 결과", "한국시리즈 우승" };
+            float[] bounds = { 0, .10f, .23f, .40f, .51f, .62f, .76f, 1f };
+            var content = CareerTable(parent, headers, bounds, seasons.Count);
+            for (int i = 0; i < seasons.Count; i++)
+            {
+                var season = seasons[i]; var t = season.Standings[0];
+                var farm = _session.League.Futures.ForYear(season.Year);
+                bool won = season.Postseason?.Champion?.Id == 0;
+                bool runner = season.Postseason?.RunnerUp?.Id == 0;
+                int rank = season.Ranked().FindIndex(x => x.Club.Id == 0) + 1;
+                string farmRank = farm == null || farm.Standings[0].Games == 0 ? "-" : "북부 " + (farm.DivisionRanked(FuturesLeague.Division(0)).FindIndex(x => x.Club.Id == 0) + 1) + "위";
+                string status = won ? "우승" : runner ? "준우승" : season.Postseason?.Complete == true ? (rank <= 5 ? "PS 진출" : "정규시즌 종료") : season.GamesPlayed == 0 ? "개막 전" : "진행 중";
+                var row = LeagueRow(content, i, won);
+                LeagueColumns(row.transform, new[] { season.Year.ToString(), t.Games == 0 ? "-" : rank + "위", WinLine(t),
+                    t.Games == 0 ? "-" : BaseballRate(t.WinPct), farmRank, status,
+                    season.Postseason?.Champion == null ? "-" : LeagueName(season.Postseason.Champion) }, bounds, false, won ? _green : _white);
+            }
+        }
+        private void DrawCareerLeaders(Transform parent, bool pitching)
+        {
+            CareerScope(parent);
+            string[] sort = pitching ? new[] { "승리", "세이브", "ERA" } : new[] { "안타", "홈런", "OPS" };
+            for (int i = 0; i < sort.Length; i++)
+            {
+                int idx = i; float x = 0.21f + i * 0.13f;
+                RuntimeUI.Button(parent, sort[i], _careerSort == i ? _session.ClubColor : _panel2, _white,
+                    new Vector2(x, 0.70f), new Vector2(x + 0.12f, 0.755f), Vector2.zero, Vector2.zero,
+                    () => { _careerSort = idx; ShowCareerCenter(); });
+            }
+            TradeLabel(parent, _careerSort == 2 ? (pitching ? "300이닝 이상" : "500타석 이상") : "정규시즌 통산", 20, _muted, 0.605f, 0.70f, 0.965f, 0.755f);
+            int? clubId = _careerOwnOnly ? (int?)0 : null;
+            var stats = _session.League.Seasons.SelectMany(s => s.Players.Keys).Distinct().Where(p => p.IsPitcher == pitching)
+                .Select(p => CareerData.Totals(_session.League, p, clubId)).Where(t => t.Played);
+            if (_careerSort == 2) stats = pitching ? stats.Where(t => t.Pitching.Outs >= 900) : stats.Where(t => t.Batting.PA >= 500);
+            var ordered = pitching ?
+                (_careerSort == 2 ? stats.OrderBy(t => t.Pitching.ERA) : stats.OrderByDescending(t => _careerSort == 1 ? t.Pitching.Saves : t.Pitching.W)).ToList() :
+                stats.OrderByDescending(t => _careerSort == 2 ? t.Batting.OPS : _careerSort == 1 ? t.Batting.HR : t.Batting.H).ToList();
+            string[] headers = pitching ? new[] { "#", "선수", "시즌", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
+                new[] { "#", "선수", "시즌", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
+            float[] bounds = { 0,.06f,.24f,.31f,.39f,.50f,.60f,.70f,.80f,.90f,1f };
+            var content = CareerTable(parent, headers, bounds, ordered.Count);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var record = ordered[i]; var p = record.Player; var b = record.Batting; var a = record.Pitching;
+                string name = p.Name + (p.Retired ? " (은퇴)" : "");
+                var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowCareerPlayer(p, false));
+                LeagueColumns(row.transform, pitching ?
+                    new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
+                    new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
+                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
+            }
+            if (ordered.Count == 0) TradeLabel(content, "해당하는 통산 기록이 없습니다.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
+        }
+        private void DrawRetirementHistory(Transform parent)
+        {
+            CareerScope(parent);
+            TradeLabel(parent, "계약 만료·미계약 선수의 시즌 결산 은퇴 기록", 21, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
+            var list = _session.Career.Retirements.Where(r => !_careerOwnOnly || r.LastClubId == 0 || CareerData.Totals(_session.League, r.Player, 0).Played)
+                .OrderByDescending(r => r.Date).ThenBy(r => r.Player.Name).ToList();
+            float[] bounds = { 0,.15f,.31f,.39f,.58f,.83f,1f };
+            var content = CareerTable(parent, new[] { "은퇴일", "선수", "나이", "최종 구단", "은퇴 사유", "명예의 전당" }, bounds, list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                var row = LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, false));
+                LeagueColumns(row.transform, new[] { r.Date.ToString("yyyy.MM.dd"), r.Player.Name + " " + r.Player.PrimaryPosition, r.Age + "세",
+                    CareerClub(r.LastClubId), r.Reason, _session.Career.HallStatus(r.Player, _session.League, _session.Calendar.CurrentDate) }, bounds);
+            }
+            if (list.Count == 0) TradeLabel(content, "아직 은퇴한 선수가 없습니다.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
+        }
+        private void DrawJerseyHistory(Transform parent)
+        {
+            CareerScope(parent);
+            TradeLabel(parent, "은퇴 선수 상세에서 구단 영구결번 지정 · 5시즌 이상 해당 구단 기록 기준", 20, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
+            var list = _session.Career.JerseyHonors.Where(h => !_careerOwnOnly || h.ClubId == 0).OrderBy(h => h.ClubId).ThenBy(h => h.Number).ToList();
+            float[] bounds = { 0,.12f,.35f,.58f,.78f,1f };
+            var content = CareerTable(parent, new[] { "번호", "구단", "선수", "지정일", "상태" }, bounds, list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var h = list[i];
+                var row = LeagueRow(content, i, h.ClubId == 0, () => ShowCareerPlayer(h.Player, false));
+                LeagueColumns(row.transform, new[] { "#" + h.Number, CareerClub(h.ClubId), h.Player.Name, h.Date.ToString("yyyy.MM.dd"), "영구결번" }, bounds, false, _green);
+            }
+            if (list.Count == 0) TradeLabel(content, "아직 지정된 영구결번이 없습니다. 은퇴 선수 메뉴에서 구단별 기준을 확인하세요.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
+        }
+        private void DrawHallHistory(Transform parent)
+        {
+            TradeLabel(parent, "가상 명예의 전당: 은퇴 3년 경과 · 정규시즌 8시즌 이상 · 통산 성적 및 MVP 기준", 21, _muted, 0.035f, 0.70f, 0.965f, 0.755f);
+            var list = _session.Career.HallOfFame.OrderByDescending(h => h.Date).ThenBy(h => h.Player.Name).ToList();
+            float[] bounds = { 0,.15f,.36f,.64f,.82f,1f };
+            var content = CareerTable(parent, new[] { "헌액일", "선수", "헌액 업적", "통산 시즌", "최종 구단" }, bounds, list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var h = list[i]; var r = _session.Career.Retirement(h.Player);
+                var row = LeagueRow(content, i, r?.LastClubId == 0, () => ShowCareerPlayer(h.Player, false));
+                LeagueColumns(row.transform, new[] { h.Date.ToString("yyyy.MM.dd"), h.Player.Name + " " + h.Player.PrimaryPosition,
+                    h.Achievement, CareerData.Totals(_session.League, h.Player).Seasons + "시즌", CareerClub(r?.LastClubId ?? -1) }, bounds, false, _green);
+            }
+            if (list.Count == 0) TradeLabel(content, "헌액된 선수가 없습니다. 타자 1500안타·250홈런 등 / 투수 120승·200세이브 등 기준으로 시즌 결산 시 심사합니다.", 23, _muted, 0.02f, 0.77f, 0.98f, 0.99f);
+        }
+        private void ShowCareerPlayer(PlayerData player, bool futures)
+        {
+            var league = _session.League;
+            var totals = CareerData.Totals(league, player, null, futures);
+            var retired = _session.Career.Retirement(player);
+            var dialog = RosterDialog("PlayerCareer", 0.08f, 0.06f);
+            TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : ""), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
+            TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / 현역·미계약" : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
+                "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate), 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
+            AddMetricCard(dialog.transform, futures ? "2군 통산" : "1군 통산", totals.Seasons + "시즌", totals.Played ? totals.FirstYear + " ~ " + totals.LastYear : "경기 기록 없음", 0.035f, 0.70f, 0.245f, 0.84f);
+            AddMetricCard(dialog.transform, "통산 경기", totals.Games + "G", player.IsPitcher ? "이닝 " + totals.Pitching.IP : "타석 " + totals.Batting.PA, 0.26f, 0.70f, 0.46f, 0.84f);
+            AddMetricCard(dialog.transform, player.IsPitcher ? "통산 승리 / SV" : "통산 안타 / HR",
+                player.IsPitcher ? totals.Pitching.W + " / " + totals.Pitching.Saves : totals.Batting.H + " / " + totals.Batting.HR,
+                player.IsPitcher ? "탈삼진 " + totals.Pitching.K : "타점 " + totals.Batting.RBI, 0.475f, 0.70f, 0.71f, 0.84f);
+            AddMetricCard(dialog.transform, player.IsPitcher ? "통산 ERA / WHIP" : "통산 AVG / OPS",
+                player.IsPitcher ? (totals.Pitching.Outs == 0 ? "-" : totals.Pitching.ERA.ToString("0.00") + " / " + totals.Pitching.WHIP.ToString("0.00")) :
+                (totals.Batting.PA == 0 ? "-" : totals.Batting.AVG.ToString("0.000") + " / " + totals.Batting.OPS.ToString("0.000")),
+                futures ? "퓨처스 기록 별도 집계" : "MVP " + totals.MvpAwards + "회 / 신인상 " + totals.RookieAwards + "회", 0.725f, 0.70f, 0.965f, 0.84f);
+
+            RuntimeUI.Button(dialog.transform, "1군 정규시즌", !futures ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
+            RuntimeUI.Button(dialog.transform, "퓨처스", futures ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true));
+            TradeLabel(dialog.transform, "시즌별 · 이적 구단별 실제 성적", 20, _muted, 0.42f, 0.63f, 0.965f, 0.685f);
+            var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
+            foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
+            {
+                var r = season.Record(player);
+                if (r == null) continue;
+                foreach (var split in r.ClubSplits.Values.OrderByDescending(x => x.LastGameDate))
+                    rows.Add((season.Year, r.FirstAge, split));
+            }
+            string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
+                new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
+            float[] bounds = { 0,.10f,.18f,.36f,.43f,.53f,.63f,.70f,.80f,.90f,1f };
+            var content = CareerTable(dialog.transform, headers, bounds, rows.Count, 0.62f);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var v = rows[i]; var a = v.Split.Pitching; var b = v.Split.Batting;
+                var row = LeagueRow(content, i, v.Split.ClubId == 0);
+                LeagueColumns(row.transform, player.IsPitcher ?
+                    new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
+                    new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
+                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
+            }
+            if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 23, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
+            if (retired != null)
+            {
+                string error = _session.Career.JerseyProblem(player, 0, league, out int number);
+                var honor = RuntimeUI.Button(dialog.transform, error == null ? "#" + number + " 영구결번" : "영구결번 지정", _session.ClubColor, _white,
+                    new Vector2(0.035f, 0.025f), new Vector2(0.22f, 0.09f), Vector2.zero, Vector2.zero,
+                    () => ShowConfirmModal("영구결번 지정", player.Name + "의 #" + number + "를 영구결번으로 지정합니다. 이후 새 선수에게 배정되지 않습니다.", "지정", () =>
+                    {
+                        string failure = _session.Career.HonorJersey(player, 0, league, _session.Calendar.CurrentDate);
+                        ShowCareerPlayer(player, futures);
+                        ShowModal(failure == null ? "영구결번 지정 완료" : "지정 불가", failure ?? player.Name + "의 등번호 #" + number + " 지정 완료", "확인");
+                    }));
+                honor.interactable = error == null;
+                TradeLabel(dialog.transform, error ?? "우리 구단 통산 기준 충족", 18, _muted, 0.23f, 0.025f, 0.60f, 0.09f);
+            }
+            RuntimeUI.Button(dialog.transform, "역사 메뉴", _panel2, _white,
+                new Vector2(0.62f, 0.025f), new Vector2(0.785f, 0.09f), Vector2.zero, Vector2.zero, ShowCareerCenter);
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(0.80f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+    }
+}

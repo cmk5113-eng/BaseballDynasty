@@ -21,8 +21,8 @@ namespace BaseballDynasty
         private const int MaxDepth = 160;
         private const int MaxTextBytes = 1048576;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
-        private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
-        private static readonly Dictionary<Type, int> LayoutCache = new();
+        private static readonly Dictionary<(Type Type, int Version), FieldInfo[]> FieldCache = new();
+        private static readonly Dictionary<(Type Type, int Version), int> LayoutCache = new();
 
         internal static void WriteText(BinaryWriter writer, string value)
         {
@@ -40,22 +40,33 @@ namespace BaseballDynasty
             if (bytes.Length != length) throw new EndOfStreamException();
             return Utf8.GetString(bytes);
         }
-        private static FieldInfo[] Fields(Type t)
+        // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
+        private static bool LegacyField(Type type, FieldInfo field)
         {
-            if (!FieldCache.TryGetValue(t, out var fields))
+            return !(type == typeof(GameSession) && field.Name == nameof(GameSession.Career)) &&
+                !(type == typeof(PlayerData) && field.Name == nameof(PlayerData.Retired)) &&
+                !(type == typeof(RosterData) && field.Name == nameof(RosterData.RetiredNumbers)) &&
+                !(type == typeof(SeasonPlayerRecord) && field.Name == nameof(SeasonPlayerRecord.ClubSplits));
+        }
+        private static FieldInfo[] Fields(Type t, int version)
+        {
+            var key = (t, version);
+            if (!FieldCache.TryGetValue(key, out var fields))
             {
                 fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .Where(field => version != 1 || LegacyField(t, field))
                     .OrderBy(field => field.Name, StringComparer.Ordinal).ToArray();
-                FieldCache.Add(t, fields);
+                FieldCache.Add(key, fields);
             }
             return fields;
         }
-        private static int Layout(Type t)
+        private static int Layout(Type t, int version)
         {
-            if (!LayoutCache.TryGetValue(t, out int value))
+            var key = (t, version);
+            if (!LayoutCache.TryGetValue(key, out int value))
             {
-                value = GameRandom.StableHash(t.FullName + "|" + string.Join("|", Fields(t).Select(field => field.Name + ":" + field.FieldType.FullName)));
-                LayoutCache.Add(t, value);
+                value = GameRandom.StableHash(t.FullName + "|" + string.Join("|", Fields(t, version).Select(field => field.Name + ":" + field.FieldType.FullName)));
+                LayoutCache.Add(key, value);
             }
             return value;
         }
@@ -90,15 +101,16 @@ namespace BaseballDynasty
             public new bool Equals(object a, object b) => ReferenceEquals(a, b);
             public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
         }
-        public static void Write(BinaryWriter writer, GameSession session) => new GraphWriter(writer).Value(typeof(GameSession), session, 0);
-        public static GameSession Read(BinaryReader reader) => (GameSession)new GraphReader(reader).Value(typeof(GameSession), 0);
+        public static void Write(BinaryWriter writer, GameSession session, int version) => new GraphWriter(writer, version).Value(typeof(GameSession), session, 0);
+        public static GameSession Read(BinaryReader reader, int version) => (GameSession)new GraphReader(reader, version).Value(typeof(GameSession), 0);
 
         private sealed class GraphWriter
         {
             private readonly BinaryWriter _writer;
             private readonly Dictionary<object, int> _objects = new(new ReferenceComparer());
             private int _visits;
-            public GraphWriter(BinaryWriter writer) { _writer = writer; }
+            private readonly int _version;
+            public GraphWriter(BinaryWriter writer, int version) { _writer = writer; _version = version; }
             public void Value(Type declared, object value, int depth)
             {
                 if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
@@ -153,8 +165,8 @@ namespace BaseballDynasty
             }
             private void ObjectFields(Type type, object value, int depth)
             {
-                _writer.Write(Layout(type));
-                foreach (var field in Fields(type)) Value(field.FieldType, field.GetValue(value), depth + 1);
+                _writer.Write(Layout(type, _version));
+                foreach (var field in Fields(type, _version)) Value(field.FieldType, field.GetValue(value), depth + 1);
             }
             private void Scalar(Type type, object value, int depth)
             {
@@ -191,7 +203,8 @@ namespace BaseballDynasty
             private readonly BinaryReader _reader;
             private readonly List<object> _objects = new();
             private int _visits;
-            public GraphReader(BinaryReader reader) { _reader = reader; }
+            private readonly int _version;
+            public GraphReader(BinaryReader reader, int version) { _reader = reader; _version = version; }
             private object Register(object value) { _objects.Add(value); return value; }
             public object Value(Type declared, int depth)
             {
@@ -252,8 +265,15 @@ namespace BaseballDynasty
             }
             private void ObjectFields(Type type, object value, int depth)
             {
-                if (_reader.ReadInt32() != Layout(type)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
-                foreach (var field in Fields(type)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
+                foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version == 1)
+                {
+                    // 생성자가 실행되지 않는 기존 객체에 신규 필드의 기본값을 부여한다.
+                    if (value is GameSession session) session.Career = new CareerData();
+                    else if (value is RosterData roster) roster.RetiredNumbers = new List<int>();
+                    else if (value is SeasonPlayerRecord record) record.ClubSplits = new Dictionary<int, ClubSeasonSplit>();
+                }
             }
             private object Scalar(Type type, int depth)
             {

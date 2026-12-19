@@ -14,6 +14,7 @@ namespace BaseballDynasty
             _draftFilter = 0; _faFilter = 0; _faCandidate = null; _faDraft = null; _faProtected.Clear();
             _tradeClubIndex = 0; _tradeSent.Clear(); _tradeReceived.Clear();
             _businessTab = 0; _medicalHistory = false;
+            _careerTab = 0; _careerSort = 0; _careerOwnOnly = true;
             _selectedDifficulty = _session.Difficulty; _selectedClubColor = _session.ClubColor;
         }
         private string AutoSaveReport()
@@ -49,6 +50,7 @@ namespace BaseballDynasty
                 string detail = data.Valid ? data.OwnerName + " / " + data.Difficulty + " / " + data.GameDate.ToString("yyyy.MM.dd") +
                     " / 현금 " + FormatMoney(data.CashEok) + "\n저장 " + data.SavedUtc.ToLocalTime().ToString("yyyy.MM.dd HH:mm") :
                     data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일정 진행 및 드래프트 지명 후 자동 저장" : "새 수동 저장 가능");
+                if (data.Valid && data.Version == 1) detail += "  ·  이전 버전(복원 시 변환)";
                 if (backup.Valid) detail += "  ·  백업 " + backup.GameDate.ToString("yyyy.MM.dd");
                 TradeLabel(card.transform, detail, 19, _muted, 0.025f, 0.05f, 0.59f, 0.56f);
                 var save = RuntimeUI.Button(card.transform, slot == 0 ? "자동 전용" : "저장", _session == null ? _panel : _session.ClubColor, _white,

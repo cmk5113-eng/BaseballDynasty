@@ -19,6 +19,7 @@ namespace BaseballDynasty
     public sealed class PlayerData
     {
         public int JerseyNumber;
+        public bool Retired;
         public string Name;
         public int Age;
         public PlayerType Type;
@@ -182,6 +183,7 @@ namespace BaseballDynasty
     {
         public readonly List<PlayerData> FirstTeam = new();
         public readonly List<PlayerData> SecondTeam = new();
+        public List<int> RetiredNumbers = new();
 
         public IReadOnlyList<PlayerData> GetPlayers(RosterLevel level)
         {
@@ -190,12 +192,14 @@ namespace BaseballDynasty
 
         public void AddToSecondTeam(PlayerData player)
         {
+            if (player.Retired) throw new InvalidOperationException("은퇴 선수는 등록할 수 없습니다.");
             player.JerseyNumber = GetNextJerseyNumber();
             SecondTeam.Add(player);
         }
 
         public void AddToFirstTeam(PlayerData player)
         {
+            if (player.Retired) throw new InvalidOperationException("은퇴 선수는 등록할 수 없습니다.");
             player.JerseyNumber = GetNextJerseyNumber();
             FirstTeam.Add(player);
         }
@@ -226,20 +230,31 @@ namespace BaseballDynasty
             return count;
         }
 
+        public bool CanRetireNumber(int number)
+        {
+            if (number < 1 || number > 99 || RetiredNumbers.Contains(number)) return false;
+            return !FirstTeam.Exists(p => p.JerseyNumber == number) && !SecondTeam.Exists(p => p.JerseyNumber == number);
+        }
+
+        public bool ReserveRetiredNumber(int number)
+        {
+            if (!CanRetireNumber(number)) return false;
+            RetiredNumbers.Add(number);
+            RetiredNumbers.Sort();
+            return true;
+        }
+
         private int GetNextJerseyNumber()
         {
+            var used = new HashSet<int>(RetiredNumbers);
             int maxNumber = 0;
-            foreach (var item in FirstTeam)
-                if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
-            foreach (var item in SecondTeam)
-                if (item.JerseyNumber > maxNumber) maxNumber = item.JerseyNumber;
-            if (maxNumber < 99) return maxNumber + 1;
-            var used = new HashSet<int>();
-            foreach (var item in FirstTeam) used.Add(item.JerseyNumber);
-            foreach (var item in SecondTeam) used.Add(item.JerseyNumber);
-            for (int number = 1; number <= 99; number++)
-                if (!used.Contains(number)) return number;
-            return maxNumber + 1;
+            foreach (var p in FirstTeam) { used.Add(p.JerseyNumber); maxNumber = Math.Max(maxNumber, p.JerseyNumber); }
+            foreach (var p in SecondTeam) { used.Add(p.JerseyNumber); maxNumber = Math.Max(maxNumber, p.JerseyNumber); }
+            for (int n = maxNumber + 1; n <= 99; n++) if (!used.Contains(n)) return n;
+            for (int n = 1; n <= 99; n++) if (!used.Contains(n)) return n;
+            int extra = Math.Max(100, maxNumber + 1);
+            while (used.Contains(extra)) extra++;
+            return extra;
         }
 
         private static void CountForeign(List<PlayerData> players, bool asian, bool pitchersOnly, ref int count)

@@ -10,7 +10,7 @@ namespace BaseballDynasty
 {
     public sealed class SaveSlotInfo
     {
-        public int Slot;
+        public int Slot, Version;
         public bool Backup, Exists, Valid;
         public string ClubName, OwnerName, Difficulty, Error;
         public DateTime GameDate, SavedUtc;
@@ -21,7 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
+        private static bool Supported(int version) => version == 1 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -42,7 +43,7 @@ namespace BaseballDynasty
             if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
                 session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
                 session.Business == null || session.Facilities == null || session.RosterManagement == null ||
-                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null ||
+                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null || session.Career == null ||
                 string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
@@ -64,6 +65,13 @@ namespace BaseballDynasty
                 if (club.Id != i || !ReferenceEquals(club.Rival, rival) || !ReferenceEquals(club.Roster, rival.Roster))
                     throw new InvalidDataException("리그와 이적시장 구단의 소속 정보가 일치하지 않습니다.");
             }
+            foreach (var club in session.League.Clubs)
+            {
+                if (club.Roster.RetiredNumbers == null || club.Roster.RetiredNumbers.Any(n => n < 1 || n > 99) ||
+                    club.Roster.RetiredNumbers.Distinct().Count() != club.Roster.RetiredNumbers.Count ||
+                    RosterManagement.Players(club.Roster).Any(p => p.Retired || club.Roster.RetiredNumbers.Contains(p.JerseyNumber)))
+                    throw new InvalidDataException("은퇴 또는 영구결번 선수단 정보가 일치하지 않습니다.");
+            }
             for (int i = 0; i < session.League.Seasons.Count; i++)
                 if (session.League.Seasons[i].Year != session.League.Futures.Seasons[i].Year)
                     throw new InvalidDataException("1군과 2군 시즌이 일치하지 않습니다.");
@@ -73,29 +81,37 @@ namespace BaseballDynasty
         }
 
         // 바이너리 + GZip. 저장 중의 참조 그래프는 메모리에서 구성하고 완성된 데이터만 디스크에 기록한다.
-        public static byte[] Encode(GameSession session)
+        public static byte[] Encode(GameSession session) => EncodeVersion(session, FormatVersion);
+#if UNITY_EDITOR
+        // 에디터 마이그레이션 점검용: v0.19 필드 구조의 테스트 페이로드만 생성한다.
+        public static byte[] EncodeLegacyForTest(GameSession session) => EncodeVersion(session, 1);
+#endif
+        private static byte[] EncodeVersion(GameSession session, int version)
         {
             ValidateSession(session);
             using var memory = new MemoryStream();
             using (var zip = new GZipStream(memory, CompressionLevel.Optimal, true))
             using (var writer = new BinaryWriter(zip, Encoding, true))
             {
-                writer.Write(FormatVersion);
-                SessionGraph.Write(writer, session);
+                writer.Write(version);
+                SessionGraph.Write(writer, session, version);
                 writer.Write(EndMarker);
             }
             if (memory.Length <= 0 || memory.Length > MaxPayload) throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
             return memory.ToArray();
         }
-        public static GameSession Decode(byte[] payload)
+        public static GameSession Decode(byte[] payload, int expectedVersion = 0)
         {
             if (payload == null || payload.Length <= 0 || payload.Length > MaxPayload) throw new InvalidDataException("저장 데이터 크기가 잘못되었습니다.");
             using var memory = new MemoryStream(payload, false);
             using var zip = new GZipStream(memory, CompressionMode.Decompress);
             using var reader = new BinaryReader(zip, Encoding, true);
-            if (reader.ReadInt32() != FormatVersion) throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
-            var session = SessionGraph.Read(reader);
+            int version = reader.ReadInt32();
+            if (!Supported(version) || (expectedVersion != 0 && expectedVersion != version))
+                throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
+            var session = SessionGraph.Read(reader, version);
             if (reader.ReadInt32() != EndMarker || zip.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
+            if (version == 1) session.UpgradeLegacyCareer();
             ValidateSession(session);
             return session;
         }
@@ -113,7 +129,8 @@ namespace BaseballDynasty
         private static void ReadHeader(BinaryReader reader, SaveSlotInfo slot)
         {
             if (reader.ReadUInt32() != Magic) throw new InvalidDataException("Baseball Dynasty 저장 파일이 아닙니다.");
-            if (reader.ReadInt32() != FormatVersion) throw new InvalidDataException("저장 버전이 현재 게임과 다릅니다.");
+            slot.Version = reader.ReadInt32();
+            if (!Supported(slot.Version)) throw new InvalidDataException("저장 버전이 현재 게임과 다릅니다.");
             slot.ClubName = SessionGraph.ReadText(reader);
             slot.OwnerName = SessionGraph.ReadText(reader);
             slot.Difficulty = SessionGraph.ReadText(reader);
@@ -242,7 +259,7 @@ namespace BaseballDynasty
                 if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
                 using (var sha = SHA256.Create())
                     if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
-                var loaded = Decode(payload);
+                var loaded = Decode(payload, info.Version);
                 if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
                     loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
                     throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");

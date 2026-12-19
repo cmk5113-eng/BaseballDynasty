@@ -67,6 +67,12 @@ namespace BaseballDynasty
         public int FirstAge, FirstServiceSeasons;
         public readonly Dictionary<string, int> PositionOuts = new();
         public int DhPA;
+        public Dictionary<int, ClubSeasonSplit> ClubSplits = new();
+        public ClubSeasonSplit ClubSplit(int clubId)
+        {
+            if (!ClubSplits.TryGetValue(clubId, out var split)) { split = new ClubSeasonSplit { ClubId = clubId }; ClubSplits.Add(clubId, split); }
+            return split;
+        }
         public void RecordPosition(string position, int outs, int pa)
         {
             if (string.IsNullOrEmpty(position)) return;
@@ -175,8 +181,8 @@ namespace BaseballDynasty
             if (game.AwayRuns > game.HomeRuns) { a.Wins++; h.Losses++; }
             else if (game.HomeRuns > game.AwayRuns) { h.Wins++; a.Losses++; }
             else { a.Ties++; h.Ties++; }
-            AddLines(game.Away.Id, game.AwayBatters, game.AwayPitchers);
-            AddLines(game.Home.Id, game.HomeBatters, game.HomePitchers);
+            AddLines(game.Away.Id, game.Date, game.AwayBatters, game.AwayPitchers);
+            AddLines(game.Home.Id, game.Date, game.HomeBatters, game.HomePitchers);
             game.Played = true;
             GamesPlayed++;
         }
@@ -191,15 +197,34 @@ namespace BaseballDynasty
             s.LastClubId = club;
             return s;
         }
-        private void AddLines(int club, List<BattingLine> batting, List<PitchingLine> pitching)
+        private void AddLines(int club, DateTime date, List<BattingLine> batting, List<PitchingLine> pitching)
         {
             foreach (var line in batting)
             {
                 var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line); s.RecordPosition(line.Position, pitching.Sum(p => p.Outs), line.PA);
+                s.ClubSplit(club).AddBatting(line, date, line.Player.JerseyNumber);
             }
             foreach (var line in pitching)
             {
                 var s = Get(line.Player, club); s.PitchingGames++; s.Pitching.Add(line);
+                s.ClubSplit(club).AddPitching(line, date, line.Player.JerseyNumber);
+            }
+        }
+        // 이전 세이브의 원본 박스스코어에서 구단별 실적만 재구성한다. 과거 등번호는 추정하지 않는다.
+        public void RebuildClubSplits()
+        {
+            foreach (var record in Players.Values) record.ClubSplits.Clear();
+            void AddClub(int clubId, BallGame game, List<BattingLine> bats, List<PitchingLine> arms)
+            {
+                foreach (var line in bats)
+                    if (Players.TryGetValue(line.Player, out var r)) r.ClubSplit(clubId).AddBatting(line, game.Date, 0);
+                foreach (var line in arms)
+                    if (Players.TryGetValue(line.Player, out var r)) r.ClubSplit(clubId).AddPitching(line, game.Date, 0);
+            }
+            foreach (var game in Schedule.Where(g => g.Played && !g.Forfeit))
+            {
+                AddClub(game.Away.Id, game, game.AwayBatters, game.AwayPitchers);
+                AddClub(game.Home.Id, game, game.HomeBatters, game.HomePitchers);
             }
         }
         private static List<BallGame> BuildSchedule(int year, IReadOnlyList<LeagueClub> clubs)
@@ -365,7 +390,7 @@ namespace BaseballDynasty
         }
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
         {
-            bool Eligible(PlayerData p) => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
+            bool Eligible(PlayerData p) => !p.Retired && p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
                 (Injuries == null || !Injuries.IsUnavailable(p, date)) &&
                 (!_lastGame.TryGetValue(p, out var last) || last != date);
             var available = (futures ? club.Roster.SecondTeam : club.Roster.FirstTeam).Where(Eligible).Distinct().ToList();

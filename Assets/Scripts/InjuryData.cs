@@ -152,7 +152,7 @@ namespace BaseballDynasty
 
         private InjuryEpisode MaybeInjure(PlayerData player, LeagueClub club, DateTime day, InjuryOrigin origin, bool firstTeam, float baseline)
         {
-            if (IsUnavailable(player, day) || player.ContractYears <= 0 || player.DraftEntrySeason > day.Year) return null;
+            if (player.Retired || IsUnavailable(player, day) || player.ContractYears <= 0 || player.DraftEntrySeason > day.Year) return null;
             if (_random.NextDouble() >= Risk(player, club.Id, day, baseline)) return null;
             var previous = LastAt(player, day);
             bool recent = previous != null && previous.ActualReturn.HasValue && (day - previous.ActualReturn.Value).Days < 60;
@@ -194,13 +194,13 @@ namespace BaseballDynasty
                 Cursor = Cursor.AddDays(1);
             }
             if (until == Cursor)
-                foreach (var item in History.Where(e => !e.MedicalReturn.HasValue))
+                foreach (var item in History.Where(e => !e.Player.Retired && !e.MedicalReturn.HasValue))
                     UpdateEstimate(item, CurrentClubId(item.Player), Cursor);
         }
         private void ProcessDay(DateTime day)
         {
             // 복귀 예정 선수를 감독이 재평가한다. 단순 복귀가 자동 1군 고정은 아니다.
-            var returnees = new HashSet<int>(History.Where(e => e.ActualReturn.HasValue && e.ActualReturn.Value == day)
+            var returnees = new HashSet<int>(History.Where(e => !e.Player.Retired && e.ActualReturn.HasValue && e.ActualReturn.Value == day)
                 .Select(e => CurrentClubId(e.Player)).Where(id => id >= 0));
             foreach (var club in _clubs)
             {
@@ -227,7 +227,7 @@ namespace BaseballDynasty
             }
 
             // 실제 회복일은 하루 재활이 끝난 다음 날. 당일 경기는 아직 출전할 수 없다.
-            foreach (var injury in History.Where(e => !e.MedicalReturn.HasValue && e.Start <= day).ToList())
+            foreach (var injury in History.Where(e => !e.Player.Retired && !e.MedicalReturn.HasValue && e.Start <= day).ToList())
             {
                 int clubId = CurrentClubId(injury.Player);
                 injury.RemainingWork = Math.Max(0f, injury.RemainingWork - Rate(injury, clubId, day));

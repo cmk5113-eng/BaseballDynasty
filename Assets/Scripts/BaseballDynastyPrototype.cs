@@ -133,6 +133,7 @@ namespace BaseballDynasty
         public readonly BusinessData Business;
         public readonly FacilityData Facilities;
         public readonly InjuryData Injuries;
+        public CareerData Career = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -151,6 +152,13 @@ namespace BaseballDynasty
             Injuries = new InjuryData(League, RosterManagement, Staff, Facilities, Calendar.CurrentDate);
             League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
             RosterManagement.Futures = League.Futures;
+        }
+
+        public void UpgradeLegacyCareer()
+        {
+            Career ??= new CareerData();
+            Career.LastProcessedSeason = Calendar.CurrentDate.Month == 12 ? Calendar.CurrentDate.Year : Calendar.CurrentDate.Year - 1;
+            foreach (var season in League.Seasons.Concat(League.Futures.Seasons)) season.RebuildClubSplits();
         }
     }
 
@@ -395,7 +403,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.19", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.20", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -686,6 +694,8 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "구단 현황", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "구단 역사 / 통산 기록", _session.ClubColor, _white,
+                new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenCareerCenter);
             RuntimeUI.Label(main.transform, "현재 구단의 규모, 재무 상태와 시즌 목표를 한눈에 확인합니다.", 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
@@ -2045,6 +2055,8 @@ namespace BaseballDynasty
                 body += "\n\n[정규시즌 기록] " + (player.IsPitcher ? seasonRecord.PitchingGames + "경기 / " + seasonRecord.Pitching.IP + "이닝 / ERA " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.ERA.ToString("0.00")) + " / WHIP " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.WHIP.ToString("0.00")) :
                     seasonRecord.BattingGames + "경기 / " + seasonRecord.Batting.PA + "타석 / OPS " + seasonRecord.Batting.OPS.ToString("0.000") + " / ~wRC+ " + _session.League.Current.ApproxWrcPlus(seasonRecord.Batting));
             }
+            var careerTotals = CareerData.Totals(_session.League, player);
+            body += "\n\n[1군 통산] " + (careerTotals.Played ? careerTotals.Seasons + "시즌 / " + careerTotals.Brief : "기록 없음");
             var futuresRecord = _session.League.Futures.ForYear(_session.Calendar.CurrentDate.Year)?.Record(player);
             body += "\n\n[퓨처스리그 기록] " + FuturesRecordSummary(futuresRecord) + "\n최근 60일 감독 평가: " + _session.League.Futures.FormLabel(player, _session.Calendar.CurrentDate);
             var currentPostseason = _session.League.Current.Postseason;
@@ -2074,7 +2086,9 @@ namespace BaseballDynasty
                 new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.95f), Vector2.zero, Vector2.zero);
+                new Vector2(0.06f, 0.84f), new Vector2(0.72f, 0.95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
+                new Vector2(0.74f, 0.855f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
 
             var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f),
                 Vector2.zero, Vector2.zero, Mathf.Max(820f, body.Split('\n').Sum(line => Mathf.Max(1, Mathf.CeilToInt(line.Length / 46f))) * 30f));
@@ -2172,11 +2186,12 @@ namespace BaseballDynasty
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
             string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
-            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName);
+            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName, _session.Career, _session.League);
             string draftSummary = _session.Draft.Advance(milestone.Date);
             var completedSeason = _session.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
                 _session.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
+            string careerSummary = _session.Career.ProcessSeasonEnd(_session, milestone.Date);
             _session.RosterManagement.ReviewAll(milestone.Date);
             string saveMessage = AutoSaveReport();
 
@@ -2243,7 +2258,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + nextStep + saveMessage, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();
