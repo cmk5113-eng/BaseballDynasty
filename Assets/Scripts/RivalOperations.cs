@@ -90,19 +90,66 @@ namespace BaseballDynasty
         public RivalMove LastRelease(PlayerData p) => Moves.LastOrDefault(x => x.Player == p && x.Kind == "재계약 포기" &&
             p.LastRosterMovement == x.Date.ToString("yyyy-MM-dd") + " 재계약 포기");
 
+        // Decisions use public standings, estimated talent and cash, not the owner's hidden player ratings.
+        // A season with fewer than 40 games is too noisy for a competitive strategy change.
+        public static string ChooseStrategy(string current, float cash, int games, int rank,
+            float gamesBehindFifth, float winPct, float runDiffPerGame, bool seasonEnd)
+        {
+            if (cash < 30f) return "리빌딩";
+            if (seasonEnd)
+                return rank >= 8 ? "리빌딩" : rank <= 4 ? "우승 도전" : "균형 운영";
+            if (games < 40) return current;
+            // Separate entry and exit thresholds reduce monthly strategy oscillation.
+            if (current == "우승 도전" && rank <= 6 && gamesBehindFifth <= 3f && winPct >= .46f)
+                return current;
+            if (current == "리빌딩" && (gamesBehindFifth > 3f || winPct < .48f || cash < 45f))
+                return current;
+            if (rank <= 4 && winPct >= .52f && runDiffPerGame >= -.15f && cash >= 55f)
+                return "우승 도전";
+            if (rank >= 8 && gamesBehindFifth >= 7f && winPct < .44f && runDiffPerGame < -.30f)
+                return "리빌딩";
+            return "균형 운영";
+        }
+
+        public static string FinancialHealth(TradeClub club)
+        {
+            if (club.CashEok < Reserve) return "위기";
+            if (club.CashEok < 30f) return "긴축";
+            if (club.CashEok < 55f) return "주의";
+            return "안정";
+        }
+
+        public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet)
+        {
+            float flexibility = Clamp((club.CashEok - 55f) * .10f, -22f, 24f);
+            float target = annualMargin * .86f + flexibility +
+                (club.Strategy == "우승 도전" ? 12f : club.Strategy == "리빌딩" ? -10f : 2f);
+            // Keep a buffer for upcoming operating losses; never cancel existing contracts.
+            float projectedCash = club.CashEok + Math.Min(0f, recentMonthlyNet) * 3f;
+            if (projectedCash < 30f) target -= Clamp(30f - projectedCash, 0f, 30f);
+            if (club.CashEok < Reserve) target = Math.Min(target, 65f);
+            return Math.Max(Payroll(club), Clamp(target, FinanceData.CompetitiveBalanceFloorEok, FinanceData.CompetitiveBalanceThresholdEok));
+        }
+
+        private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
+            => Players(club).Count(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year &&
+                Role(p) == role && (s.Injuries == null || !s.Injuries.IsUnavailable(p, date)));
+
         private void Replan(GameSession session, DateTime date)
         {
             var season = session.League.Seasons.LastOrDefault(x => x.Postseason?.Complete == true);
             int completedYear = season?.Year ?? date.Year - 1;
             bool newSeason = completedYear > LastStrategySeason;
             var ranking = season?.FinalSeasonOrder();
+            var current = session.League.Current;
+            var liveRanking = current != null && current.Year == date.Year ? current.Ranked() : null;
             foreach (var team in session.League.Clubs.Skip(1))
             {
                 var club = team.Rival;
                 if (newSeason && season != null)
                 {
                     int rank = ranking.FindIndex(x => x.Club.Id == team.Id) + 1;
-                    string strategy = club.CashEok < 30f || rank >= 8 ? "리빌딩" : rank <= 4 ? "우승 도전" : "균형 운영";
+                    string strategy = ChooseStrategy(club.Strategy, club.CashEok, 144, rank, 0f, 0f, 0f, true);
                     if (strategy != club.Strategy)
                     {
                         Record(date, team.Id, "전략 변경", club.Strategy + " → " + strategy + " (" + rank + "위)");
@@ -117,23 +164,46 @@ namespace BaseballDynasty
                     }
                 }
 
+                // Reassess during the season, but not immediately after the final annual review.
+                if ((!newSeason || season == null) && liveRanking != null && date.Month >= 5 && date.Month <= 8)
+                {
+                    var standing = current.Standings[team.Id];
+                    var fifth = liveRanking[Math.Min(4, liveRanking.Count - 1)];
+                    int rank = liveRanking.FindIndex(x => x.Club.Id == team.Id) + 1;
+                    float gap = ((fifth.Wins - standing.Wins) + (standing.Losses - fifth.Losses)) / 2f;
+                    float diff = standing.RunDiff / (float)Math.Max(1, standing.Games);
+                    string next = ChooseStrategy(club.Strategy, club.CashEok, standing.Games, rank, gap, standing.WinPct, diff, false);
+                    if (next != club.Strategy)
+                    {
+                        Record(date, team.Id, "시즌 중 전략 변경", club.Strategy + " → " + next +
+                            " / " + rank + "위, 5위와 " + gap.ToString("+0.0;-0.0;0.0") + "경기");
+                        club.Strategy = next;
+                    }
+                }
+                else if (club.CashEok < 30f && club.Strategy != "리빌딩")
+                {
+                    Record(date, team.Id, "재정 긴축", club.Strategy + " → 리빌딩 / 현금 부족");
+                    club.Strategy = "리빌딩";
+                }
+
                 var history = Reports.Where(r => r.ClubId == team.Id).Reverse().Take(12).ToList();
                 float annualMargin = history.Count == 0 ? 105f :
                     (history.Sum(r => r.RevenueEok - r.OtherExpenseEok) + (12 - history.Count) * 8.75f);
-                float flexibility = Clamp((club.CashEok - 55f) * .10f, -22f, 24f);
-                float target = annualMargin * .86f + flexibility +
-                    (club.Strategy == "우승 도전" ? 12f : club.Strategy == "리빌딩" ? -10f : 2f);
-                if (club.CashEok < Reserve) target = Math.Min(target, 65f);
-                club.PayrollBudgetEok = Math.Max(Payroll(club), Clamp(target, FinanceData.CompetitiveBalanceFloorEok, FinanceData.CompetitiveBalanceThresholdEok));
+                float recentNet = history.Count == 0 ? 0f : history.Take(3).Average(r => r.NetEok);
+                club.PayrollBudgetEok = PayrollTarget(club, annualMargin, recentNet);
 
                 // Rank weakness using active depth and estimated quality of rotation/starting roles.
                 club.PriorityPosition = Roles.OrderBy(role =>
                 {
-                    var fitting = Players(club).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year && Role(p) == role).ToList();
+                    var fitting = Players(club).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year && Role(p) == role &&
+                        (session.Injuries == null || !session.Injuries.IsUnavailable(p, date))).ToList();
                     int slots = StarterSlots(role);
                     var scores = fitting.Select(p => Estimate(p, club)).OrderByDescending(x => x).Take(slots).ToList();
                     float quality = (scores.Sum() + Math.Max(0, slots - scores.Count) * 42f) / slots;
-                    return quality - Math.Max(0, MinRole(role) - fitting.Count) * 4.5f;
+                    float shortage = Math.Max(0, MinRole(role) - fitting.Count) * 4.5f;
+                    float youth = club.Strategy == "리빌딩" && fitting.Count > 0 ?
+                        Math.Max(0f, (float)fitting.Average(p => p.Age) - 28f) * 1.2f : 0f;
+                    return quality - shortage - youth;
                 }).First();
             }
             if (newSeason) LastStrategySeason = completedYear;
@@ -148,6 +218,8 @@ namespace BaseballDynasty
             if (club.Strategy == "우승 도전") interest += .05f;
             if (club.Strategy == "리빌딩") interest += p.Age <= 28 ? .07f : p.Age >= 33 ? -.17f : -.05f;
             if (club.CashEok < 45f) interest -= .10f;
+            if (club.Strategy == "리빌딩" && p.Age >= 32 && candidate.Asking.Years >= 3) interest -= .08f;
+            if (club.PayrollBudgetEok - Payroll(club) < candidate.Asking.SalaryEok) interest -= .10f;
             if (RoleCount(club, Role(p)) < MinRole(Role(p))) interest += .07f;
             return Clamp(interest, .65f, 1.20f);
         }
@@ -196,7 +268,9 @@ namespace BaseballDynasty
             // An unsettled player may be a reasonable outgoing candidate; new teams do not inherit that dispute.
             if (Players(club).Contains(p) && ClubhouseData.Profile(p).TradeRequest) quality -= 3f;
             float age = club.Strategy == "리빌딩" ? (29 - p.Age) * .65f : (p.Age <= 32 ? 0f : -(p.Age - 32) * .4f);
-            return quality + age + (Role(p) == club.PriorityPosition ? 6f : 0f) +
+            float costWeight = club.Strategy == "리빌딩" || club.CashEok < 55f ? 1.5f : .65f;
+            float cost = (p.SalaryEok + p.FAAnnualOptionEok) * costWeight;
+            return quality + age - cost + (Role(p) == club.PriorityPosition ? 6f : 0f) +
                 Math.Max(0, MinRole(Role(p)) - RoleCount(club, Role(p))) * 2.5f;
         }
 
@@ -205,8 +279,10 @@ namespace BaseballDynasty
             var club = team.Rival;
             int count = RosterManagement.DomesticCount(club.Roster);
             int target = date.Month <= 3 ? (club.Strategy == "리빌딩" ? 53 : 55) : 46;
-            if (count >= Math.Min(target, RosterManagement.DomesticLimit) || s.Tryouts.Candidates.Count <= 4) return false;
+            bool emergency = AvailableDepth(s, club, club.PriorityPosition, date) < StarterSlots(club.PriorityPosition);
+            if (count >= RosterManagement.DomesticLimit || (!emergency && count >= target) || s.Tryouts.Candidates.Count <= 4) return false;
             var c = s.Tryouts.Candidates.Where(x => !x.Player.Retired && !x.Player.IsForeignPlayer &&
+                (count < target || Role(x.Player) == club.PriorityPosition) &&
                 (s.Injuries == null || !s.Injuries.IsUnavailable(x.Player, date)))
                 .Select(x => new { Candidate = x, Salary = s.Tryouts.GetNegotiatedSalary(x, club.Negotiation) })
                 .Where(x => CanAfford(club, x.Salary, x.Salary * .2f))
@@ -284,14 +360,14 @@ namespace BaseballDynasty
             if (LastActionMonth == month) return "";
             LastActionMonth = month;
             Replan(session, date);
-            if (date.Month <= 3 || date.Month == 7)
+            if (date.Month <= 7)
             {
                 // Shared recruitment market: leave a minimum assortment available for the owner's club.
                 var usedNames = new HashSet<string>(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name)
                     .Concat(CareerData.KnownPlayers(session.League).Select(p => p.Name))
                     .Concat(session.FreeAgents.Candidates.Select(c => c.Player.Name)).Concat(session.Career.Retirements.Select(r => r.Player.Name)));
                 if (session.Tryouts.Candidates.Count < 10) session.Tryouts.Restock(usedNames);
-                if (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4)
+                if ((date.Month <= 3 || date.Month == 7) && (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4))
                     session.ForeignMarket.Restock(usedNames);
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();
                 foreach (var team in teams)
@@ -300,7 +376,7 @@ namespace BaseballDynasty
                     if (date.Month <= 3 && team.Rival.CashEok >= 30f) SignForeign(session, team, date);
                 }
             }
-            if (date.Month == 1 || date.Month == 2 || date.Month == 7 || date.Month == 11) TrySwap(session, date);
+            if (date.Month <= 7 || date.Month == 11) TrySwap(session, date);
             var current = Moves.Where(m => m.Date == date).ToList();
             return current.Count == 0 ? "" : "\n\n상대 구단 운영: " + current.Count + "건 (이적시장 → 상대 구단 운영 센터)";
         }

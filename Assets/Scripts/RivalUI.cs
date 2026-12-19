@@ -17,7 +17,7 @@ namespace BaseballDynasty
         {
             var dialog = RosterDialog("RivalOperations", .075f, .055f);
             TradeLabel(dialog.transform, "상대 구단 운영 센터", 38, _white, .035f, .91f, .96f, .985f, true);
-            TradeLabel(dialog.transform, "리그의 경쟁 구단 9개 · 실제 시뮬레이션 결과에 따라 전략과 시장 행동 변화", 22, _muted, .035f, .855f, .96f, .91f);
+            TradeLabel(dialog.transform, "리그의 경쟁 구단 9개 · 성적·재정·부상에 따른 월별 전략 및 영입 판단", 22, _muted, .035f, .855f, .96f, .91f);
             string[] tabs = { "구단 전략", "월별 재정", "선수단 변동" };
             for (int i = 0; i < tabs.Length; i++)
             {
@@ -43,8 +43,8 @@ namespace BaseballDynasty
 
         private void DrawRivalStrategies(Transform parent)
         {
-            TradeLabel(parent, "구단을 선택하면 월별 재정으로 이동합니다. 연봉 예산은 경쟁 구단 추정 운용 목표입니다.", 21, _muted, .035f, .70f, .965f, .755f);
-            string[] headers = { "구단", "순위", "운영 전략", "우선 보강", "국내 인원", "평균 나이", "연봉/예산(억)", "보유 현금(억)" };
+            TradeLabel(parent, "구단 선택 → 월별 재정. 연봉 예산은 현금 및 최근 손익을 반영한 운용 목표입니다.", 21, _muted, .035f, .70f, .965f, .755f);
+            string[] headers = { "구단", "순위", "운영 전략", "우선 보강", "국내 인원", "평균 나이", "연봉/예산(억)", "현금 / 상태" };
             float[] borders = { 0, .18f, .25f, .39f, .49f, .59f, .69f, .85f, 1f };
             var content = CareerTable(parent, headers, borders, 9);
             var ranked = _session.League.Current.Ranked();
@@ -56,7 +56,7 @@ namespace BaseballDynasty
                 var row = LeagueRow(content, id - 1, false, () => { _rivalFocus = id; _rivalTab = 1; ShowRivalCenter(); });
                 LeagueColumns(row.transform, new[] { c.Name, _session.League.Current.Standings[id].Games == 0 ? "-" : rank + "위",
                     c.Strategy, c.PriorityPosition, RosterManagement.DomesticCount(c.Roster) + "명", RivalOperations.MeanAge(c).ToString("0.0"),
-                    RivalOperations.Payroll(c).ToString("0.0") + " / " + c.PayrollBudgetEok.ToString("0.0"), c.CashEok.ToString("0.0") }, borders);
+                    RivalOperations.Payroll(c).ToString("0.0") + " / " + c.PayrollBudgetEok.ToString("0.0"), c.CashEok.ToString("0.0") + " / " + RivalOperations.FinancialHealth(c) }, borders);
             }
         }
 

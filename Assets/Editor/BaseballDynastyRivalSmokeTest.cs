@@ -15,11 +15,22 @@ public static class BaseballDynastyRivalSmokeTest
     [MenuItem("Baseball Dynasty/Tests/Rival Operations")]
     public static void Run()
     {
+        Check(RivalOperations.ChooseStrategy("균형 운영", 100f, 20, 1, -5f, .65f, 2f, false) == "균형 운영", "초반 표본 보호");
+        Check(RivalOperations.ChooseStrategy("균형 운영", 100f, 70, 2, -5f, .58f, .8f, false) == "우승 도전", "시즌 중 경쟁 전환");
+        Check(RivalOperations.ChooseStrategy("우승 도전", 100f, 70, 6, 1f, .49f, -.1f, false) == "우승 도전", "전략 유지 구간");
+        Check(RivalOperations.ChooseStrategy("균형 운영", 100f, 70, 9, 10f, .39f, -.8f, false) == "리빌딩", "시즌 중 리빌딩");
+        Check(RivalOperations.ChooseStrategy("우승 도전", 20f, 70, 1, -8f, .65f, 1f, false) == "리빌딩", "재정 긴축 우선");
         var s = new GameSession();
         var rival = s.Trades.Clubs[0];
         var ownerPlayers = RosterManagement.Players(s.Roster).ToArray();
         float ownerCash = s.Finance.CashEok;
         float rivalCash = rival.CashEok;
+        rival.CashEok = 45f;
+        float stableBudget = RivalOperations.PayrollTarget(rival, 150f, 0f);
+        float stressedBudget = RivalOperations.PayrollTarget(rival, 150f, -15f);
+        Check(stressedBudget <= stableBudget && stressedBudget >= RivalOperations.Payroll(rival), "적자 전망 및 계약 보존");
+        Check(RivalOperations.FinancialHealth(rival) == "주의", "재정 상태");
+        rival.CashEok = rivalCash;
         var from = new DateTime(2027, 1, 1);
         var to = from.AddMonths(1);
 
