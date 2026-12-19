@@ -180,7 +180,7 @@ namespace BaseballDynasty
             bool peakSeason = month >= 4 && month <= 9;
 
             float ticketRevenue = regularSeason ? (peakSeason ? 11.5f : 7.0f) : 0.8f;
-            float broadcastingRevenue = 6.5f;
+            float broadcastingRevenue = 6.5f + (Business?.LocalMediaMonthly(year) ?? 0f);
             float sponsorshipRevenue = 5.5f;
             float merchandiseRevenue = regularSeason ? 3.5f : 2.2f;
 

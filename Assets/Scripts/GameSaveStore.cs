@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 15;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == FormatVersion;
+        public const int FormatVersion = 16;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -99,6 +99,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV12ForTest(GameSession session) => EncodeVersion(session, 12);
         public static byte[] EncodeV13ForTest(GameSession session) => EncodeVersion(session, 13);
         public static byte[] EncodeV14ForTest(GameSession session) => EncodeVersion(session, 14);
+        public static byte[] EncodeV15ForTest(GameSession session) => EncodeVersion(session, 15);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {
