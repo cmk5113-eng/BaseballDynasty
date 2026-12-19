@@ -140,6 +140,7 @@ namespace BaseballDynasty
         public OwnerBoardData Board = new();
         public ScoutingData Scouting = new();
         public GmDelegation Delegation = new();
+        public InternationalData International = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -2176,6 +2177,7 @@ namespace BaseballDynasty
             string newsSummary = _session.Newsroom.Advance(_session, previousDate, milestone.Date, leagueReport);
             string boardSummary = _session.Board.Advance(_session, previousDate, milestone.Date);
             string delegationSummary = _session.Delegation.Advance(_session);
+            string internationalSummary = _session.International.Advance(_session,previousDate,milestone.Date);
             string saveMessage = AutoSaveReport();
 
             string financeSummary = "";
@@ -2241,7 +2243,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + boardSummary + delegationSummary + nextStep + saveMessage, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + boardSummary + delegationSummary + internationalSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();

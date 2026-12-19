@@ -85,7 +85,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(main.transform, "주요 일정", _panel2, _white,
                 new Vector2(0.79f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowSeasonMilestones);
 
-            string[] tabs = _viewFutures ? new[] { "권역 순위", "우리 경기", "타자 기록", "투수 기록", "유망주" } : new[] { "팀 순위", "우리 경기", "타자 기록", "투수 기록", "가을야구", "시상식" };
+            string[] tabs = _viewFutures ? new[] { "권역 순위", "우리 경기", "타자 기록", "투수 기록", "유망주" } : new[] { "팀 순위", "우리 경기", "타자 기록", "투수 기록", "가을야구", "시상식", "국제대회" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int index = i; float width = 0.93f / tabs.Length; float x = 0.035f + i * width;
@@ -99,7 +99,8 @@ namespace BaseballDynasty
             else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
             else if (_viewFutures) DrawFuturesProspects(main.transform, season);
             else if (_leagueTab == 4) DrawPlayoff(main.transform, season);
-            else DrawAwards(main.transform, season);
+            else if (_leagueTab == 5) DrawAwards(main.transform, season);
+            else DrawInternational(main.transform);
         }
 
         private void LeagueColumns(Transform parent, string[] values, float[] boundaries, bool header = false, Color? color = null)
