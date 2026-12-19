@@ -43,6 +43,7 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 10 && type == typeof(RosterManagement) && field.Name == nameof(RosterManagement.Development)) return false;
             if (version < 9 && type == typeof(GameSession) && field.Name == nameof(GameSession.Scouting)) return false;
             if (version < 8 && type == typeof(FinanceData) && field.Name == nameof(FinanceData.Budget)) return false;
             if (version < 7 && type == typeof(GameSession) && field.Name == nameof(GameSession.Board)) return false;
@@ -282,6 +283,7 @@ namespace BaseballDynasty
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version < 10 && value is RosterManagement oldDevelopment) oldDevelopment.Development = new DevelopmentData();
                 if (_version < 9 && value is GameSession oldScouting) oldScouting.Scouting = new ScoutingData();
                 if (_version < 8 && value is FinanceData oldFinance) oldFinance.Budget = new BudgetData();
                 if (_version < 7 && value is GameSession oldBoard) oldBoard.Board = new OwnerBoardData();

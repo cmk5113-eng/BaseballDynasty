@@ -27,6 +27,7 @@ namespace BaseballDynasty
         private readonly FinanceData _finance;
         private readonly TryoutMarket _tryouts;
         public DevelopmentPolicy Policy = DevelopmentPolicy.Balanced;
+        public DevelopmentData Development = new();
         public readonly List<RosterActionRecord> History = new();
 
         public RosterManagement(RosterData own, TradeMarket trade, StaffData staff, FinanceData finance, TryoutMarket tryouts, DateTime start)
@@ -113,7 +114,7 @@ namespace BaseballDynasty
             }
         }
 
-        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive, float developmentMultiplier = 1f, float recoveryBonus = 0f)
+        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive, float developmentMultiplier = 1f, float recoveryBonus = 0f, float extraLoad = 0f)
         {
             EnsurePotential(p);
             int[] stats = Stats(p);
@@ -146,7 +147,7 @@ namespace BaseballDynasty
                 }
             }
             SetStats(p, stats);
-            float load = competitive && firstTeam ? 17f : 7f;
+            float load = (competitive && firstTeam ? 17f : 7f) + extraLoad;
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) load += 5f;
             if (policy == DevelopmentPolicy.Recovery) load -= 7f;
             float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f + recoveryBonus;
@@ -171,6 +172,7 @@ namespace BaseballDynasty
 
         public string AdvanceBetween(DateTime from, DateTime to)
         {
+            Development.Prune(this);
             int improved = 0, declined = 0, promoted = 0, demoted = 0;
             int medical = _staff.GetByRole(StaffRole.MedicalDirector)?.Medical ?? 45;
             var cursor = from;
@@ -202,9 +204,18 @@ namespace BaseballDynasty
                     float growthBoost = (_finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f) * (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f);
                     float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
                     int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
-                    if (healthyDays <= 0) { p.LatestTrainingReport = Injuries != null && Injuries.IsUnavailable(p, end) ? "치료·재활 중" : "재활 종료 · 감독 복귀 검토"; continue; }
-                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive, growthBoost, recovery);
+                    var intensity = Development.Effective(p);
+                    string before = p.GetVisibleSummary();
+                    if (healthyDays <= 0)
+                    {
+                        p.LatestTrainingReport = Injuries != null && Injuries.IsUnavailable(p, end) ? "치료·재활 중" : "재활 종료 · 감독 복귀 검토";
+                        Development.Record(p, cursor, end, 0, intensity, before);
+                        continue;
+                    }
+                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive,
+                        growthBoost * DevelopmentData.GrowthFactor(intensity), recovery, DevelopmentData.LoadDelta(intensity));
                     if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
+                    Development.Record(p, cursor, end, healthyDays, intensity, before);
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
                 }

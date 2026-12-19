@@ -61,6 +61,8 @@ namespace BaseballDynasty
                 new Vector2(0.67f, 0.12f), new Vector2(0.95f, 0.22f), Vector2.zero, Vector2.zero, ShowRosterHistory);
             RuntimeUI.Button(dialog.transform, "퓨처스리그", _panel2, _white,
                 new Vector2(0.05f, 0.025f), new Vector2(0.33f, 0.10f), Vector2.zero, Vector2.zero, OpenFutures);
+            RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white,
+                new Vector2(0.36f, 0.025f), new Vector2(0.64f, 0.10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => ShowRoster());
         }
@@ -85,10 +87,11 @@ namespace BaseballDynasty
                 var button = RuntimeUI.Button(dialog.transform, choices[i],
                     player.TrainingFocus == i ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.19f), new Vector2(x + 0.168f, 0.30f), Vector2.zero, Vector2.zero,
-                    () => { player.TrainingFocus = focus; ShowPlayerTraining(player); });
+                    () => { player.TrainingFocus = focus; AutoSaveReport(); ShowPlayerTraining(player); });
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
-            TradeLabel(dialog.transform, player.LastRosterMovement + " · 성장 상한 비공개", 20, _muted, 0.05f, 0.10f, 0.45f, 0.18f);
+            RuntimeUI.Button(dialog.transform, "훈련 강도·이력", _panel2, _white,
+                new Vector2(0.05f, 0.04f), new Vector2(0.42f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDevelopmentProgram(player));
             var move = RuntimeUI.Button(dialog.transform, _session.Roster.FirstTeam.Contains(player) ? "강등 검토 요청" : "승격 검토 요청", _session.ClubColor, _white,
                 new Vector2(0.45f, 0.04f), new Vector2(0.73f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 {
