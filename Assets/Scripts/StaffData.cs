@@ -25,6 +25,7 @@ namespace BaseballDynasty
         public float SalaryEok;
         public int ContractYears;
         public int LastTrainingYear = -1;
+        public int LastRewardYear;
 
         public int Leadership;
         public int Negotiation;
@@ -237,6 +238,28 @@ namespace BaseballDynasty
         public void Fire(StaffMember staff)
         {
             Members.Remove(staff);
+        }
+
+        public static string Department(StaffRole role) => role switch
+        {
+            StaffRole.GeneralManager => "경영·운영",
+            StaffRole.Manager or StaffRole.BenchCoach or StaffRole.PitchingCoach or StaffRole.HittingCoach => "현장·코칭",
+            StaffRole.ScoutingDirector or StaffRole.AnalyticsDirector => "스카우팅·분석",
+            _ => "육성·의료"
+        };
+
+        public static float RewardCost(StaffMember staff) => Math.Max(0.05f, (float)Math.Round(staff.SalaryEok * 0.10f, 2));
+        public static float RenewalSalary(StaffMember staff, int year) =>
+            (float)Math.Round(staff.SalaryEok * (staff.LastRewardYear == year || staff.LastRewardYear == year - 1 ? 1.02f : 1.05f), 2);
+
+        public string Reward(StaffMember staff, FinanceData finance, DateTime date)
+        {
+            if (staff == null || !Members.Contains(staff) || staff.ContractYears <= 0) return "재직 중인 계약 직원만 포상할 수 있습니다.";
+            if (staff.LastRewardYear == date.Year) return "이번 시즌에 이미 포상했습니다.";
+            if (!finance.TrySpend(RewardCost(staff), date, BudgetCategory.FrontOffice, "직원 포상: " + staff.Name + " (" + staff.RoleLabel + ")"))
+                return "포상금을 지급할 현금이 부족합니다.";
+            staff.LastRewardYear = date.Year;
+            return null;
         }
 
         public void Renew(StaffMember staff, float newSalary, int years)

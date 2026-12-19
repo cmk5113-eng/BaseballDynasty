@@ -1468,9 +1468,8 @@ namespace BaseballDynasty
             RuntimeUI.Button(main.transform, "인사 관리", _session.ClubColor, _white,
                 new Vector2(0.68f, 0.035f), new Vector2(0.81f, 0.105f), Vector2.zero, Vector2.zero,
                 ShowHiringMarket);
-            RuntimeUI.Button(main.transform, "직원 연수 안내", _panel2, _white,
-                new Vector2(0.825f, 0.035f), new Vector2(0.965f, 0.105f), Vector2.zero, Vector2.zero,
-                () => ShowModal("직원 연수", "직원 상세 화면에서 연수를 실행할 수 있습니다.\n직원당 한 시즌에 한 번 가능하며 0.5억이 소요됩니다.", "확인"));
+            RuntimeUI.Button(main.transform, "조직 / 인사", _panel2, _white,
+                new Vector2(0.825f, 0.035f), new Vector2(0.965f, 0.105f), Vector2.zero, Vector2.zero, OpenPersonnelCenter);
         }
 
         private void ShowHiringMarket()
@@ -1701,7 +1700,7 @@ namespace BaseballDynasty
             string trainingLabel = staff.LastTrainingYear == _session.Calendar.CurrentDate.Year ? "이번 시즌 연수 완료" : "연수 가능";
 
             string body =
-                staff.RoleLabel + "  ·  " + staff.Age + "세" +
+                StaffData.Department(staff.Role) + " / " + staff.RoleLabel + "  ·  " + staff.Age + "세" +
                 "\n연봉 " + FormatMoney(staff.SalaryEok) + "  ·  " + contractLabel +
                 "\n\n[주요 능력]\n" +
                 "리더십 " + staff.GetGrade(staff.Leadership) +
@@ -1714,7 +1713,7 @@ namespace BaseballDynasty
                 "     메디컬 " + staff.GetGrade(staff.Medical) +
                 "\n\n[성향]\n" + staff.Style +
                 "\n\n[업무 평가]\n" + staff.GetScoutingComment() +
-                "\n\n연수 상태: " + trainingLabel +
+                "\n\n연수 상태: " + trainingLabel + " / 포상: " + (staff.LastRewardYear == _session.Calendar.CurrentDate.Year ? "완료" : "가능") +
                 "\n※ 직원 연봉은 재무에 반영됩니다. 연수로 핵심 능력을 성장시킬 수 있고, 재계약·해고·교체도 가능합니다.";
 
             ShowStaffActionModal(staff, body);
@@ -1734,6 +1733,8 @@ namespace BaseballDynasty
             RuntimeUI.Label(dialog.transform, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 new Vector2(0.05f, 0.17f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(dialog.transform, "포상 " + ExactEok(StaffData.RewardCost(staff)), _panel2, _white,
+                new Vector2(0.05f, 0.045f), new Vector2(0.31f, 0.13f), Vector2.zero, Vector2.zero, () => RewardStaff(staff));
             RuntimeUI.Button(dialog.transform, "연수 0.5억", _panel2, _white,
                 new Vector2(0.33f, 0.045f), new Vector2(0.50f, 0.13f), Vector2.zero, Vector2.zero,
                 () => TrainStaff(staff));
@@ -1769,6 +1770,7 @@ namespace BaseballDynasty
             }
 
             string improved = _session.Staff.Train(staff, year);
+            AutoSaveReport();
             ShowFrontOffice();
             ShowModal("직원 연수 완료",
                 staff.Name + "의 연수가 완료되었습니다.\n" + improved + "\n비용: 0.5억",
@@ -1777,7 +1779,7 @@ namespace BaseballDynasty
 
         private void RenewStaff(StaffMember staff)
         {
-            float newSalary = staff.SalaryEok * 1.05f;
+            float newSalary = StaffData.RenewalSalary(staff, _session.Calendar.CurrentDate.Year);
             float signingBonus = newSalary * 0.25f;
 
             if (!_session.Finance.TrySpend(signingBonus, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 재계약"))
@@ -1787,6 +1789,7 @@ namespace BaseballDynasty
             }
 
             _session.Staff.Renew(staff, newSalary, 2);
+            AutoSaveReport();
             ShowFrontOffice();
             ShowModal("재계약 완료",
                 staff.Name + "과 2년 재계약했습니다.\n새 연봉: " + FormatMoney(newSalary) +

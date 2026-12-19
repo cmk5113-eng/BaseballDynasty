@@ -43,6 +43,7 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 13 && type == typeof(StaffMember) && field.Name == nameof(StaffMember.LastRewardYear)) return false;
             if (version < 12 && type == typeof(RosterManagement) && (field.Name == nameof(RosterManagement.SalaryNegotiations) || field.Name == nameof(RosterManagement.RenewalLeague))) return false;
             if (version < 11 && type == typeof(RosterManagement) && (field.Name == nameof(RosterManagement.PitchingPriority) || field.Name == nameof(RosterManagement.HittingPriority))) return false;
             if (version < 10 && type == typeof(RosterManagement) && field.Name == nameof(RosterManagement.Development)) return false;
