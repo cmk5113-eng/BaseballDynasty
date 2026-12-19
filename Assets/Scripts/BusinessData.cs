@@ -341,6 +341,7 @@ namespace BaseballDynasty
                 if (FanPolicy == FanStrategy.Family && weekend) demand += .055f;
                 if (FanPolicy == FanStrategy.Digital) demand += .015f;
             }
+            demand += RivalryData.DemandBonus(_league,home.ClubId,away.ClubId,game.Date);
             float elasticity = price > 13000 ? 1.15f : 0.65f;
             demand *= (float)Math.Pow(13000f / Math.Max(1, price), elasticity);
             int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));

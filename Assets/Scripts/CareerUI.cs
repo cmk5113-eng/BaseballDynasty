@@ -23,20 +23,21 @@ namespace BaseballDynasty
             int championships = _session.League.Seasons.Count(s => s.Postseason?.Complete == true && s.Postseason.Champion.Id == 0);
             TradeLabel(dialog.transform, _session.ClubName + "  ·  한국시리즈 우승 " + championships + "회  ·  영구결번 " +
                 _session.Career.JerseyHonors.Count(h => h.ClubId == 0) + "명  ·  기록 시작 2027년", 23, _muted, 0.035f, 0.855f, 0.96f, 0.91f);
-            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당" };
+            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당", "라이벌" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
-                float x = 0.035f + i * 0.154f;
+                float width = .93f / tabs.Length; float x = .035f + i * width;
                 RuntimeUI.Button(dialog.transform, tabs[i], tab == _careerTab ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, 0.77f), new Vector2(x + 0.145f, 0.845f), Vector2.zero, Vector2.zero,
+                    new Vector2(x, 0.77f), new Vector2(x + width - .009f, 0.845f), Vector2.zero, Vector2.zero,
                     () => { _careerTab = tab; _careerSort = 0; ShowCareerCenter(); });
             }
             if (_careerTab == 0) DrawCareerHistory(dialog.transform);
             else if (_careerTab == 1 || _careerTab == 2) DrawCareerLeaders(dialog.transform, _careerTab == 2);
             else if (_careerTab == 3) DrawRetirementHistory(dialog.transform);
             else if (_careerTab == 4) DrawJerseyHistory(dialog.transform);
-            else DrawHallHistory(dialog.transform);
+            else if (_careerTab == 5) DrawHallHistory(dialog.transform);
+            else DrawRivalries(dialog.transform);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
         }
