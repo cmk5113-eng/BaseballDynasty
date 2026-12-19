@@ -167,14 +167,7 @@ namespace BaseballDynasty
         }
         public int ApproxWrcPlus(BattingLine b)
         {
-            if (b.PA == 0) return 0;
-            var bats = Players.Values.Select(v => v.Batting).ToList();
-            int plate = bats.Sum(v => v.PA);
-            if (plate == 0) return 0;
-            float leagueWoba = bats.Sum(v => v.WeightedOnBase * v.PA) / plate;
-            float runsPerPA = (float)Standings.Sum(t => t.Runs) / plate;
-            if (runsPerPA <= 0f) return 100;
-            return (int)Math.Round(100f * ((b.WeightedOnBase - leagueWoba) / 1.20f + runsPerPA) / runsPerPA);
+            return new LeagueAnalytics(this).WrcPlus(b);
         }
         public void ApplyResult(BallGame game)
         {
@@ -763,7 +756,11 @@ namespace BaseballDynasty
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
                 float dbl = Clamp(0.044f + (batter.Power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
                 float fielding = defense.Order.Where(x => x.Position != "DH").Average(x => FieldFit(x.Player, x.Position));
-                float single = Clamp(0.159f + (contact - 68) * 0.0021f - (stuff - 68) * 0.0010f + platoon + (home ? 0.006f : 0) - (fielding - 13f) * .00045f, 0.07f, 0.26f);
+                // Resolve non-HR hits within the remaining ball-in-play probability, not as independent unconditional rates.
+                var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, fielding,
+                    batter.Athleticism, platoon, home, dbl, triple);
+                float single = hits.Single;
+                dbl = hits.Double; triple = hits.Triple;
                 double roll = random.NextDouble();
                 p.Pitches += random.Next(2, 7);
                 if (roll < k) { b.AB++; b.K++; p.K++; outs++; p.Outs++; continue; }
@@ -798,7 +795,7 @@ namespace BaseballDynasty
                     b.AB++; b.H++; b.Doubles++; p.H++;
                     Run(bases[2], b); Run(bases[1], b);
                     bases[2] = bases[0]; bases[0] = null;
-                    if (bases[2] != null && random.NextDouble() < 0.42) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs)) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = runner; continue;
                 }
                 roll -= dbl;
@@ -806,14 +803,16 @@ namespace BaseballDynasty
                 {
                     b.AB++; b.H++; p.H++; Run(bases[2], b);
                     bases[2] = bases[1];
-                    if (bases[2] != null && random.NextDouble() < 0.60) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs)) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = bases[0]; bases[0] = runner; continue;
                 }
-                if (outs < 2 && bases[0] != null && random.NextDouble() < 0.12)
+                if (outs < 2 && bases[0] != null && random.NextDouble() <
+                    PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, fielding))
                 {
                     b.AB++; b.GIDP++; bases[0] = null; outs += 2; p.Outs += 2; continue;
                 }
-                if (outs < 2 && bases[2] != null && random.NextDouble() < 0.19)
+                if (outs < 2 && bases[2] != null && random.NextDouble() <
+                    PlateAppearanceModel.SacrificeFlyChance(batter.Power, bases[2].Batter.Player.Athleticism))
                 {
                     b.SF++; Run(bases[2], b); bases[2] = null;
                 }

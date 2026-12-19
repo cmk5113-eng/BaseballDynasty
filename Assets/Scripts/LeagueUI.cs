@@ -13,6 +13,7 @@ namespace BaseballDynasty
         private int _leagueMonth;
         private bool _leagueOwnOnly;
         private bool _viewFutures;
+        private bool _advancedLeagueStats;
 
         private void OpenLeague()
         {
@@ -192,8 +193,13 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
                 new Vector2(0.035f, 0.66f), new Vector2(0.19f, 0.718f), Vector2.zero, Vector2.zero,
                 () => { _leagueOwnOnly = !_leagueOwnOnly; ShowLeague(); });
-            TradeLabel(parent, pitching ? "ERA 오름차순 / 10이닝 이상 우선" : "OPS 내림차순 / 30타석 이상 우선 · ~wRC+는 리그 평균 대비 추정",
-                20, _muted, 0.21f, 0.66f, 0.965f, 0.718f);
+            RuntimeUI.Button(parent, _advancedLeagueStats ? "고급 기록" : "기본 기록", _panel2, _white,
+                new Vector2(0.20f, 0.66f), new Vector2(0.36f, 0.718f), Vector2.zero, Vector2.zero,
+                () => { _advancedLeagueStats = !_advancedLeagueStats; ShowLeague(); });
+            var analytics = new LeagueAnalytics(season);
+            if (_advancedLeagueStats) { DrawAdvancedStatistics(parent, season, pitching, analytics); return; }
+            TradeLabel(parent, pitching ? "ERA 순 / 10이닝 이상 우선" : "OPS 순 / 30타석 이상 우선 · ~wRC+는 추정",
+                20, _muted, 0.38f, 0.66f, 0.965f, 0.718f);
             var stats = season.Players.Values.Where(s => (pitching ? s.PitchingGames > 0 : s.BattingGames > 0) && (!_leagueOwnOnly || s.LastClubId == 0));
             var ordered = pitching ? stats.OrderByDescending(s => s.Pitching.Outs >= 30).ThenBy(s => s.Pitching.ERA).ToList() :
                 stats.OrderByDescending(s => s.Batting.PA >= 30).ThenByDescending(s => s.Batting.OPS).ToList();
@@ -210,11 +216,45 @@ namespace BaseballDynasty
                     new[] { s.Player.Name, club, s.PitchingGames + "/" + p.Starts, p.IP, p.W + "-" + p.L, p.Saves + "/" + p.Holds,
                         p.Outs == 0 ? "-" : p.ERA.ToString("0.00"), p.Outs == 0 ? "-" : p.WHIP.ToString("0.00"), p.K.ToString(), p.BB.ToString() } :
                     new[] { s.Player.Name, club, s.BattingGames.ToString(), b.PA.ToString(), BaseballRate(b.AVG), b.HR.ToString(), b.RBI.ToString(), b.SB.ToString(),
-                        BaseballRate(b.OPS), season.ApproxWrcPlus(b).ToString() };
+                        BaseballRate(b.OPS), b.PA == 0 ? "-" : analytics.WrcPlus(b).ToString() };
                 var row = LeagueRow(content, i, s.LastClubId == 0);
                 LeagueColumns(row.transform, vals, bounds);
             }
             if (ordered.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 24, _muted, 0.025f, 0.83f, 0.95f, 0.99f);
+        }
+
+        private void DrawAdvancedStatistics(Transform parent, LeagueSeason season, bool pitching, LeagueAnalytics analytics)
+        {
+            TradeLabel(parent, pitching ? "FIP 순 · 10이닝 이상 우선 · 리그 ERA 보정" : "~wRC+ 순 · 30타석 이상 우선 · 구장 보정 없음",
+                19, _muted, 0.38f, 0.66f, 0.965f, 0.718f);
+            var stats = season.Players.Values.Where(s => (pitching ? s.PitchingGames > 0 : s.BattingGames > 0) &&
+                (!_leagueOwnOnly || s.LastClubId == 0));
+            var ordered = pitching
+                ? stats.OrderByDescending(s => s.Pitching.Outs >= 30).ThenBy(s => s.Pitching.Outs == 0 ? float.MaxValue : analytics.Fip(s.Pitching)).ToList()
+                : stats.OrderByDescending(s => s.Batting.PA >= 30).ThenByDescending(s => s.Batting.PA == 0 ? int.MinValue : analytics.WrcPlus(s.Batting)).ToList();
+            string[] headers = pitching
+                ? new[] { "선수", "구단", "IP", "ERA", "FIP", "ERA-", "K/9", "BB/9", "HR/9", "K/BB" }
+                : new[] { "선수", "구단", "PA", "OBP", "SLG", "ISO", "BABIP", "BB%", "K%", "~wRC+" };
+            float[] bounds = { 0f, .16f, .32f, .405f, .49f, .575f, .65f, .735f, .82f, .905f, 1f };
+            var content = LeagueTable(parent, headers, bounds, ordered.Count, .65f);
+            string Rate(float value, bool valid, string format = "0.00") => valid ? value.ToString(format) : "-";
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var s = ordered[i]; var b = s.Batting; var p = s.Pitching;
+                string club = LeagueName(_session.League.Clubs[s.LastClubId]);
+                bool ip = p.Outs > 0, pa = b.PA > 0;
+                string[] values = pitching ? new[] { s.Player.Name, club, p.IP, Rate(p.ERA, ip),
+                    Rate(analytics.Fip(p), ip), Rate(analytics.EraMinus(p), ip && analytics.LeagueEra > 0, "0"),
+                    Rate(LeagueAnalytics.PerNine(p.K, p.Outs), ip), Rate(LeagueAnalytics.PerNine(p.BB, p.Outs), ip),
+                    Rate(LeagueAnalytics.PerNine(p.HR, p.Outs), ip), Rate(LeagueAnalytics.Ratio(p.K, p.BB), p.BB > 0) }
+                    : new[] { s.Player.Name, club, b.PA.ToString(), Rate(b.OBP, b.AB + b.BB + b.HBP + b.SF > 0, "0.000"),
+                    Rate(b.SLG, b.AB > 0, "0.000"), Rate(LeagueAnalytics.Iso(b), b.AB > 0, "0.000"),
+                    Rate(LeagueAnalytics.Babip(b), LeagueAnalytics.BallsInPlay(b) > 0, "0.000"),
+                    Rate(LeagueAnalytics.Ratio(b.BB, b.PA), pa, "0.0%"), Rate(LeagueAnalytics.Ratio(b.K, b.PA), pa, "0.0%"),
+                    pa ? analytics.WrcPlus(b).ToString() : "-" };
+                LeagueColumns(LeagueRow(content, i, s.LastClubId == 0).transform, values, bounds);
+            }
+            if (ordered.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 24, _muted, .025f, .83f, .95f, .99f);
         }
 
         private string BracketName(LeagueClub team) => team == null ? "미정" : LeagueName(team);
