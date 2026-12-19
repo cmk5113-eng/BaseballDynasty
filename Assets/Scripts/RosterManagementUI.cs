@@ -108,7 +108,7 @@ namespace BaseballDynasty
         {
             var dialog = RosterDialog("RenewalList", 0.14f, 0.09f);
             TradeLabel(dialog.transform, "비FA 연봉 협상", 36, _white, 0.045f, 0.89f, 0.95f, 0.97f, true);
-            TradeLabel(dialog.transform, "1년 계약 갱신 · 최저연봉 0.33억 · 개막일까지 미협상 선수는 단장이 자동 갱신합니다.",
+            TradeLabel(dialog.transform, "1년 계약 갱신 · 직전 시즌 성적 반영 · 3회 거절 후 희망 연봉만 수락 · 개막 시 자동 갱신",
                 22, _muted, 0.045f, 0.82f, 0.95f, 0.89f);
             var management = _session.RosterManagement;
             var pending = RosterManagement.Players(_session.Roster).Where(p => p.RenewalPendingSeason > 0).OrderByDescending(p => p.SalaryEok).ToList();
@@ -124,7 +124,7 @@ namespace BaseballDynasty
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y));
                 TradeLabel(row.transform, p.Name + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
                 TradeLabel(row.transform, p.RenewalPendingSeason + "년 / 기존 " + p.SalaryLabel, 20, _muted, 0.40f, 0, 0.68f, 1);
-                TradeLabel(row.transform, "희망 " + ExactEok(RosterManagement.AskingSalary(p)), 20, _white, 0.68f, 0, 0.82f, 1);
+                TradeLabel(row.transform, "희망 " + ExactEok(management.RenewalQuote(p, RosterNegotiation).AskingEok), 20, _white, 0.68f, 0, 0.82f, 1);
                 var button = RuntimeUI.Button(row.transform, "협상", _session.ClubColor, _white,
                     new Vector2(0.84f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(p));
                 button.GetComponentInChildren<Text>().fontSize = 22;
@@ -134,50 +134,86 @@ namespace BaseballDynasty
                 () => ShowConfirmModal("일괄 연봉 갱신", "단장이 미협상 선수의 희망 연봉으로 1년 계약을 갱신합니다.", "일임", () =>
                 {
                     int count = management.AutoRenewAll(_session.Calendar.CurrentDate);
+                    AutoSaveReport();
                     ShowRoster();
                     ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다.", "확인");
                 }));
             auto.interactable = pending.Count > 0;
+            RuntimeUI.Button(dialog.transform, "협상 이력", _panel2, _white,
+                new Vector2(0.34f, 0.035f), new Vector2(0.59f, 0.12f), Vector2.zero, Vector2.zero, ShowSalaryOfferHistory);
             RuntimeUI.Button(dialog.transform, "운영 메뉴", _panel2, _white,
                 new Vector2(0.77f, 0.035f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
 
-        private void ShowPlayerRenewal(PlayerData player)
+        private void ShowPlayerRenewal(PlayerData player, string message = null)
         {
-            if (!_session.RosterManagement.Owns(player)) return;
-            var dialog = RosterDialog("PlayerRenewal", 0.23f, 0.17f);
-            TradeLabel(dialog.transform, player.Name + " 연봉 협상", 36, _white, 0.05f, 0.87f, 0.95f, 0.97f, true);
-            float asking = RosterManagement.AskingSalary(player);
-            TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약\n현재 연봉 " + player.SalaryLabel +
-                " / 희망 연봉 " + ExactEok(asking) + "\n직전 시즌 등록 " + player.LastSeasonRegistrationDays + "일",
-                25, _muted, 0.05f, 0.63f, 0.95f, 0.85f);
-            TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.53f, 0.95f, 0.62f, true);
-            var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.40f), new Vector2(0.48f, 0.52f), Vector2.zero, Vector2.zero);
-            input.text = asking.ToString("0.00", CultureInfo.InvariantCulture);
-            TradeLabel(dialog.transform, "단장 협상 능력에 따라 희망 연봉보다 낮은 제안도 수락할 수 있습니다.", 20, _muted,
-                0.53f, 0.40f, 0.95f, 0.52f);
-            var feedback = TradeLabel(dialog.transform, "연봉은 월별 재무 정산에 반영됩니다.", 22, _muted, 0.05f, 0.17f, 0.95f, 0.37f);
+            var management = _session.RosterManagement;
+            if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { ShowRenewalList(); return; }
+            var dialog = RosterDialog("PlayerRenewal", 0.17f, 0.10f);
+            var quote = management.RenewalQuote(player, RosterNegotiation);
+            TradeLabel(dialog.transform, player.Name + " 연봉 협상", 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
+            TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · 기존 " + player.SalaryLabel +
+                " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일",
+                24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
+            TradeLabel(dialog.transform, quote.Evidence + "\n거절 " + quote.Rejections + " / 3회 · " +
+                (quote.Rejections >= 3 ? "희망 연봉만 수락" : "단장 협상력에 따라 조정 가능"),
+                22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
+            TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.95f, 0.64f, true);
+            var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.42f), new Vector2(0.48f, 0.54f), Vector2.zero, Vector2.zero);
+            input.text = (quote.Rejections > 0 ? quote.CounterEok : quote.AskingEok).ToString("0.00", CultureInfo.InvariantCulture);
+            var preview = TradeLabel(dialog.transform, "", 20, _muted, 0.51f, 0.39f, 0.95f, 0.55f);
+            Action update = () =>
+            {
+                if (!float.TryParse(input.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float amount) ||
+                    float.IsNaN(amount) || float.IsInfinity(amount) || amount < RosterManagement.MinimumSalaryEok || amount > 1000f)
+                { preview.text = "유효한 연봉을 입력하세요."; return; }
+                float total = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) - player.SalaryEok + amount;
+                preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n선수단 연봉 예상 " + ExactEok(total);
+            };
+            input.onValueChanged.AddListener(_ => update());
+            update();
+            TradeLabel(dialog.transform, message ?? "실제 제안 시 협상 이력이 남으며 반복 거절은 선수 사기에 영향을 줍니다.", 22, _muted,
+                0.05f, 0.20f, 0.95f, 0.38f);
             RuntimeUI.Button(dialog.transform, "협상 요청", _session.ClubColor, _white,
-                new Vector2(0.05f, 0.04f), new Vector2(0.34f, 0.135f), Vector2.zero, Vector2.zero, () =>
+                new Vector2(0.05f, 0.045f), new Vector2(0.34f, 0.14f), Vector2.zero, Vector2.zero, () =>
                 {
                     if (!float.TryParse(input.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float salary))
+                    { ShowPlayerRenewal(player, "연봉을 숫자로 입력하세요."); return; }
+                    ShowConfirmModal("연봉 제안", player.Name + " 선수에게 연봉 " + ExactEok(salary) + "을 제안합니다.", "제안", () =>
                     {
-                        feedback.text = "연봉을 숫자로 입력하세요.";
-                        return;
-                    }
-                    string failure = _session.RosterManagement.ReviewRenewal(player, salary, RosterNegotiation, _session.Calendar.CurrentDate);
-                    if (failure != null) { feedback.text = failure; return; }
-                    ShowConfirmModal("계약 갱신", player.Name + " 선수와 연봉 " + ExactEok(salary) + "으로 1년 계약을 갱신합니다.", "확정", () =>
-                    {
-                        string result = _session.RosterManagement.Renew(player, salary, RosterNegotiation, _session.Calendar.CurrentDate);
+                        string result = management.Renew(player, salary, RosterNegotiation, _session.Calendar.CurrentDate);
+                        string saved = AutoSaveReport();
+                        if (result != null) { ShowPlayerRenewal(player, result + saved); return; }
                         ShowRoster();
-                        ShowModal(result == null ? "연봉 재계약 완료" : "재계약 실패", result ?? player.Name + " / " + ExactEok(salary), "확인");
+                        ShowModal("연봉 재계약 완료", player.Name + " / " + ExactEok(salary) + saved, "확인");
                     });
                 });
             RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.38f, 0.04f), new Vector2(0.65f, 0.135f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player));
+                new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player));
             RuntimeUI.Button(dialog.transform, "협상 목록", _panel2, _white,
-                new Vector2(0.68f, 0.04f), new Vector2(0.95f, 0.135f), Vector2.zero, Vector2.zero, ShowRenewalList);
+                new Vector2(0.68f, 0.045f), new Vector2(0.95f, 0.14f), Vector2.zero, Vector2.zero, ShowRenewalList);
+        }
+
+        private void ShowSalaryOfferHistory()
+        {
+            var dialog = RosterDialog("SalaryOfferHistory", 0.14f, 0.09f);
+            TradeLabel(dialog.transform, "연봉 협상 이력", 36, _white, 0.045f, 0.89f, 0.95f, 0.97f, true);
+            var offers = _session.RosterManagement.SalaryNegotiations.Offers.AsEnumerable().Reverse().ToList();
+            var content = RuntimeUI.ScrollArea(dialog.transform, "SalaryOfferRows", new Vector2(0.045f, 0.15f), new Vector2(0.955f, 0.87f),
+                Vector2.zero, Vector2.zero, Mathf.Max(500f, offers.Count * 72f));
+            if (offers.Count == 0) TradeLabel(content, "아직 협상 기록이 없습니다.", 24, _muted, 0.02f, 0.82f, 0.95f, 1);
+            for (int i = 0; i < offers.Count; i++)
+            {
+                var o = offers[i];
+                float y = -i * 72f;
+                var row = RuntimeUI.Panel(content, "SalaryOfferRow", i % 2 == 0 ? _panel2 : _bg,
+                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 68f), new Vector2(0, y));
+                TradeLabel(row.transform, FormatDate(o.Date) + " · " + o.Player.Name + " / " + o.Season + "년", 21, _white, 0.02f, 0.52f, 0.98f, 1f, true);
+                TradeLabel(row.transform, o.Outcome + " · 기존 " + ExactEok(o.PreviousEok) + " / 희망 " + ExactEok(o.AskingEok) + " / 제안 " + ExactEok(o.OfferedEok),
+                    20, _muted, 0.02f, 0.04f, 0.98f, 0.52f);
+            }
+            RuntimeUI.Button(dialog.transform, "협상 목록", _panel2, _white,
+                new Vector2(0.77f, 0.035f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, ShowRenewalList);
         }
 
         private void ConfirmPlayerRelease(PlayerData player)

@@ -157,6 +157,7 @@ namespace BaseballDynasty
             Injuries = new InjuryData(League, RosterManagement, Staff, Facilities, Calendar.CurrentDate);
             League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
             RosterManagement.Futures = League.Futures;
+            RosterManagement.RenewalLeague = League;
             Clubhouse.Initialize(this, Calendar.CurrentDate);
         }
 

@@ -28,6 +28,8 @@ namespace BaseballDynasty
         private readonly TryoutMarket _tryouts;
         public DevelopmentPolicy Policy = DevelopmentPolicy.Balanced;
         public DevelopmentData Development = new();
+        public SalaryNegotiationData SalaryNegotiations = new();
+        public LeagueSimulation RenewalLeague;
         public CoachingPriority PitchingPriority, HittingPriority;
         public readonly List<RosterActionRecord> History = new();
 
@@ -342,14 +344,26 @@ namespace BaseballDynasty
             else { p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season; p.SalaryEok = AskingSalary(p); p.RenewalPendingSeason = 0; }
         }
 
-        public string ReviewRenewal(PlayerData p, float salary, int negotiation, DateTime date)
+        public SalaryQuote RenewalQuote(PlayerData p, int negotiation) => SalaryNegotiations.Quote(p, RenewalLeague, negotiation);
+
+        private string RenewalInputProblem(PlayerData p, float salary, DateTime date)
         {
             if (!Owns(p) || p.RenewalPendingSeason <= 0) return "현재 연봉협상 대상이 아닙니다.";
-            if (p.RenewalPendingSeason < date.Year) return "지난 시즌 협상은 종료되었습니다.";
+            if (p.RenewalPendingSeason < date.Year || p.RenewalPendingSeason > date.Year + (date.Month == 12 ? 1 : 0))
+                return "현재 협상 가능한 시즌이 아닙니다.";
             if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < MinimumSalaryEok || salary > 1000f)
                 return "연봉은 0.33억 이상 1000억 이하로 입력하세요.";
-            float floor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * 0.75f, AskingSalary(p) * (0.95f - Math.Max(0, negotiation - 50) * 0.001f)));
-            if (salary + 0.0001f < floor) return "선수가 연봉 조건을 거절했습니다. 제안액을 조정하세요.";
+            if (Math.Abs(salary - RoundMoney(salary)) > 0.0001f) return "연봉은 소수 둘째 자리까지 입력하세요.";
+            return null;
+        }
+
+        public string ReviewRenewal(PlayerData p, float salary, int negotiation, DateTime date)
+        {
+            string invalid = RenewalInputProblem(p, salary, date);
+            if (invalid != null) return invalid;
+            var quote = RenewalQuote(p, negotiation);
+            if (salary + 0.0001f < quote.MinimumEok)
+                return "선수가 제안을 거절했습니다. 역제안 " + quote.CounterEok.ToString("0.00") + "억";
             return null;
         }
 
@@ -368,8 +382,17 @@ namespace BaseballDynasty
 
         public string Renew(PlayerData p, float salary, int negotiation, DateTime date)
         {
-            string problem = ReviewRenewal(p, salary, negotiation, date);
-            if (problem != null) return problem;
+            string invalid = RenewalInputProblem(p, salary, date);
+            if (invalid != null) return invalid;
+            var quote = RenewalQuote(p, negotiation);
+            if (salary + 0.0001f < quote.MinimumEok)
+            {
+                if (quote.Rejections < 3) SalaryNegotiations.Record(p, date, salary, quote, "거절");
+                var next = RenewalQuote(p, negotiation);
+                return "선수가 제안을 거절했습니다. 역제안 " + next.CounterEok.ToString("0.00") + "억" +
+                    (next.Rejections >= 3 ? " / 협상 한도 도달 · 희망 연봉만 수락" : "");
+            }
+            SalaryNegotiations.Record(p, date, salary, quote, "합의");
             FinishRenewal(p, salary, date);
             return null;
         }
@@ -377,7 +400,13 @@ namespace BaseballDynasty
         public int AutoRenewAll(DateTime date)
         {
             var pending = Players(_own).Where(p => p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
-            foreach (var p in pending) FinishRenewal(p, AskingSalary(p), date);
+            int negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
+            foreach (var p in pending)
+            {
+                var quote = RenewalQuote(p, negotiation);
+                SalaryNegotiations.Record(p, date, quote.AskingEok, quote, "단장 일임");
+                FinishRenewal(p, quote.AskingEok, date);
+            }
             return pending.Count;
         }
 
