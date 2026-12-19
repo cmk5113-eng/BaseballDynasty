@@ -74,31 +74,7 @@ public static class BaseballDynastySaveSmokeTest
     }
     private static void Advance(GameSession s)
     {
-        Check(!s.Draft.InProgress, "진행 중인 드래프트를 먼저 종료");
-        var from = s.Calendar.CurrentDate;
-        var to = s.Calendar.AdvanceToNextMilestone().Date;
-        s.Newsroom.Synchronize(s, from);
-        s.Board.Ensure(s, from);
-        s.Clubhouse.CaptureRosters(s, from);
-        var newsReport = s.League.Advance(from, to);
-        s.Facilities.AdvanceTo(to);
-        s.Business.Own.Capacity = s.Facilities.StadiumCapacityAt(to);
-        s.Staff.AdvanceContracts(from, to);
-        s.Finance.SettleBetween(from, to, s.Roster, s.Staff);
-        s.Rivals.SettleBetween(s, from, to);
-        s.Clubhouse.Advance(s, from, to);
-        s.RosterManagement.AdvanceBetween(from, to);
-        s.FreeAgents.Advance(to, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts);
-        s.Draft.Advance(to, s.Tryouts);
-        var complete = s.League.LastCompleted;
-        if (complete != null && complete.Year == s.Draft.ClassYear - 2)
-            s.Draft.ApplyLeagueOrder(complete.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
-        s.Career.ProcessSeasonEnd(s, to);
-        s.Rivals.Advance(s, to);
-        s.RosterManagement.ReviewAll(to);
-        s.Clubhouse.CaptureRosters(s, to);
-        s.Newsroom.Advance(s, from, to, newsReport);
-        s.Board.Advance(s, from, to);
+        SeasonTurnRunner.Advance(s);
     }
     private static void Check(bool condition, string label)
     {

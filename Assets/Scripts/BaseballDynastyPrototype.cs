@@ -415,7 +415,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.47", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.48", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -2161,34 +2161,22 @@ namespace BaseballDynasty
                 ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
                 return;
             }
-            var previousDate = _session.Calendar.CurrentDate;
-            _session.Newsroom.Synchronize(_session, previousDate);
-            _session.Board.Ensure(_session, previousDate);
-            _session.Clubhouse.CaptureRosters(_session, previousDate);
-            var milestone = _session.Calendar.AdvanceToNextMilestone();
-            var leagueReport = _session.League.Advance(previousDate, milestone.Date);
-            var completedFacilities = _session.Facilities.AdvanceTo(milestone.Date);
-            _session.Business.Own.Capacity = _session.Facilities.StadiumCapacityAt(milestone.Date);
-            var venue = _session.Facilities.VenueAt(milestone.Date);
-            if (venue != null) _session.HomeCity = venue.City;
-            _session.Staff.AdvanceContracts(previousDate, milestone.Date);
-            int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
-            _session.Rivals.SettleBetween(_session, previousDate, milestone.Date);
-            string clubhouseSummary = _session.Clubhouse.Advance(_session, previousDate, milestone.Date);
-            string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
-            string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName, _session.Career, _session.League, _session.Rivals, _session.Tryouts);
-            string draftSummary = _session.Draft.Advance(milestone.Date, _session.Tryouts);
-            var completedSeason = _session.League.LastCompleted;
-            if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
-                _session.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
-            string careerSummary = _session.Career.ProcessSeasonEnd(_session, milestone.Date);
-            string rivalSummary = _session.Rivals.Advance(_session, milestone.Date);
-            _session.RosterManagement.ReviewAll(milestone.Date);
-            _session.Clubhouse.CaptureRosters(_session, milestone.Date);
-            string newsSummary = _session.Newsroom.Advance(_session, previousDate, milestone.Date, leagueReport);
-            string boardSummary = _session.Board.Advance(_session, previousDate, milestone.Date);
-            string delegationSummary = _session.Delegation.Advance(_session);
-            string internationalSummary = _session.International.Advance(_session,previousDate,milestone.Date);
+            var turn = SeasonTurnRunner.Advance(_session);
+            var previousDate = turn.PreviousDate;
+            var milestone = turn.Milestone;
+            var leagueReport = turn.LeagueReport;
+            var completedFacilities = turn.CompletedFacilities;
+            var settledMonths = turn.SettledMonths;
+            var clubhouseSummary = turn.ClubhouseSummary;
+            var rosterSummary = turn.RosterSummary;
+            var faSummary = turn.FaSummary;
+            var draftSummary = turn.DraftSummary;
+            var careerSummary = turn.CareerSummary;
+            var rivalSummary = turn.RivalSummary;
+            var newsSummary = turn.NewsSummary;
+            var boardSummary = turn.BoardSummary;
+            var delegationSummary = turn.DelegationSummary;
+            var internationalSummary = turn.InternationalSummary;
             string saveMessage = AutoSaveReport();
 
             string financeSummary = "";

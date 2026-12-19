@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    // A turn result is transient: no new persistent fields or save-format changes.
+    public sealed class SeasonTurnResult
+    {
+        public DateTime PreviousDate;
+        public SeasonMilestone Milestone;
+        public LeagueAdvanceReport LeagueReport;
+        public List<FacilityProject> CompletedFacilities;
+        public int SettledMonths;
+        public string ClubhouseSummary;
+        public string RosterSummary;
+        public string FaSummary;
+        public string DraftSummary;
+        public string CareerSummary;
+        public string RivalSummary;
+        public string NewsSummary;
+        public string BoardSummary;
+        public string DelegationSummary;
+        public string InternationalSummary;
+    }
+
+    public static class SeasonTurnRunner
+    {
+        // The same progression path is used by the game UI and diagnostics.
+        // Draft choices and saving remain the caller's responsibility.
+        public static SeasonTurnResult Advance(GameSession s)
+        {
+            if (s == null) throw new ArgumentNullException(nameof(s));
+            if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
+            var previousDate = s.Calendar.CurrentDate;
+            s.Newsroom.Synchronize(s, previousDate);
+            s.Board.Ensure(s, previousDate);
+            s.Clubhouse.CaptureRosters(s, previousDate);
+            var milestone = s.Calendar.AdvanceToNextMilestone();
+            var leagueReport = s.League.Advance(previousDate, milestone.Date);
+            var completedFacilities = s.Facilities.AdvanceTo(milestone.Date);
+            s.Business.Own.Capacity = s.Facilities.StadiumCapacityAt(milestone.Date);
+            var venue = s.Facilities.VenueAt(milestone.Date);
+            if (venue != null) s.HomeCity = venue.City;
+            s.Staff.AdvanceContracts(previousDate, milestone.Date);
+            int settledMonths = s.Finance.SettleBetween(previousDate, milestone.Date, s.Roster, s.Staff);
+            s.Rivals.SettleBetween(s, previousDate, milestone.Date);
+            string clubhouseSummary = s.Clubhouse.Advance(s, previousDate, milestone.Date);
+            string rosterSummary = s.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
+            string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts);
+            string draftSummary = s.Draft.Advance(milestone.Date, s.Tryouts);
+            var completedSeason = s.League.LastCompleted;
+            if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)
+                s.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
+            string careerSummary = s.Career.ProcessSeasonEnd(s, milestone.Date);
+            string rivalSummary = s.Rivals.Advance(s, milestone.Date);
+            s.RosterManagement.ReviewAll(milestone.Date);
+            s.Clubhouse.CaptureRosters(s, milestone.Date);
+            string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
+            string boardSummary = s.Board.Advance(s, previousDate, milestone.Date);
+            string delegationSummary = s.Delegation.Advance(s);
+            string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
+            return new SeasonTurnResult
+            {
+                PreviousDate = previousDate,
+                Milestone = milestone,
+                LeagueReport = leagueReport,
+                CompletedFacilities = completedFacilities,
+                SettledMonths = settledMonths,
+                ClubhouseSummary = clubhouseSummary,
+                RosterSummary = rosterSummary,
+                FaSummary = faSummary,
+                DraftSummary = draftSummary,
+                CareerSummary = careerSummary,
+                RivalSummary = rivalSummary,
+                NewsSummary = newsSummary,
+                BoardSummary = boardSummary,
+                DelegationSummary = delegationSummary,
+                InternationalSummary = internationalSummary
+            };
+        }
+    }
+}
