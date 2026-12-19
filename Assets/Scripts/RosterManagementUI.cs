@@ -59,6 +59,8 @@ namespace BaseballDynasty
                 new Vector2(0.36f, 0.12f), new Vector2(0.64f, 0.22f), Vector2.zero, Vector2.zero, ShowRenewalList);
             RuntimeUI.Button(dialog.transform, "운영 기록", _panel2, _white,
                 new Vector2(0.67f, 0.12f), new Vector2(0.95f, 0.22f), Vector2.zero, Vector2.zero, ShowRosterHistory);
+            RuntimeUI.Button(dialog.transform, "퓨처스리그", _panel2, _white,
+                new Vector2(0.05f, 0.025f), new Vector2(0.33f, 0.10f), Vector2.zero, Vector2.zero, OpenFutures);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => ShowRoster());
         }

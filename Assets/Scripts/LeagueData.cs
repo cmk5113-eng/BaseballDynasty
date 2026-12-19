@@ -82,6 +82,7 @@ namespace BaseballDynasty
         public int AwayRuns, HomeRuns;
         public bool Played;
         public bool Forfeit;
+        public bool IsFutures;
         public int PostseasonStage = -1;
         public MatchBusinessRecord Business;
         public readonly List<InjuryEpisode> Injuries = new();
@@ -100,6 +101,7 @@ namespace BaseballDynasty
     {
         public const int GamesPerTeam = 144;
         public readonly int Year;
+        public readonly bool IsFutures;
         public readonly List<BallGame> Schedule;
         public readonly List<ClubStanding> Standings;
         public readonly Dictionary<PlayerData, SeasonPlayerRecord> Players = new();
@@ -109,18 +111,23 @@ namespace BaseballDynasty
         public ChampionshipAwards Awards { get; internal set; }
         private List<int> _finalOrder;
         private readonly Dictionary<int, int> _priorRank;
-        public LeagueSeason(int year, IReadOnlyList<LeagueClub> clubs, IEnumerable<int> priorOrder = null)
+        public LeagueSeason(int year, IReadOnlyList<LeagueClub> clubs, IEnumerable<int> priorOrder = null, bool futures = false)
         {
-            Year = year;
+            Year = year; IsFutures = futures;
             _priorRank = (priorOrder ?? clubs.Select(c => c.Id)).Select((id, rank) => new { id, rank }).ToDictionary(x => x.id, x => x.rank);
             Standings = clubs.Select(c => new ClubStanding { Club = c }).ToList();
-            Schedule = BuildSchedule(year, clubs);
+            Schedule = futures ? FuturesLeague.BuildSchedule(year, clubs) : BuildSchedule(year, clubs);
         }
         public List<ClubStanding> Ranked()
         {
             if (_finalOrder != null) return _finalOrder.Select(id => Standings[id]).ToList();
+            return Rank(Standings);
+        }
+        public List<ClubStanding> DivisionRanked(int division) => Rank(Standings.Where(s => FuturesLeague.Division(s.Club.Id) == division));
+        private List<ClubStanding> Rank(IEnumerable<ClubStanding> standings)
+        {
             var ranked = new List<ClubStanding>();
-            foreach (var group in Standings.GroupBy(s => s.WinPct).OrderByDescending(g => g.Key))
+            foreach (var group in standings.GroupBy(s => s.WinPct).OrderByDescending(g => g.Key))
             {
                 if (group.Count() == 1) { ranked.Add(group.First()); continue; }
                 var ids = new HashSet<int>(group.Select(s => s.Club.Id));
@@ -145,7 +152,7 @@ namespace BaseballDynasty
         public IEnumerable<BallGame> OwnGames => Schedule.Where(g => g.Involves(0));
         public float GamesBehind(ClubStanding club)
         {
-            var first = Ranked()[0];
+            var first = IsFutures ? DivisionRanked(FuturesLeague.Division(club.Club.Id))[0] : Ranked()[0];
             return ((first.Wins - club.Wins) + (club.Losses - first.Losses)) / 2f;
         }
         public int ApproxWrcPlus(BattingLine b)
@@ -236,6 +243,9 @@ namespace BaseballDynasty
     {
         public DateTime From, To;
         public int LeagueGames, Wins, Losses, Ties, Runs, RunsAllowed;
+        public int FuturesGames, FuturesWins, FuturesLosses, FuturesTies;
+        public int OwnFuturesGames => FuturesWins + FuturesLosses + FuturesTies;
+        public string FuturesSummary => OwnFuturesGames + "경기 " + FuturesWins + "승 " + FuturesLosses + "패 " + FuturesTies + "무";
         public int TiebreakGames, PostseasonGames, OwnPostseasonGames, PostseasonWins, PostseasonLosses, PostseasonTies;
         public PostseasonSeries LastSeries;
         public LeagueClub Champion;
@@ -251,6 +261,7 @@ namespace BaseballDynasty
     {
         public readonly List<LeagueClub> Clubs = new();
         public readonly List<LeagueSeason> Seasons = new();
+        public readonly FuturesLeague Futures;
         public LeagueSeason Current => Seasons[Seasons.Count - 1];
         public LeagueAdvanceReport LatestReport { get; private set; }
         public BusinessData Business { get; set; }
@@ -259,7 +270,9 @@ namespace BaseballDynasty
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
+        private readonly Dictionary<PlayerData, DateTime> _lastGame = new();
         private readonly Random _random = new Random(20270325);
+        private readonly Random _futuresRandom = new Random(20270320);
 
         public LeagueSimulation(RosterData own, TradeMarket trade, StaffData staff, int year)
         {
@@ -267,6 +280,7 @@ namespace BaseballDynasty
             Clubs.Add(new LeagueClub { Id = 0, Roster = own });
             foreach (var club in trade.Clubs) Clubs.Add(new LeagueClub { Id = Clubs.Count, Rival = club, Roster = club.Roster });
             Seasons.Add(new LeagueSeason(year, Clubs));
+            Futures = new FuturesLeague(Clubs, year);
         }
         public LeagueSeason LastCompleted => Seasons.LastOrDefault(s => s.Complete);
         public LeagueAdvanceReport Advance(DateTime from, DateTime to)
@@ -274,11 +288,23 @@ namespace BaseballDynasty
             var report = new LeagueAdvanceReport { From = from, To = to };
             while (true)
             {
-                foreach (var game in Current.Schedule)
+                // 날짜순으로 두 리그를 함께 진행한다. 같은 날에는 1군을 우선 처리한다.
+                var pending = Current.Schedule.Concat(Futures.Current.Schedule)
+                    .Where(g => !g.Played && g.Date < to).OrderBy(g => g.Date).ThenBy(g => g.IsFutures ? 1 : 0).ToList();
+                foreach (var game in pending)
                 {
-                    if (game.Date >= to) break;
-                    if (game.Played) continue;
-                    SimulateAndRecord(game, 11);
+                    SimulateAndRecord(game, game.IsFutures ? 12 : 11);
+                    if (game.IsFutures)
+                    {
+                        Futures.ApplyResult(game);
+                        report.FuturesGames++;
+                        if (game.Involves(0))
+                        {
+                            int result2 = game.ResultFor(0);
+                            if (result2 > 0) report.FuturesWins++; else if (result2 < 0) report.FuturesLosses++; else report.FuturesTies++;
+                        }
+                        continue;
+                    }
                     Current.ApplyResult(game);
                     report.LeagueGames++;
                     if (!game.Involves(0)) continue;
@@ -300,7 +326,8 @@ namespace BaseballDynasty
                 }
                 if (Current.Year >= to.Year || !Current.Complete || Current.Postseason == null || !Current.Postseason.Complete) break;
                 Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
-                _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear();
+                Futures.StartSeason(Current.Year);
+                _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear(); _lastGame.Clear();
             }
             Injuries?.AdvanceTo(to);
             Business?.AdvanceTo(to);
@@ -312,6 +339,7 @@ namespace BaseballDynasty
         {
             public BattingLine Batter;
             public PitchingLine Responsible;
+            public bool Unearned;
         }
         private sealed class TeamGame
         {
@@ -335,17 +363,20 @@ namespace BaseballDynasty
             int days = Rest(_lastPitch, p, date);
             return days >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - days) / 4f;
         }
-        private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date)
+        private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
         {
-            var first = club.Roster.FirstTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).ToList();
+            bool Eligible(PlayerData p) => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
+                (Injuries == null || !Injuries.IsUnavailable(p, date)) &&
+                (!_lastGame.TryGetValue(p, out var last) || last != date);
+            var available = (futures ? club.Roster.SecondTeam : club.Roster.FirstTeam).Where(Eligible).Distinct().ToList();
+            if (futures) return available; // 2군 전용, 1군 선수 임시 차출 금지.
             int minimum = pitchers ? 5 : 9;
-            if (first.Count < minimum) first.AddRange(club.Roster.SecondTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date)))
-                .Take(minimum - first.Count));
-            return first.Distinct().ToList();
+            if (available.Count < minimum) available.AddRange(club.Roster.SecondTeam.Where(Eligible).Take(minimum - available.Count));
+            return available.Distinct().ToList();
         }
-        private PlayerData Starter(LeagueClub club, DateTime date)
+        private PlayerData Starter(LeagueClub club, DateTime date, bool futures)
         {
-            var arms = Available(club, true, date);
+            var arms = Available(club, true, date, futures);
             var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(PitcherValue).Take(5).ToList();
             if (rotation.Count < 5) rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitcherValue(p) + p.Stamina * 0.12f).Take(5 - rotation.Count));
             return rotation.OrderByDescending(p => Rest(_lastStart, p, date) >= 5 ? 1000f + PitcherValue(p) - Wear(p, date) * 0.35f :
@@ -360,16 +391,16 @@ namespace BaseballDynasty
         }
         private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching)
         {
-            var available = Available(club, false, game.Date);
+            var available = Available(club, false, game.Date, game.IsFutures);
             var selected = new List<BattingLine>();
-            int tactics = club.Id == 0 ? _staff.GetByRole(StaffRole.Manager)?.Tactics ?? 50 : club.Rival.Negotiation;
+            int tactics = club.Id == 0 ? _staff.GetByRole(game.IsFutures ? StaffRole.DevelopmentDirector : StaffRole.Manager)?.Tactics ?? 50 : club.Rival.Negotiation;
             float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
             if (club.Id == 0) tactics = Math.Min(99, tactics + (int)preparation);
             // 수비 포지션을 먼저 채우고, 출루·장타 능력을 바탕으로 타순을 정한다.
             foreach (string position in new[] { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" })
             {
                 var pick = available.Where(p => selected.All(b => b.Player != p))
-                    .OrderByDescending(p => HitterValue(p) + FieldFit(p, position) +
+                    .OrderByDescending(p => HitterValue(p) + FieldFit(p, position) + (game.IsFutures ? Math.Min(8f, Rest(_lastGame, p, game.Date) * 2f) + (p.Age <= 24 ? 2.5f : 0f) : 0f) +
                     (opposingStarter != null && p.BatSide != opposingStarter.ThrowHand ? 1.5f : 0f)).FirstOrDefault();
                 if (pick != null) selected.Add(new BattingLine { Player = pick, Position = position });
             }
@@ -383,7 +414,7 @@ namespace BaseballDynasty
                 lineup.Add(b); remaining.Remove(b);
             }
             batting.AddRange(lineup);
-            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date), Manager = tactics, Preparation = preparation };
+            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date, game.IsFutures), Manager = tactics, Preparation = preparation };
             if (starter != null)
             {
                 team.Active = new PitchingLine { Player = starter, Starts = 1 };
@@ -415,15 +446,20 @@ namespace BaseballDynasty
         private void SimulateAndRecord(BallGame game, int maxInnings)
         {
             Injuries?.AdvanceTo(game.Date.AddDays(1));
-            Business?.AdvanceTo(game.Date);
+            if (!game.IsFutures) Business?.AdvanceTo(game.Date);
             Simulate(game, maxInnings);
-            Business?.RecordGame(game);
+            if (!game.Forfeit)
+            {
+                foreach (var bat in game.AwayBatters.Concat(game.HomeBatters)) _lastGame[bat.Player] = game.Date;
+                foreach (var arm in game.AwayPitchers.Concat(game.HomePitchers)) _lastGame[arm.Player] = game.Date;
+            }
+            if (!game.IsFutures) Business?.RecordGame(game);
             Injuries?.RecordGame(game);
         }
 
         private void Simulate(BallGame game, int maxInnings)
         {
-            var awayStarter = Starter(game.Away, game.Date); var homeStarter = Starter(game.Home, game.Date);
+            var awayStarter = Starter(game.Away, game.Date, game.IsFutures); var homeStarter = Starter(game.Home, game.Date, game.IsFutures);
             var away = BuildTeam(game.Away, awayStarter, homeStarter, game, game.AwayBatters, game.AwayPitchers);
             var home = BuildTeam(game.Home, homeStarter, awayStarter, game, game.HomeBatters, game.HomePitchers);
             if (away.Batters.Count != 9 || home.Batters.Count != 9 || away.Active == null || home.Active == null)
@@ -436,9 +472,9 @@ namespace BaseballDynasty
             }
             for (int inning = 1; inning <= maxInnings; inning++)
             {
-                int a = away.Runs; PlayHalf(away, home, inning, false, game.Date); game.AwayInnings.Add(away.Runs - a);
+                int a = away.Runs; PlayHalf(away, home, inning, false, game.Date, game.IsFutures); game.AwayInnings.Add(away.Runs - a);
                 if (inning >= 9 && home.Runs > away.Runs) { game.HomeInnings.Add(-1); break; }
-                int h = home.Runs; PlayHalf(home, away, inning, true, game.Date); game.HomeInnings.Add(home.Runs - h);
+                int h = home.Runs; PlayHalf(home, away, inning, true, game.Date, game.IsFutures); game.HomeInnings.Add(home.Runs - h);
                 if (inning >= 9 && away.Runs != home.Runs) break;
             }
             game.AwayRuns = away.Runs; game.HomeRuns = home.Runs;
@@ -463,9 +499,19 @@ namespace BaseballDynasty
             }
         }
 
-        private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date)
+        private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date, bool futures = false)
         {
+            var random = futures ? _futuresRandom : _random;
             var bases = new Runner[3];
+            if (futures && inning >= 10)
+            {
+                ChooseReliever(defense, inning, defense.Runs - offense.Runs, 2, date);
+                int count = offense.Batters.Count;
+                int next = offense.BatIndex % count;
+                // 선행하는 두 타순을 무사 1·2루에 배치한다. 자동 주자의 득점은 비자책.
+                bases[0] = new Runner { Batter = offense.Batters[(next + count - 1) % count], Responsible = defense.Active, Unearned = true };
+                bases[1] = new Runner { Batter = offense.Batters[(next + count - 2) % count], Responsible = defense.Active, Unearned = true };
+            }
             int outs = 0, plate = 0;
             int walkOff = home && inning >= 9 ? defense.Runs + 1 : -1;
             void Run(Runner runner, BattingLine batter, bool homer = false)
@@ -473,7 +519,7 @@ namespace BaseballDynasty
                 if (runner == null || (!homer && walkOff >= 0 && offense.Runs >= walkOff)) return;
                 offense.Runs++; runner.Batter.R++;
                 if (offense.Runs >= defense.Runs && defense.Active.SaveOpportunity) defense.Active.BlownLead = true;
-                runner.Responsible.R++; runner.Responsible.ER++; // 수비실책 미구현: 득점은 모두 자책으로 처리
+                runner.Responsible.R++; if (!runner.Unearned) runner.Responsible.ER++; // 자동 승부치기 주자는 비자책
                 if (batter != null) batter.RBI++;
             }
             while (outs < 3 && plate < 100 && (walkOff < 0 || offense.Runs < walkOff))
@@ -481,10 +527,10 @@ namespace BaseballDynasty
                 ChooseReliever(defense, inning, defense.Runs - offense.Runs, bases.Count(b => b != null), date);
                 var p = defense.Active;
                 var pitcher = p.Player;
-                if (bases[0] != null && bases[1] == null && _random.NextDouble() < 0.014 + Math.Max(0, bases[0].Batter.Player.Athleticism - 60) * 0.0012)
+                if (bases[0] != null && bases[1] == null && random.NextDouble() < 0.014 + Math.Max(0, bases[0].Batter.Player.Athleticism - 60) * 0.0012)
                 {
                     float steal = Clamp(0.66f + (bases[0].Batter.Player.Athleticism - 60) * 0.006f - (pitcher.Control - 65) * 0.0015f, 0.45f, 0.88f);
-                    if (_random.NextDouble() < steal) { bases[0].Batter.SB++; bases[1] = bases[0]; bases[0] = null; }
+                    if (random.NextDouble() < steal) { bases[0].Batter.SB++; bases[1] = bases[0]; bases[0] = null; }
                     else { bases[0].Batter.CS++; bases[0] = null; outs++; p.Outs++; if (outs == 3) break; }
                 }
                 var b = offense.Batters[offense.BatIndex++ % offense.Batters.Count];
@@ -503,8 +549,8 @@ namespace BaseballDynasty
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
                 float dbl = Clamp(0.044f + (batter.Power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
                 float single = Clamp(0.159f + (contact - 68) * 0.0021f - (stuff - 68) * 0.0010f + platoon + (home ? 0.006f : 0), 0.07f, 0.26f);
-                double roll = _random.NextDouble();
-                p.Pitches += _random.Next(2, 7);
+                double roll = random.NextDouble();
+                p.Pitches += random.Next(2, 7);
                 if (roll < k) { b.AB++; b.K++; p.K++; outs++; p.Outs++; continue; }
                 roll -= k;
                 if (roll < bb + hp)
@@ -537,7 +583,7 @@ namespace BaseballDynasty
                     b.AB++; b.H++; b.Doubles++; p.H++;
                     Run(bases[2], b); Run(bases[1], b);
                     bases[2] = bases[0]; bases[0] = null;
-                    if (bases[2] != null && _random.NextDouble() < 0.42) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < 0.42) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = runner; continue;
                 }
                 roll -= dbl;
@@ -545,14 +591,14 @@ namespace BaseballDynasty
                 {
                     b.AB++; b.H++; p.H++; Run(bases[2], b);
                     bases[2] = bases[1];
-                    if (bases[2] != null && _random.NextDouble() < 0.60) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < 0.60) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = bases[0]; bases[0] = runner; continue;
                 }
-                if (outs < 2 && bases[0] != null && _random.NextDouble() < 0.12)
+                if (outs < 2 && bases[0] != null && random.NextDouble() < 0.12)
                 {
                     b.AB++; b.GIDP++; bases[0] = null; outs += 2; p.Outs += 2; continue;
                 }
-                if (outs < 2 && bases[2] != null && _random.NextDouble() < 0.19)
+                if (outs < 2 && bases[2] != null && random.NextDouble() < 0.19)
                 {
                     b.SF++; Run(bases[2], b); bases[2] = null;
                 }

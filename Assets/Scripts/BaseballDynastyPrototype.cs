@@ -150,6 +150,7 @@ namespace BaseballDynasty
             League.Business = Business; League.Facilities = Facilities; Finance.Business = Business;
             Injuries = new InjuryData(League, RosterManagement, Staff, Facilities, Calendar.CurrentDate);
             League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
+            RosterManagement.Futures = League.Futures;
         }
     }
 
@@ -395,7 +396,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.17", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.18", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -1227,7 +1228,7 @@ namespace BaseballDynasty
                 new Vector2(0.48f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(header.transform, "총액", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.56f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "스카우트 평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(header.transform, _rosterLevel == RosterLevel.SecondTeam ? "퓨처스 성적 / 평가" : "스카우트 평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.68f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
 
             float contentHeight = Mathf.Max(580f, _session.ForeignMarket.Candidates.Count * 64f);
@@ -1929,6 +1930,9 @@ namespace BaseballDynasty
                 new Vector2(0.845f, 0.86f), new Vector2(0.955f, 0.94f), Vector2.zero, Vector2.zero,
                 () => SetRosterLevel(RosterLevel.SecondTeam));
 
+            if (_rosterLevel == RosterLevel.SecondTeam)
+                RuntimeUI.Button(main.transform, "퓨처스리그 / 유망주", _panel2, _white,
+                    new Vector2(0.65f, 0.82f), new Vector2(0.955f, 0.855f), Vector2.zero, Vector2.zero, OpenFutures);
             var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
                 new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
 
@@ -1981,7 +1985,7 @@ namespace BaseballDynasty
                 new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, player.SalaryLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, injury == null ? player.GetVisibleSummary() : injury.Diagnosis + " · " + injury.ExpectedReturn.ToString("M/d") + " 복귀 예정", 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+            RuntimeUI.Label(row.transform, injury == null ? (_rosterLevel == RosterLevel.SecondTeam ? FuturesRosterSummary(player) : player.GetVisibleSummary()) : injury.Diagnosis + " · " + injury.ExpectedReturn.ToString("M/d") + " 복귀 예정", 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
         }
 
@@ -2030,6 +2034,8 @@ namespace BaseballDynasty
                 body += "\n\n[정규시즌 기록] " + (player.IsPitcher ? seasonRecord.PitchingGames + "경기 / " + seasonRecord.Pitching.IP + "이닝 / ERA " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.ERA.ToString("0.00")) + " / WHIP " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.WHIP.ToString("0.00")) :
                     seasonRecord.BattingGames + "경기 / " + seasonRecord.Batting.PA + "타석 / OPS " + seasonRecord.Batting.OPS.ToString("0.000") + " / ~wRC+ " + _session.League.Current.ApproxWrcPlus(seasonRecord.Batting));
             }
+            var futuresRecord = _session.League.Futures.ForYear(_session.Calendar.CurrentDate.Year)?.Record(player);
+            body += "\n\n[퓨처스리그 기록] " + FuturesRecordSummary(futuresRecord) + "\n최근 60일 감독 평가: " + _session.League.Futures.FormLabel(player, _session.Calendar.CurrentDate);
             var currentPostseason = _session.League.Current.Postseason;
             if (currentPostseason != null && currentPostseason.Players.TryGetValue(player, out var playoffRecord))
                 body += "\n\n[포스트시즌 기록] " + ChampionshipAwards.Summary(playoffRecord);
@@ -2186,8 +2192,9 @@ namespace BaseballDynasty
             }
             bool showAwards = milestone.Phase == SeasonPhase.Awards || leagueReport.AwardsPublished;
             bool showPlayoffs = milestone.Phase == SeasonPhase.PostSeason || leagueReport.PostseasonGames > 0 || leagueReport.TiebreakGames > 0;
-            if (showAwards || showPlayoffs || leagueReport.OwnGames > 0)
+            if (showAwards || showPlayoffs || leagueReport.OwnGames > 0 || leagueReport.OwnFuturesGames > 0)
             {
+                _viewFutures = !showAwards && !showPlayoffs && leagueReport.OwnGames == 0;
                 _leagueSeasonIndex = _session.League.Seasons.Count - 1;
                 _leagueTab = showAwards ? 5 : showPlayoffs ? 4 : 0;
                 ShowLeague();
@@ -2198,6 +2205,16 @@ namespace BaseballDynasty
             string medicalSummary = "\n\n메디컬 보고: 신규 부상 " + newInjuries.Count + "건 / 복귀 가능 " + returned.Count + "건 / 현재 재활·복귀 대기 " + _session.Injuries.OwnActive(milestone.Date).Count() + "명";
             if (newInjuries.Count > 0) medicalSummary += "\n" + string.Join(", ", newInjuries.Take(4).Select(e => e.Player.Name + " " + e.Diagnosis + " (" + e.ExpectedReturn.ToString("M/d") + ")")) + (newInjuries.Count > 4 ? " 외 " + (newInjuries.Count - 4) + "건" : "");
             string gameSummary = leagueReport.OwnGames > 0 ? "\n\n정규시즌: " + leagueReport.Summary : "";
+            if (leagueReport.OwnFuturesGames > 0)
+            {
+                gameSummary += "\n\n퓨처스리그: " + leagueReport.FuturesSummary;
+                var secondSeason = _session.League.Futures.Current;
+                var secondStanding = secondSeason.Standings[0];
+                int divisionRank = secondSeason.DivisionRanked(FuturesLeague.Division(0)).FindIndex(t => t.Club.Id == 0) + 1;
+                gameSummary += " / " + FuturesLeague.DivisionName(FuturesLeague.Division(0)) + " " + divisionRank + "위 (" + WinLine(secondStanding) + ")";
+                var candidates = _session.Roster.SecondTeam.Where(p => !_session.Injuries.IsUnavailable(p, milestone.Date) && _session.League.Futures.FormLabel(p, milestone.Date) == "승격 후보").Take(4).ToList();
+                if (candidates.Count > 0) gameSummary += "\n승격 관찰 후보: " + string.Join(", ", candidates.Select(p => p.Name));
+            }
             if (leagueReport.TiebreakGames > 0) gameSummary += "\n순위 결정전 " + leagueReport.TiebreakGames + "경기 종료";
             if (leagueReport.PostseasonGames > 0) gameSummary += "\n\n포스트시즌: " + leagueReport.PostseasonSummary;
             if (leagueReport.Champion != null) gameSummary += "\n한국시리즈 우승: " + LeagueName(leagueReport.Champion);

@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
-    public enum InjuryOrigin { Training, Game }
+    public enum InjuryOrigin { Training, Game, FuturesGame }
     public enum InjurySeverity { Mild, Moderate, Major }
     public enum RehabPlan { Standard, Protection, Intensive }
 
@@ -57,7 +57,7 @@ namespace BaseballDynasty
 
         public static string SeverityLabel(InjurySeverity s) => s == InjurySeverity.Mild ? "경증" : s == InjurySeverity.Moderate ? "중등도" : "중증";
         public static string PlanLabel(RehabPlan p) => p == RehabPlan.Protection ? "보호 중심" : p == RehabPlan.Intensive ? "집중 재활" : "표준 재활";
-        public static string OriginLabel(InjuryOrigin o) => o == InjuryOrigin.Game ? "경기" : "훈련";
+        public static string OriginLabel(InjuryOrigin o) => o == InjuryOrigin.FuturesGame ? "퓨처스 경기" : o == InjuryOrigin.Game ? "1군 경기" : "훈련";
         public static bool RegularSeason(DateTime day) => day >= new DateTime(day.Year, 3, 25) && day < new DateTime(day.Year, 10, 1);
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
 
@@ -169,7 +169,7 @@ namespace BaseballDynasty
             var item = new InjuryEpisode { Player = player, ClubIdAtInjury = club.Id, Diagnosis = diagnosis,
                 Start = day, Origin = origin, Severity = severity, WasFirstTeam = firstTeam, Recurrence = recurrence,
                 OriginalWork = work, RemainingWork = work };
-            DateTime rehabStart = origin == InjuryOrigin.Game ? day.AddDays(1) : day;
+            DateTime rehabStart = origin != InjuryOrigin.Training ? day.AddDays(1) : day;
             UpdateEstimate(item, club.Id, rehabStart);
             // 정규시즌 1군 선수의 등록 인정 기간. 관리자 AI가 예상 치료 기간에 맞춰 자동 선택.
             if (firstTeam && RegularSeason(day))
@@ -266,13 +266,13 @@ namespace BaseballDynasty
                 foreach (var bat in bats.Where(b => b.PA > 0))
                 {
                     float baseline = 0.0031f * Clamp(bat.PA / 4f, 0.45f, 1.5f);
-                    var e = MaybeInjure(bat.Player, club, game.Date, InjuryOrigin.Game, first.Contains(bat.Player), baseline);
+                    var e = MaybeInjure(bat.Player, club, game.Date, game.IsFutures ? InjuryOrigin.FuturesGame : InjuryOrigin.Game, first.Contains(bat.Player), baseline);
                     if (e != null) { game.Injuries.Add(e); rosterChanged |= e.WasFirstTeam; }
                 }
                 foreach (var arm in arms.Where(p => p.Pitches > 0))
                 {
                     float baseline = 0.0037f * Clamp(arm.Pitches / 55f, 0.35f, 2.1f);
-                    var e = MaybeInjure(arm.Player, club, game.Date, InjuryOrigin.Game, first.Contains(arm.Player), baseline);
+                    var e = MaybeInjure(arm.Player, club, game.Date, game.IsFutures ? InjuryOrigin.FuturesGame : InjuryOrigin.Game, first.Contains(arm.Player), baseline);
                     if (e != null) { game.Injuries.Add(e); rosterChanged |= e.WasFirstTeam; }
                 }
                 if (rosterChanged) _roster.ReviewMedicalRoster(club, game.Date);

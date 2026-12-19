@@ -16,6 +16,7 @@ namespace BaseballDynasty
     public sealed class RosterManagement
     {
         public InjuryData Injuries { get; set; }
+        public FuturesLeague Futures { get; set; }
         public void ReviewMedicalRoster(LeagueClub club, DateTime date) { Review(club.Roster, club.Rival, date, club.Id == 0); }
         public const int DomesticLimit = 68;
         public const float MinimumSalaryEok = 0.33f;
@@ -198,7 +199,7 @@ namespace BaseballDynasty
                 {
                     if (p.DraftEntrySeason > cursor.Year) continue;
                     bool first = _own.FirstTeam.Contains(p);
-                    float growthBoost = _finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f;
+                    float growthBoost = (_finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f) * (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f);
                     float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
                     int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
                     if (healthyDays <= 0) { p.LatestTrainingReport = Injuries != null && Injuries.IsUnavailable(p, end) ? "치료·재활 중" : "재활 종료 · 감독 복귀 검토"; continue; }
@@ -214,7 +215,7 @@ namespace BaseballDynasty
                         if (p.DraftEntrySeason <= cursor.Year)
                         {
                             int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
-                            if (healthyDays > 0) Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive);
+                            if (healthyDays > 0) Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive, Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f);
                             if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
                         }
                 }
@@ -247,7 +248,7 @@ namespace BaseballDynasty
                 int error = Math.Max(1, 11 - (evaluation - 45) / 5);
                 var random = new Random(unchecked(p.Name.GetHashCode() + p.JerseyNumber * 31 + date.Year * 53));
                 float bias = (float)(random.NextDouble() * 2 - 1) * error;
-                return Ability(p) + bias - p.TrainingFatigue * 0.16f + (previous.Contains(p) ? 1.6f : 0f) +
+                return Ability(p) + bias - p.TrainingFatigue * 0.16f + (Futures?.PromotionBonus(p, date) ?? 0f) + (previous.Contains(p) ? 1.6f : 0f) +
                     (youth && p.Age <= 24 ? 2.5f : 0f) + (p == requested ? (promote ? 4f : -4f) : 0f);
             }
             var sorted = available.OrderByDescending(Score).ToList();

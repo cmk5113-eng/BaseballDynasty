@@ -304,6 +304,13 @@ namespace BaseballDynasty
             for (int i = 0; i < 14; i++)
                 roster.SecondTeam.Add(CreateBatter(rng, serial++, jersey++, false, i));
 
+            // 퓨처스리그가 실제 경기를 치를 수 있도록 기존 50명은 유지하고 6명을 추가한다.
+            // 기존 구단 ID별 50개 이름 블록은 그대로, 추가 선수는 500~559 블록을 사용.
+            int reserveSerial = 500 + (nameOffset / 50) * 6;
+            for (int i = 11; i < 14; i++)
+                roster.SecondTeam.Add(CreatePitcher(rng, reserveSerial++, jersey++, false, i));
+            for (int i = 14; i < 17; i++)
+                roster.SecondTeam.Add(CreateBatter(rng, reserveSerial++, jersey++, false, i));
             return roster;
         }
 
