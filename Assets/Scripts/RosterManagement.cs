@@ -398,6 +398,7 @@ namespace BaseballDynasty
             float cost = ReleaseCost(p, date);
             float lastSalary = p.SalaryEok;
             _finance.CashEok -= cost;
+            _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, cost, "선수 방출 보상금 · " + p.Name);
             _own.FirstTeam.Remove(p);
             _own.SecondTeam.Remove(p);
             p.ContractYears = 0;

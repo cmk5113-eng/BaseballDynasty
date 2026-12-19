@@ -408,7 +408,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.25", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.26", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -727,10 +727,12 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
 
             RuntimeUI.Label(main.transform, "재무 / 사업", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.88f), new Vector2(0.335f, 0.97f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(main.transform, "경기 수익·월별 비용과 선수단 인건비를 관리합니다.", 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "예산 편성", _session.ClubColor, _white,
+                new Vector2(0.345f, 0.89f), new Vector2(0.475f, 0.96f), Vector2.zero, Vector2.zero, OpenBudget);
             RuntimeUI.Button(main.transform, "모기업", _panel2, _white,
                 new Vector2(0.485f, 0.89f), new Vector2(0.64f, 0.96f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
             RuntimeUI.Button(main.transform, "사업 센터", _session.ClubColor, _white,
@@ -1049,7 +1051,7 @@ namespace BaseballDynasty
         private void ObserveTryoutCandidate(TryoutCandidate candidate)
         {
             const float cost = 0.1f;
-            if (!_session.Finance.TrySpend(cost))
+            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "트라이아웃 추가 관찰"))
             {
                 ShowModal("추가 관찰 실패", "추가 관찰 비용 0.1억을 지불할 현금이 부족합니다.", "확인");
                 return;
@@ -1065,7 +1067,7 @@ namespace BaseballDynasty
         private void RefreshTryoutMarket()
         {
             const float cost = 0.3f;
-            if (!_session.Finance.TrySpend(cost))
+            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "트라이아웃 개최"))
             {
                 ShowModal("트라이아웃 개최 실패", "트라이아웃 개최 비용 0.3억을 지불할 현금이 부족합니다.", "확인");
                 return;
@@ -1092,7 +1094,7 @@ namespace BaseballDynasty
             float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
             float signingBonus = salary * 0.20f;
 
-            if (!_session.Finance.TrySpend(signingBonus))
+            if (!_session.Finance.TrySpend(signingBonus, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "트라이아웃 계약금"))
             {
                 ShowModal("계약 실패", "계약금 " + FormatMoney(signingBonus) + "을 지불할 현금이 부족합니다.", "확인");
                 return;
@@ -1299,7 +1301,7 @@ namespace BaseballDynasty
         private void ObserveForeignCandidate(ForeignPlayerCandidate candidate)
         {
             const float cost = 0.3f;
-            if (!_session.Finance.TrySpend(cost))
+            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "해외 스카우팅"))
             {
                 ShowModal("추가 관찰 실패", "해외 스카우팅 비용 0.3억을 지불할 현금이 부족합니다.", "확인");
                 return;
@@ -1315,7 +1317,7 @@ namespace BaseballDynasty
         private void RefreshForeignMarket()
         {
             const float cost = 0.8f;
-            if (!_session.Finance.TrySpend(cost))
+            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "해외 후보 검색"))
             {
                 ShowModal("후보 갱신 실패", "해외 선수 후보 풀 갱신에는 0.8억이 필요합니다.", "확인");
                 return;
@@ -1344,7 +1346,7 @@ namespace BaseballDynasty
             int salaryUsd = totalUsd - signingBonusUsd;
             float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
 
-            if (!_session.Finance.TrySpend(signingBonusEok))
+            if (!_session.Finance.TrySpend(signingBonusEok, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "외국인 계약금"))
             {
                 ShowModal("계약 실패",
                     "계약금 " + FormatMoney(signingBonusEok) + "을 지불할 현금이 부족합니다.",
@@ -1573,7 +1575,7 @@ namespace BaseballDynasty
         private void RefreshStaffCandidates()
         {
             const float searchCost = 0.2f;
-            if (!_session.Finance.TrySpend(searchCost))
+            if (!_session.Finance.TrySpend(searchCost, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 후보 검색"))
             {
                 ShowModal("후보 검색 실패", "현금이 부족합니다. 후보 검색에는 0.2억이 필요합니다.", "확인");
                 return;
@@ -1638,7 +1640,7 @@ namespace BaseballDynasty
             float signingBonus = negotiatedSalary * 0.25f;
             float totalCost = replacementCost + signingBonus;
 
-            if (!_session.Finance.TrySpend(totalCost))
+            if (!_session.Finance.TrySpend(totalCost, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 계약·보상금"))
             {
                 ShowModal("계약 실패", "계약금과 기존 직원 보상금을 지급할 현금이 부족합니다.\n필요 현금: " + FormatMoney(totalCost), "확인");
                 return;
@@ -1752,7 +1754,7 @@ namespace BaseballDynasty
             }
 
             const float cost = 0.5f;
-            if (!_session.Finance.TrySpend(cost))
+            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 연수"))
             {
                 ShowModal("연수 불가", "연수 비용 0.5억을 지급할 현금이 부족합니다.", "확인");
                 return;
@@ -1770,7 +1772,7 @@ namespace BaseballDynasty
             float newSalary = staff.SalaryEok * 1.05f;
             float signingBonus = newSalary * 0.25f;
 
-            if (!_session.Finance.TrySpend(signingBonus))
+            if (!_session.Finance.TrySpend(signingBonus, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 재계약"))
             {
                 ShowModal("재계약 실패", "계약금 " + FormatMoney(signingBonus) + "을 지급할 현금이 부족합니다.", "확인");
                 return;
@@ -1796,7 +1798,7 @@ namespace BaseballDynasty
 
         private void FireStaff(StaffMember staff, float compensation)
         {
-            if (!_session.Finance.TrySpend(compensation))
+            if (!_session.Finance.TrySpend(compensation, _session.Calendar.CurrentDate, BudgetCategory.FrontOffice, "직원 해고 보상금"))
             {
                 ShowModal("해고 실패", "잔여계약 보상금을 지급할 현금이 부족합니다.", "확인");
                 return;

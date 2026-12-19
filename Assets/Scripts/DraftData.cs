@@ -190,7 +190,7 @@ namespace BaseballDynasty
         {
             if (Complete || !Prospects.Contains(c)) return "현재 관찰할 수 없는 유망주입니다.";
             if (c.ObservationLevel >= 2) return "추가 관찰은 두 번까지 가능합니다.";
-            if (!_finance.TrySpend(ObservationPriceEok)) return "스카우팅 비용을 지출할 현금이 부족합니다.";
+            if (!_finance.TrySpend(ObservationPriceEok, _finance.Facilities?.CurrentDate ?? new DateTime(ClassYear - 1, 1, 1), BudgetCategory.Recruitment, "신인 추가 관찰")) return "스카우팅 비용을 지출할 현금이 부족합니다.";
             c.ObservationLevel++;
             return null;
         }
@@ -345,6 +345,7 @@ namespace BaseballDynasty
             string problem = ReviewContract(pick, bonus, negotiation, date);
             if (problem != null) return problem;
             CompleteContract(pick, bonus);
+            _finance.Budget.Record(date, BudgetCategory.Recruitment, bonus, "신인 계약금 · " + pick.Prospect.Player.Name);
             return null;
         }
 

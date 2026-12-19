@@ -117,6 +117,8 @@ namespace BaseballDynasty
         private static void ApplyMandate(GameSession s, BoardMandate m)
         {
             s.Finance.AnnualOperatingBudgetEok = m.OperatingBudgetEok;
+            s.Finance.Budget.Ensure(m.Year, m.OperatingBudgetEok);
+            if (s.Finance.Budget.TrackingSince == default) s.Finance.Budget.TrackingSince = m.Started;
             s.SeasonGoal = PlanLabel(m.Plan) + " · " + m.TargetRank + "위 이내";
         }
 
@@ -200,8 +202,10 @@ namespace BaseballDynasty
             int rank = games == 0 ? 0 : (final ? season.FinalSeasonOrder() : season.Ranked()).FindIndex(x => x.Club.Id == 0) + 1;
             float net = reports.Sum(r => r.NetIncomeEok);
             float evaluatedNet = final ? net : s.Finance.GetProjectedAnnualNet(s.Roster, s.Staff, m.Year);
-            // Operating budget evaluation includes settled operating expenses and completed capital payments, not non-ledger signing payouts.
-            float expenses = reports.Sum(r => r.TotalExpenseEok + r.FacilityCapitalInvestmentEok);
+            // Capital payments come from projects; direct payments are separate from monthly operating expenses.
+            DateTime cutoff = final ? new DateTime(m.Year + 1, 1, 1) : date.Date.AddDays(1);
+            float capital = s.Facilities.Projects.Where(p => p.Start.Year == m.Year && p.Start < cutoff).Sum(p => p.CostEok);
+            float expenses = reports.Sum(r => r.TotalExpenseEok) + capital + s.Finance.Budget.DirectBefore(m.Year, cutoff);
             float allowance = final ? m.OperatingBudgetEok : m.OperatingBudgetEok * reports.Count / 12f;
             int fans = s.FanCount;
             DateTime yearEnd = new DateTime(m.Year + 1, 1, 1);

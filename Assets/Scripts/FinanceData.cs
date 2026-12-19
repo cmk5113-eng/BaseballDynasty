@@ -51,6 +51,7 @@ namespace BaseballDynasty
         public float MonthlyMarketingExpenseEok = 1.8f;
 
         public readonly List<MonthlyFinanceReport> Reports = new();
+        public BudgetData Budget = new();
         public BusinessData Business { get; set; }
         public FacilityData Facilities { get; set; }
         public float GetFacilityMonthlyExpense(DateTime date) => Facilities?.MonthlyMaintenance(date) ?? MonthlyFacilityExpenseEok;
@@ -89,6 +90,15 @@ namespace BaseballDynasty
             CashEok -= amountEok;
             return true;
         }
+
+        public bool TrySpend(float amountEok, DateTime date, BudgetCategory category, string description)
+        {
+            if (float.IsNaN(amountEok) || float.IsInfinity(amountEok) || amountEok < 0f || !TrySpend(amountEok)) return false;
+            Budget.Record(date, category, amountEok, description);
+            return true;
+        }
+
+        public MonthlyFinanceReport ForecastReport(int year, int month, RosterData roster, StaffData staff) => CalculateMonth(year, month, roster, staff, false);
 
         public MonthlyFinanceReport GetLatestReport()
         {

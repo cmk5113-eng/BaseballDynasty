@@ -37,7 +37,7 @@ namespace BaseballDynasty
                     new Vector2(.025f, .58f - i * .135f), new Vector2(.975f, .71f - i * .135f), Vector2.zero, Vector2.zero);
                 LeagueColumns(row.transform, new[] { values[i, 0], values[i, 1], values[i, 2], values[i, 3] }, boundaries);
             }
-            TradeLabel(dialog.transform, "분기별 실적 평가 · 연말 최종 결산 후 다음 해 지원 한도 재산정. 예산은 영업비용과 시설 투자비 평가 기준이며 지출 강제 제한은 아닙니다.",
+            TradeLabel(dialog.transform, "분기별 실적 평가 · 연말 최종 결산 후 다음 해 지원 한도 재산정. 예산은 영업비용·시설 투자·기록된 직접 지출의 평가 기준이며 지출 강제 제한은 아닙니다.",
                 19, _muted, .035f, .14f, .965f, .23f);
             RuntimeUI.Button(dialog.transform, "경영 목표 협의", _panel2, _white, new Vector2(.035f, .035f), new Vector2(.25f, .125f), Vector2.zero, Vector2.zero, ShowOwnerPlans);
             RuntimeUI.Button(dialog.transform, "추가 지원 요청", _session.ClubColor, _white, new Vector2(.265f, .035f), new Vector2(.48f, .125f), Vector2.zero, Vector2.zero, () => ShowOwnerSupport());

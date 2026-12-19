@@ -267,6 +267,7 @@ namespace BaseballDynasty
         {
             var comp = Compensation(c, buyer, protection ?? Array.Empty<PlayerData>());
             ChangeCash(buyer, -offer.BonusEok - comp.CashEok);
+            if (buyer == null) _finance.Budget.Record(date, BudgetCategory.Recruitment, offer.BonusEok + comp.CashEok, "FA 계약금·보상금 · " + c.Player.Name);
             ChangeCash(c.Origin, comp.CashEok);
             if (comp.Player != null)
             {
@@ -339,7 +340,11 @@ namespace BaseballDynasty
                         bool registeredSeason = p.RegistrationSeason == date.Year && p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason;
                         float paid = p.FAAnnualOptionEok > 0f && registeredSeason && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
                         ChangeCash(club, -paid);
-                        if (club == null) ownOptions += paid;
+                        if (club == null)
+                        {
+                            ownOptions += paid;
+                            _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, paid, "FA 성과급 · " + p.Name);
+                        }
                         p.FARankingSalaryHistory.Add(p.SalaryEok + paid);
                         if (p.FARankingSalaryHistory.Count > 3) p.FARankingSalaryHistory.RemoveAt(0);
                         p.Age++;
