@@ -48,7 +48,7 @@ public static class BaseballDynastyNewsSmokeTest
         clone.Newsroom.Synchronize(clone, date);
         Check(savedCount == clone.Newsroom.Articles.Count, "저장 후 중복 방지");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV5ForTest(new GameSession()));
-        Check(legacy.Newsroom != null && legacy.Newsroom.Articles.Count == 1 && legacy.Newsroom.Pending == null, "v5 마이그레이션");
+        Check(legacy.Newsroom != null && legacy.Newsroom.Articles.Any(a => a.Headline == "뉴스 피드 개편") && legacy.Newsroom.Pending == null, "v5 마이그레이션");
 
         var next = new DateTime(date.Year, date.Month, 1).AddMonths(1);
         s.Business.AdvanceTo(next);

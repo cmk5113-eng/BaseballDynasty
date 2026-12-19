@@ -137,6 +137,7 @@ namespace BaseballDynasty
         public RivalOperations Rivals = new();
         public ClubhouseData Clubhouse = new();
         public NewsroomData Newsroom = new();
+        public OwnerBoardData Board = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -407,7 +408,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.24", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.25", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -572,6 +573,7 @@ namespace BaseballDynasty
                 new Vector2(0.73f, 0.885f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero, OpenLeague);
 
             _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
+            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
             DrawHomeNews(main.transform);
 
             var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
@@ -634,9 +636,10 @@ namespace BaseballDynasty
                 new Vector2(0.48f, 0.885f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero, OpenClubhouseCenter);
             RuntimeUI.Button(main.transform, "구단 역사 / 통산 기록", _session.ClubColor, _white,
                 new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenCareerCenter);
-            RuntimeUI.Label(main.transform, "현재 구단의 규모, 재무 상태와 시즌 목표를 한눈에 확인합니다.", 21, _muted,
+            RuntimeUI.Button(main.transform, "모기업 / 경영", _panel2, _white, new Vector2(0.035f, 0.82f), new Vector2(0.235f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
+            RuntimeUI.Label(main.transform, "모기업 신임 " + OwnerBoardData.TrustLabel(_session.Board.Trust), 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+                new Vector2(0.25f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
 
             AddMetricCard(main.transform, "구단 가치", FormatMoney(_session.ClubValueEok),
                 "프로토타입 추정치", 0.035f, 0.715f, 0.245f, 0.82f);
@@ -645,7 +648,7 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "팬 규모", _session.FanCount.ToString("N0") + "명",
                 "인기도 " + _session.Popularity + " / 충성도 " + _session.Business.Own.Loyalty.ToString("0"), 0.495f, 0.715f, 0.705f, 0.82f);
             AddMetricCard(main.transform, "시즌 목표", _session.SeasonGoal,
-                "구단주 기본 목표", 0.725f, 0.715f, 0.965f, 0.82f);
+                "모기업 경영 방침", 0.725f, 0.715f, 0.965f, 0.82f);
 
             var rosterCard = RuntimeUI.Panel(main.transform, "RosterSummary", _panel,
                 new Vector2(0.035f, 0.39f), new Vector2(0.60f, 0.70f), Vector2.zero, Vector2.zero);
@@ -669,7 +672,7 @@ namespace BaseballDynasty
             AddInfoLine(ownerCard.transform, "단장", _session.Staff.GetRoleName(StaffRole.GeneralManager), 0.53f);
             AddInfoLine(ownerCard.transform, "감독", _session.Staff.GetRoleName(StaffRole.Manager), 0.40f);
             AddInfoLine(ownerCard.transform, "연고지", _session.HomeCity, 0.27f);
-            AddInfoLine(ownerCard.transform, "모기업 지원 한도", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.14f);
+            AddInfoLine(ownerCard.transform, "모기업 지원 잔액", FormatMoney(_session.Board.Current?.RemainingSupportEok ?? _session.Finance.ParentCompanySupportLimitEok), 0.14f);
 
             var outlook = RuntimeUI.Panel(main.transform, "Outlook", _panel,
                 new Vector2(0.035f, 0.08f), new Vector2(0.965f, 0.34f), Vector2.zero, Vector2.zero);
@@ -728,6 +731,8 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "경기 수익·월별 비용과 선수단 인건비를 관리합니다.", 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "모기업", _panel2, _white,
+                new Vector2(0.485f, 0.89f), new Vector2(0.64f, 0.96f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
             RuntimeUI.Button(main.transform, "사업 센터", _session.ClubColor, _white,
                 new Vector2(0.65f, 0.89f), new Vector2(0.80f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
             RuntimeUI.Button(main.transform, "월별 상세", _panel2, _white,
@@ -772,7 +777,7 @@ namespace BaseballDynasty
             AddInfoLine(structure.transform, "직원+프런트", FormatMoney(_session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff)), 0.55f);
             AddInfoLine(structure.transform, "시설 유지비", FormatMoney(_session.Finance.GetFacilityMonthlyExpense(_session.Calendar.CurrentDate)), 0.41f);
             AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
-            AddInfoLine(structure.transform, "모기업 지원 여력", FormatMoney(_session.Finance.ParentCompanySupportLimitEok), 0.13f);
+            AddInfoLine(structure.transform, "모기업 지원 잔액", FormatMoney(_session.Board.Current?.RemainingSupportEok ?? _session.Finance.ParentCompanySupportLimitEok), 0.13f);
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
                 new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
@@ -2129,6 +2134,7 @@ namespace BaseballDynasty
             }
             var previousDate = _session.Calendar.CurrentDate;
             _session.Newsroom.Synchronize(_session, previousDate);
+            _session.Board.Ensure(_session, previousDate);
             _session.Clubhouse.CaptureRosters(_session, previousDate);
             var milestone = _session.Calendar.AdvanceToNextMilestone();
             var leagueReport = _session.League.Advance(previousDate, milestone.Date);
@@ -2149,6 +2155,7 @@ namespace BaseballDynasty
             _session.RosterManagement.ReviewAll(milestone.Date);
             _session.Clubhouse.CaptureRosters(_session, milestone.Date);
             string newsSummary = _session.Newsroom.Advance(_session, previousDate, milestone.Date, leagueReport);
+            string boardSummary = _session.Board.Advance(_session, previousDate, milestone.Date);
             string saveMessage = AutoSaveReport();
 
             string financeSummary = "";
@@ -2214,7 +2221,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + nextStep + saveMessage, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + boardSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();

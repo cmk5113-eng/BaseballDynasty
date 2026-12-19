@@ -62,6 +62,7 @@ public static class BaseballDynastySaveSmokeTest
     private static void Compare(GameSession a, GameSession b)
     {
         Check(a.Calendar.CurrentDate == b.Calendar.CurrentDate && Math.Abs(a.Finance.CashEok - b.Finance.CashEok) < 0.001f, "일정과 재무");
+        Check(a.Board.Mandates.Count == b.Board.Mandates.Count && a.Board.Reviews.Count == b.Board.Reviews.Count && Math.Abs(a.Board.Trust - b.Board.Trust) < .001f, "모기업 평가 복원");
         Check(a.Newsroom.Articles.Count == b.Newsroom.Articles.Count && a.Newsroom.Decisions.Count == b.Newsroom.Decisions.Count && Math.Abs(a.Newsroom.PublicApproval - b.Newsroom.PublicApproval) < .001f, "뉴스·이슈 기록 복원");
         Check(a.Injuries.History.Count == b.Injuries.History.Count, "부상 기록");
         Check(a.Clubhouse.History.Count == b.Clubhouse.History.Count && Math.Abs(ClubhouseData.Cohesion(a.Roster) - ClubhouseData.Cohesion(b.Roster)) < .001f, "선수단 심리 복원");
@@ -77,6 +78,7 @@ public static class BaseballDynastySaveSmokeTest
         var from = s.Calendar.CurrentDate;
         var to = s.Calendar.AdvanceToNextMilestone().Date;
         s.Newsroom.Synchronize(s, from);
+        s.Board.Ensure(s, from);
         s.Clubhouse.CaptureRosters(s, from);
         var newsReport = s.League.Advance(from, to);
         s.Facilities.AdvanceTo(to);
@@ -96,6 +98,7 @@ public static class BaseballDynastySaveSmokeTest
         s.RosterManagement.ReviewAll(to);
         s.Clubhouse.CaptureRosters(s, to);
         s.Newsroom.Advance(s, from, to, newsReport);
+        s.Board.Advance(s, from, to);
     }
     private static void Check(bool condition, string label)
     {
