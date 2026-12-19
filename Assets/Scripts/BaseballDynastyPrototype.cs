@@ -1462,6 +1462,8 @@ namespace BaseballDynasty
             for (int i = 0; i < _session.Staff.Members.Count; i++)
                 AddStaffRow(content, _session.Staff.Members[i], i);
 
+            RuntimeUI.Button(main.transform, "코칭스태프 운영", _panel2, _white,
+                new Vector2(0.035f, 0.035f), new Vector2(0.25f, 0.105f), Vector2.zero, Vector2.zero, OpenCoachingCenter);
             RuntimeUI.Button(main.transform, "인사 관리", _session.ClubColor, _white,
                 new Vector2(0.68f, 0.035f), new Vector2(0.81f, 0.105f), Vector2.zero, Vector2.zero,
                 ShowHiringMarket);

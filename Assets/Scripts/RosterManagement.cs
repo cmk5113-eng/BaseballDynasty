@@ -28,6 +28,7 @@ namespace BaseballDynasty
         private readonly TryoutMarket _tryouts;
         public DevelopmentPolicy Policy = DevelopmentPolicy.Balanced;
         public DevelopmentData Development = new();
+        public CoachingPriority PitchingPriority, HittingPriority;
         public readonly List<RosterActionRecord> History = new();
 
         public RosterManagement(RosterData own, TradeMarket trade, StaffData staff, FinanceData finance, TryoutMarket tryouts, DateTime start)
@@ -160,11 +161,7 @@ namespace BaseballDynasty
 
         private int CoachRating(PlayerData p, bool first)
         {
-            var coach = _staff.GetByRole(p.IsPitcher ? StaffRole.PitchingCoach : StaffRole.HittingCoach);
-            var development = _staff.GetByRole(StaffRole.DevelopmentDirector);
-            int role = coach?.Development ?? 45;
-            int director = development?.Development ?? 45;
-            return first ? role : (role + director * 2) / 3;
+            return CoachingData.Rating(_staff, _own, p, first, p.IsPitcher ? PitchingPriority : HittingPriority);
         }
 
         private static bool IsCompetitive(DateTime from, DateTime to) =>

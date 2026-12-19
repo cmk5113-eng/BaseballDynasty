@@ -17,10 +17,9 @@ namespace BaseballDynasty
             var content = CareerTable(dialog.transform, new[] { "선수", "나이", "소속", "훈련 중점", "요청 강도", "컨디션" }, bounds, players.Count, .81f);
             for (int i = 0; i < players.Count; i++)
             {
-                var p = players[i]; var row = LeagueRow(content, i, false);
+                var p = players[i]; var row = LeagueRow(content, i, false, () => ShowDevelopmentProgram(p));
                 LeagueColumns(row.transform, new[] { p.Name, p.Age.ToString(), s.Roster.FirstTeam.Contains(p) ? "1군" : "2군",
                     RosterManagement.FocusLabel(p), DevelopmentData.Label(d.Requested(p)), RosterManagement.ConditionLabel(p) }, bounds);
-                RuntimeUI.Button(row.transform, "", Color.clear, _white, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, () => ShowDevelopmentProgram(p));
             }
             RuntimeUI.Button(dialog.transform, "선수단 운영", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
@@ -47,11 +46,10 @@ namespace BaseballDynasty
             var content = CareerTable(dialog.transform, new[] { "기간 종료", "훈련", "훈련일", "평가", "등급 변화" }, bounds, reports.Count, .62f);
             for (int i = 0; i < reports.Count; i++)
             {
-                var item = reports[i]; var row = LeagueRow(content, i, false);
+                var item = reports[i]; var row = LeagueRow(content, i, false,
+                    () => ShowModal("훈련 평가", item.From.ToString("M/d") + " ~ " + item.To.ToString("M/d") + "\n" + item.Focus + " / " + item.Condition + "\n이전: " + item.Before + "\n이후: " + item.After, "확인"));
                 LeagueColumns(row.transform, new[] { item.To.ToString("yy.MM.dd"), item.Intensity, item.HealthyDays.ToString(), item.Assessment,
                     item.Before == item.After ? "등급 유지" : "등급 변동" }, bounds);
-                RuntimeUI.Button(row.transform, "", Color.clear, _white, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
-                    () => ShowModal("훈련 평가", item.From.ToString("M/d") + " ~ " + item.To.ToString("M/d") + "\n" + item.Focus + " / " + item.Condition + "\n이전: " + item.Before + "\n이후: " + item.After, "확인"));
             }
             RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.26f, .10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
             RuntimeUI.Button(dialog.transform, "훈련 중점", _panel2, _white, new Vector2(.74f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(p));
