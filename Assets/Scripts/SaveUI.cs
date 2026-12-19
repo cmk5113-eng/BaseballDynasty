@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,12 +21,36 @@ namespace BaseballDynasty
             _clubhouseTab = 0; _clubhouseFilter = 0; _clubhouseNotice = "";
             _selectedDifficulty = _session.Difficulty; _selectedClubColor = _session.ClubColor;
         }
+        private SaveSlotInfo LatestSaveForResume()
+        {
+            var slots = new List<SaveSlotInfo>();
+            for (int slot = 0; slot <= GameSaveStore.ManualSlots; slot++)
+            {
+                slots.Add(GameSaveStore.Inspect(slot));
+                slots.Add(GameSaveStore.Inspect(slot, true));
+            }
+            return SaveResumeSelector.Latest(slots);
+        }
+
+        private void ResumeLatest(SaveSlotInfo selected)
+        {
+            if (selected == null) return;
+            // Selecting a backup is always explicit. Current records have a confirmation as well.
+            ConfirmSlotLoad(selected.Slot, selected.Backup, true);
+        }
+
+        private bool TrySaveCurrent(int slot, out string error)
+        {
+            if (_session == null) { error = "현재 운영 중인 구단이 없습니다."; return false; }
+            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
+            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
+            return GameSaveStore.TrySave(slot, _session, out error);
+        }
+
         private string AutoSaveReport()
         {
             if (_session == null) return "";
-            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
-            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
-            return GameSaveStore.TrySave(0, _session, out string error) ?
+            return TrySaveCurrent(0, out string error) ?
                 "\n\n자동 저장 완료" : "\n\n자동 저장 실패: " + error + "\n수동 저장을 다시 시도할 수 있습니다.";
         }
         private void AutoSaveAfterDraft()
@@ -75,15 +100,34 @@ namespace BaseballDynasty
                 restore.GetComponentInChildren<Text>().fontSize = 20;
             }
             if (!fromTitle && _session != null)
-                RuntimeUI.Button(dialog.transform, "타이틀로", _panel2, _white,
-                    new Vector2(0.045f, 0.035f), new Vector2(0.22f, 0.105f), Vector2.zero, Vector2.zero,
-                    () => ShowConfirmModal("타이틀로 이동", "저장하지 않은 진행은 잃을 수 있습니다. 필요하면 먼저 수동 저장하세요.", "이동",
+            {
+                var saveExit = RuntimeUI.Button(dialog.transform, "저장 후 타이틀", _session.ClubColor, _white,
+                    new Vector2(0.045f, 0.035f), new Vector2(0.24f, 0.105f), Vector2.zero, Vector2.zero,
+                    () => ShowConfirmModal("저장 후 타이틀", "현재 구단을 자동 저장 슬롯에 기록합니다. 기존 자동 저장은 백업으로 이동합니다.", "저장", SaveAndReturnToTitle));
+                saveExit.GetComponentInChildren<Text>().fontSize = 19;
+                var exit = RuntimeUI.Button(dialog.transform, "타이틀로", _panel2, _white,
+                    new Vector2(0.25f, 0.035f), new Vector2(0.40f, 0.105f), Vector2.zero, Vector2.zero,
+                    () => ShowConfirmModal("타이틀로 이동", "저장하지 않은 진행은 잃을 수 있습니다. 필요하면 먼저 저장하세요.", "이동",
                         () => { _session = null; ShowTitle(); }));
-            TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 19, _muted,
-                fromTitle ? 0.045f : 0.24f, 0.035f, 0.75f, 0.105f);
+                exit.GetComponentInChildren<Text>().fontSize = 19;
+            }
+            TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 17, _muted,
+                fromTitle || _session == null ? 0.045f : 0.42f, 0.035f, 0.77f, 0.105f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, CloseModal);
         }
+        private void SaveAndReturnToTitle()
+        {
+            if (!TrySaveCurrent(0, out string error))
+            {
+                ShowModal("저장 실패", error + "\n현재 구단은 유지됩니다. 수동 저장을 다시 시도할 수 있습니다.", "확인");
+                return;
+            }
+            _session = null;
+            ShowTitle();
+            ShowModal("저장 완료", "자동 저장 슬롯에 구단을 기록했습니다. 이어하기 또는 저장 슬롯에서 다시 불러올 수 있습니다.", "확인");
+        }
+
         private void ConfirmSlotSave(int slot, SaveSlotInfo info)
         {
             if (slot == 0 || _session == null) return;
@@ -94,7 +138,7 @@ namespace BaseballDynasty
         private void SaveToSlot(int slot)
         {
             if (_session == null) return;
-            bool success = GameSaveStore.TrySave(slot, _session, out string error);
+            bool success = TrySaveCurrent(slot, out string error);
             ShowModal(success ? "저장 완료" : "저장 실패", success ? "슬롯 " + slot + "에 현재 구단 운영 기록을 저장했습니다." : error, "확인");
         }
         private void ConfirmSlotLoad(int slot, bool backup, bool fromTitle)
@@ -109,7 +153,13 @@ namespace BaseballDynasty
         {
             if (!GameSaveStore.TryLoad(slot, backup, out var loaded, out string error))
             {
-                ShowModal("불러오기 실패", error + "\n현재 진행은 변경되지 않았습니다. 백업 파일이 있으면 이전 기록을 불러올 수 있습니다.", "확인");
+                Debug.LogWarning("Baseball Dynasty load failed: " + error);
+                var available = !backup ? GameSaveStore.Inspect(slot, true) : null;
+                if (available != null && available.Valid)
+                    ShowConfirmModal("이전 백업 복원", "현재 저장을 불러오지 못했습니다. 현재 진행은 유지 중입니다.\n백업: " +
+                        available.ClubName + " / " + available.GameDate.ToString("yyyy.MM.dd") +
+                        "\n이 이전 기록을 불러오겠습니까?", "복원", () => LoadFromSlot(slot, true));
+                else ShowModal("불러오기 실패", error + "\n현재 진행은 변경되지 않았습니다.", "확인");
                 return;
             }
             // 모든 검사 후에만 기존 세션을 교체한다.

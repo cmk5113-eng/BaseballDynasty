@@ -176,7 +176,7 @@ namespace BaseballDynasty
     public static class RuntimeUI
     {
         private static Font _font;
-        public static Font Font => _font ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        public static Font Font => _font ??= (Resources.Load<Font>("BaseballDynastyUI") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
 
         public static RectTransform Rect(GameObject go)
         {
@@ -332,6 +332,10 @@ namespace BaseballDynasty
         private Canvas _canvas;
         private GameObject _screen;
         private GameObject _modalLayer;
+        private RectTransform _safeArea;
+        private Rect _lastSafeArea;
+        private int _lastScreenWidth, _lastScreenHeight;
+        private readonly List<Button> _colorChoices = new();
         private GameSession _session;
         private string _selectedDifficulty = "보통";
         private Color _selectedClubColor;
@@ -369,24 +373,57 @@ namespace BaseballDynasty
                 eventSystem.transform.SetParent(transform, false);
             }
 
-            _screen = RuntimeUI.Panel(_canvas.transform, "Screen", _bg, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _modalLayer = RuntimeUI.Panel(_canvas.transform, "ModalLayer", Color.clear, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var background = RuntimeUI.Panel(_canvas.transform, "FullBackground", _bg, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            background.GetComponent<Image>().raycastTarget = false;
+            var safe = new GameObject("SafeArea", typeof(RectTransform));
+            safe.transform.SetParent(_canvas.transform, false);
+            _safeArea = safe.GetComponent<RectTransform>();
+            UpdateSafeArea();
+            _screen = RuntimeUI.Panel(_safeArea, "Screen", _bg, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _modalLayer = RuntimeUI.Panel(_safeArea, "ModalLayer", Color.clear, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             _modalLayer.GetComponent<Image>().raycastTarget = false;
             _modalLayer.transform.SetAsLastSibling();
         }
 
+        private void LateUpdate()
+        {
+            if (Screen.width != _lastScreenWidth || Screen.height != _lastScreenHeight || Screen.safeArea != _lastSafeArea)
+                UpdateSafeArea();
+        }
+
+        private void UpdateSafeArea()
+        {
+            if (_safeArea == null) return;
+            _lastScreenWidth = Screen.width;
+            _lastScreenHeight = Screen.height;
+            _lastSafeArea = Screen.safeArea;
+            var rect = SafeAreaLayout.Normalize(_lastSafeArea, _lastScreenWidth, _lastScreenHeight);
+            _safeArea.anchorMin = rect.min;
+            _safeArea.anchorMax = rect.max;
+            _safeArea.offsetMin = _safeArea.offsetMax = Vector2.zero;
+        }
+
+        // Destroy is deferred until the end of the frame. Disable old panels immediately so
+        // they cannot overlap or receive additional taps after a navigation/confirmation.
+        private static void RemoveChildren(Transform parent)
+        {
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                var child = parent.GetChild(i).gameObject;
+                child.SetActive(false);
+                UnityEngine.Object.Destroy(child);
+            }
+        }
+
         private void ClearScreen()
         {
-            for (int i = _screen.transform.childCount - 1; i >= 0; i--)
-                Destroy(_screen.transform.GetChild(i).gameObject);
-
+            RemoveChildren(_screen.transform);
             CloseModal();
         }
 
         private void CloseModal()
         {
-            for (int i = _modalLayer.transform.childCount - 1; i >= 0; i--)
-                Destroy(_modalLayer.transform.GetChild(i).gameObject);
+            RemoveChildren(_modalLayer.transform);
 
             _modalLayer.GetComponent<Image>().raycastTarget = false;
             _modalLayer.GetComponent<Image>().color = Color.clear;
@@ -409,20 +446,49 @@ namespace BaseballDynasty
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.15f, 0.42f), new Vector2(0.85f, 0.49f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Button(_screen.transform, "새 구단 시작", _accent, Color.white,
-                new Vector2(0.37f, 0.29f), new Vector2(0.63f, 0.37f), Vector2.zero, Vector2.zero, ShowClubCreation);
+            var latest = LatestSaveForResume();
+            var resume = RuntimeUI.Button(_screen.transform, "이어하기", _accent, Color.white,
+                new Vector2(0.34f, 0.32f), new Vector2(0.66f, 0.40f), Vector2.zero, Vector2.zero,
+                () => ResumeLatest(latest));
+            resume.interactable = latest != null;
+            RuntimeUI.Label(_screen.transform, latest == null ? "이어갈 저장 기록이 없습니다." :
+                latest.ClubName + " · " + latest.GameDate.ToString("yyyy.MM.dd") + " · " + latest.Label + (latest.Backup ? " 백업" : ""),
+                20, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(0.20f, 0.265f), new Vector2(0.80f, 0.32f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
-                new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
+            RuntimeUI.Button(_screen.transform, "새 구단 시작", _panel2, _white,
+                new Vector2(0.34f, 0.18f), new Vector2(0.495f, 0.255f), Vector2.zero, Vector2.zero, ShowClubCreation);
+            RuntimeUI.Button(_screen.transform, "저장 슬롯", _panel2, _white,
+                new Vector2(0.505f, 0.18f), new Vector2(0.66f, 0.255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
+            RuntimeUI.Button(_screen.transform, "게임 안내", _panel2, _white,
+                new Vector2(0.41f, 0.095f), new Vector2(0.59f, 0.165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.49", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, GameVersion.Display, 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
+            var license = RuntimeUI.Button(_screen.transform, "폰트 라이선스", _panel2, _muted,
+                new Vector2(0.82f, 0.04f), new Vector2(0.97f, 0.09f), Vector2.zero, Vector2.zero,
+                () => ShowModal("폰트 라이선스 (OFL 1.1)",
+                    Resources.Load<TextAsset>("BaseballDynastyUI-LICENSE")?.text ?? "폰트 라이선스는 프로젝트 Assets/Resources에서 확인할 수 있습니다.", "확인"));
+            license.GetComponentInChildren<Text>().fontSize = 18;
+        }
+
+        private void ShowAlphaGuide()
+        {
+            ShowModal("구단주 운영 안내",
+                "1. 새 구단을 창단하고 난이도를 선택합니다.\n" +
+                "2. 홈의 뉴스와 구단 현황에서 선수단·모기업 목표를 확인합니다.\n" +
+                "3. 프런트, 이적시장, 육성, 재무 및 사업 센터에서 운영을 결정합니다. 감독이 경기와 선수 기용을 맡습니다.\n" +
+                "4. 진행 버튼으로 다음 월간 또는 주요 일정까지 이동합니다. 드래프트 중에는 남은 지명을 마쳐야 합니다.\n" +
+                "5. 일정 진행과 드래프트 후 자동 저장됩니다. 다른 운영 변경은 저장 슬롯에서 수동 저장하세요.\n" +
+                "알파 버전은 개발 중인 밸런스를 포함합니다. 중요한 구단 기록은 수동 슬롯에 별도로 보관하세요.",
+                "확인");
         }
 
         private void ShowClubCreation()
         {
             ClearScreen();
+            _colorChoices.Clear();
 
             RuntimeUI.Label(_screen.transform, "구단 생성", 52, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.08f, 0.84f), new Vector2(0.55f, 0.94f), Vector2.zero, Vector2.zero);
@@ -444,6 +510,9 @@ namespace BaseballDynasty
             AddFieldLabel(card.transform, "연고지", 0.39f);
             _cityInput = RuntimeUI.Input(card.transform, "예: 서울",
                 new Vector2(0.08f, 0.25f), new Vector2(0.58f, 0.36f), Vector2.zero, Vector2.zero);
+            _clubInput.characterLimit = 20;
+            _ownerInput.characterLimit = 20;
+            _cityInput.characterLimit = 16;
 
             RuntimeUI.Label(card.transform, "난이도", 24, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.66f, 0.83f), new Vector2(0.90f, 0.90f), Vector2.zero, Vector2.zero);
@@ -485,8 +554,16 @@ namespace BaseballDynasty
         {
             var button = RuntimeUI.Button(parent, "", color, Color.white,
                 new Vector2(x, 0.50f), new Vector2(x + 0.05f, 0.58f), Vector2.zero, Vector2.zero,
-                () => _selectedClubColor = color);
-            button.GetComponentInChildren<Text>().text = "";
+                () => { _selectedClubColor = color; RefreshColorChoices(); });
+            _colorChoices.Add(button);
+            button.GetComponentInChildren<Text>().fontSize = 20;
+        }
+
+        private void RefreshColorChoices()
+        {
+            foreach (var button in _colorChoices)
+                button.GetComponentInChildren<Text>().text =
+                    button.GetComponent<Image>().color == _selectedClubColor ? "선택" : "";
         }
 
         private void CycleDifficulty()

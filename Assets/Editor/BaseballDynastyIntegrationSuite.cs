@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using BaseballDynasty;
 using UnityEditor;
 using UnityEngine;
 
@@ -16,7 +17,9 @@ public static class BaseballDynastyIntegrationSuite
     [MenuItem("Baseball Dynasty/Tests/Integration Suite + 3 Seasons")]
     public static void RunWithLongRun() => RunSuite(true);
 
-    private static void RunSuite(bool longRun)
+    public static void RunForRelease() => RunSuite(true, true);
+
+    private static void RunSuite(bool longRun, bool requireCompletion = false)
     {
         var tests = new List<(string Name, Action Execute)>
         {
@@ -49,9 +52,10 @@ public static class BaseballDynastyIntegrationSuite
             ("Venue", BaseballDynastyVenueSmokeTest.Run),
             ("Management lifecycle", BaseballDynastyManagementIntegrationTest.Run),
             ("Save file integrity", BaseballDynastySaveFileIntegrityTest.Run),
+            ("Alpha UI and resume", BaseballDynastyAlphaSmokeTest.Run),
         };
         if (longRun) tests.Add(("3-season long run", BaseballDynastyLongRunTest.RunForIntegration));
-        var report = new StringBuilder("Baseball Dynasty v0.49 integration suite\n");
+        var report = new StringBuilder("Baseball Dynasty " + GameVersion.Display + " integration suite\n");
         var total = System.Diagnostics.Stopwatch.StartNew();
         int passed = 0, failed = 0, attempted = 0;
         bool cancelled = false;
@@ -98,7 +102,7 @@ public static class BaseballDynastyIntegrationSuite
             Debug.Log(report.ToString() + "\nReport: " + Path.GetFullPath(path));
         }
         if (failed > 0) throw new InvalidOperationException("Integration failures: " + failed + ". See " + path);
-        if (cancelled && Application.isBatchMode) throw new OperationCanceledException("Integration cancelled. See " + path);
+        if (cancelled && (requireCompletion || Application.isBatchMode)) throw new OperationCanceledException("Integration cancelled. See " + path);
     }
 }
 #endif

@@ -45,7 +45,7 @@ public static class BaseballDynastyLongRunTest
         string status = "FAIL";
         string path = Path.Combine("Temp", "BaseballDynastyDiagnostics",
             "long-run-" + DifficultyRules.Level(difficulty) + "-" + years + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", Invariant) + ".txt");
-        report.AppendLine("Baseball Dynasty v0.48 long-run diagnostic: " + difficulty + " / " + years + " seasons");
+        report.AppendLine("Baseball Dynasty " + GameVersion.Display + " long-run diagnostic: " + difficulty + " / " + years + " seasons");
         report.AppendLine("Policy: delegate draft, sign affordable picks at asking bonus, auto-renew salaries. No injected cash, manual FA/trades or sponsor actions.");
         report.AppendLine("Warnings are balance signals, not structural failures. Save round trips are in memory.");
         try
