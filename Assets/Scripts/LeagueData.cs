@@ -253,6 +253,7 @@ namespace BaseballDynasty
         public LeagueSeason Current => Seasons[Seasons.Count - 1];
         public LeagueAdvanceReport LatestReport { get; private set; }
         public BusinessData Business { get; set; }
+        public FacilityData Facilities { get; set; }
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
@@ -318,6 +319,7 @@ namespace BaseballDynasty
             public int BatIndex, Runs;
             public PitchingLine Active;
             public int Manager;
+            public float Preparation;
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
@@ -358,6 +360,8 @@ namespace BaseballDynasty
             var available = Available(club, false, game.Date);
             var selected = new List<BattingLine>();
             int tactics = club.Id == 0 ? _staff.GetByRole(StaffRole.Manager)?.Tactics ?? 50 : club.Rival.Negotiation;
+            float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            if (club.Id == 0) tactics = Math.Min(99, tactics + (int)preparation);
             // 수비 포지션을 먼저 채우고, 출루·장타 능력을 바탕으로 타순을 정한다.
             foreach (string position in new[] { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" })
             {
@@ -376,7 +380,7 @@ namespace BaseballDynasty
                 lineup.Add(b); remaining.Remove(b);
             }
             batting.AddRange(lineup);
-            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date), Manager = tactics };
+            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date), Manager = tactics, Preparation = preparation };
             if (starter != null)
             {
                 team.Active = new PitchingLine { Player = starter, Starts = 1 };
@@ -483,10 +487,12 @@ namespace BaseballDynasty
                 var runner = new Runner { Batter = b, Responsible = p };
                 float fatigue = Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f;
                 float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue;
-                float contact = batter.Contact - batter.TrainingFatigue * 0.055f;
+                float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation;
+                float discipline = batter.Discipline + offense.Preparation * 0.5f;
+                float command = pitcher.Control + defense.Preparation;
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
-                float k = Clamp(0.184f + (stuff - contact) * 0.0027f - (batter.Discipline - 68) * 0.0007f, 0.075f, 0.35f);
-                float bb = Clamp(0.082f + (batter.Discipline - 68) * 0.0014f - (pitcher.Control - fatigue - 68) * 0.0018f, 0.035f, 0.18f);
+                float k = Clamp(0.184f + (stuff - contact) * 0.0027f - (discipline - 68) * 0.0007f, 0.075f, 0.35f);
+                float bb = Clamp(0.082f + (discipline - 68) * 0.0014f - (command - fatigue - 68) * 0.0018f, 0.035f, 0.18f);
                 float hp = 0.008f;
                 float hr = Clamp(0.027f + (batter.Power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);

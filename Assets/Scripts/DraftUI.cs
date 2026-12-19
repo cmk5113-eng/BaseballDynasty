@@ -10,7 +10,8 @@ namespace BaseballDynasty
     public sealed partial class BaseballDynastyApp
     {
         private int _draftFilter;
-        private int DraftScoutEvaluation => _session.Staff.GetByRole(StaffRole.ScoutingDirector)?.PlayerEvaluation ?? 45;
+        private int DraftScoutEvaluation => Math.Min(100, (_session.Staff.GetByRole(StaffRole.ScoutingDirector)?.PlayerEvaluation ?? 45) +
+            _session.Facilities.ScoutingBonus(_session.Calendar.CurrentDate));
         private int DraftNegotiation => _session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
         private string DraftBonus(float eok) => eok.ToString("0.00", CultureInfo.InvariantCulture) + "억";
 
@@ -38,7 +39,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
 
             var top = RuntimeUI.Panel(_screen.transform, "DraftTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -75,7 +76,7 @@ namespace BaseballDynasty
                     new Vector2(x, 0.638f), new Vector2(x + 0.11f, 0.692f), Vector2.zero, Vector2.zero,
                     () => { _draftFilter = filter; ShowDraftMarket(); });
             }
-            TradeLabel(main.transform, "추가 관찰 " + DraftBonus(DraftMarket.ObservationCostEok) + " / 최대 2회", 19, _muted, 0.415f, 0.64f, 0.715f, 0.692f);
+            TradeLabel(main.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억" + " / 최대 2회", 19, _muted, 0.415f, 0.64f, 0.715f, 0.692f);
             var header = RuntimeUI.Panel(main.transform, "DraftHeader", _panel2,
                 new Vector2(0.035f, 0.578f), new Vector2(0.715f, 0.627f), Vector2.zero, Vector2.zero);
             TradeLabel(header.transform, "순위 / 선수", 18, _muted, 0.025f, 0, 0.28f, 1, true);
@@ -148,7 +149,7 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "평가 신뢰도", draft.Confidence(c, DraftScoutEvaluation), "관찰 " + c.ObservationLevel + "/2", 0.68f, 0.42f, 0.95f, 0.57f);
             TradeLabel(dialog.transform, draft.DetailedGrades(c, DraftScoutEvaluation) +
                 "\n\n추정치는 스카우트 능력과 관찰 횟수에 따라 실제 능력과 차이가 있습니다.", 22, _muted, 0.05f, 0.16f, 0.95f, 0.39f);
-            var observe = RuntimeUI.Button(dialog.transform, "추가 관찰 " + DraftBonus(DraftMarket.ObservationCostEok), _panel2, _white,
+            var observe = RuntimeUI.Button(dialog.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억", _panel2, _white,
                 new Vector2(0.05f, 0.045f), new Vector2(0.37f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 {
                     string failure = draft.Observe(c);

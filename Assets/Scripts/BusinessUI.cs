@@ -29,7 +29,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정 / 리그", 0.30f, false, OpenLeague);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, true, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
             var top = RuntimeUI.Panel(_screen.transform, "BusinessTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, "사업 센터", 27, _white, 0.03f, 0, 0.34f, 1, true);
@@ -243,8 +243,8 @@ namespace BaseballDynasty
             var dialog = RosterDialog("FinanceHistory", 0.09f, 0.09f);
             TradeLabel(dialog.transform, "월별 재무 결산", 34, _white, 0.035f, 0.88f, 0.965f, 0.98f, true);
             TradeLabel(dialog.transform, "결산 월을 선택하면 수익·비용의 세부 내역을 확인할 수 있습니다.", 20, _muted, 0.035f, 0.80f, 0.965f, 0.88f);
-            string[] headers = { "결산 월", "수익", "비용", "손익", "입장수익", "결산 현금" };
-            float[] bounds = { 0f, .19f, .34f, .49f, .65f, .81f, 1f };
+            string[] headers = { "결산 월", "수익", "비용", "영업손익", "시설 투자", "입장수익", "결산 현금" };
+            float[] bounds = { 0f, .17f, .31f, .45f, .59f, .72f, .85f, 1f };
             var header = RuntimeUI.Panel(dialog.transform, "FinanceHeader", _panel2, new Vector2(0.035f, 0.73f), new Vector2(0.965f, 0.79f), Vector2.zero, Vector2.zero);
             LeagueColumns(header.transform, headers, bounds, true);
             var reports = _session.Finance.Reports.OrderByDescending(r => r.Year).ThenByDescending(r => r.Month).ToList();
@@ -255,7 +255,7 @@ namespace BaseballDynasty
             {
                 var report = reports[i]; var row = LeagueRow(content, i, report.NetIncomeEok >= 0, () => ShowFinanceDetail(report));
                 LeagueColumns(row.transform, new[] { report.MonthLabel, Money2(report.TotalRevenueEok), Money2(report.TotalExpenseEok), FormatSignedMoney(report.NetIncomeEok),
-                    Money2(report.TicketRevenueEok), Money2(report.CashAfterEok) }, bounds);
+                    Money2(report.FacilityCapitalInvestmentEok), Money2(report.TicketRevenueEok), Money2(report.CashAfterEok) }, bounds);
             }
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(0.82f, 0.035f), new Vector2(0.965f, 0.11f), Vector2.zero, Vector2.zero, CloseModal);
         }
@@ -274,7 +274,8 @@ namespace BaseballDynasty
                 "\n시설 " + Money2(r.FacilityExpenseEok) + " / 홈경기 운영 " + Money2(r.MatchdayExpenseEok) +
                 "\n마케팅 " + Money2(r.MarketingExpenseEok) + " / 캠페인 " + Money2(r.CampaignExpenseEok) + " / 이동 " + Money2(r.TravelExpenseEok) +
                 "\n\n[홈경기] " + r.HomeGames + "경기 / " + r.Attendance.ToString("N0") + "명 / 매진 " + r.Sellouts + "회" +
-                "\n[손익] " + FormatSignedMoney(r.NetIncomeEok) + " / 결산 현금 " + Money2(r.CashAfterEok), "닫기");
+                "\n[시설 자본지출] " + Money2(r.FacilityCapitalInvestmentEok) + " (착공 시 지급, 영업비용 제외)" +
+                "\n[영업손익] " + FormatSignedMoney(r.NetIncomeEok) + " / 결산 현금 " + Money2(r.CashAfterEok), "닫기");
         }
     }
 }

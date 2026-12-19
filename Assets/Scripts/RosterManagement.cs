@@ -110,7 +110,7 @@ namespace BaseballDynasty
             }
         }
 
-        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive)
+        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive, float developmentMultiplier = 1f, float recoveryBonus = 0f)
         {
             EnsurePotential(p);
             int[] stats = Stats(p);
@@ -121,7 +121,7 @@ namespace BaseballDynasty
             if (!firstTeam && p.Age <= 25) development *= 1.10f;
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) development *= 1.32f;
             else if (policy == DevelopmentPolicy.Recovery) development *= 0.82f;
-            development *= 1f - p.TrainingFatigue * 0.005f;
+            development *= (1f - p.TrainingFatigue * 0.005f) * developmentMultiplier;
             float decline = p.Age < 32 ? 0f : (p.Age - 31) * 0.075f * (1.20f - p.Durability * 0.006f);
             int before = stats.Sum();
             for (int i = 0; i < 4; i++)
@@ -146,7 +146,7 @@ namespace BaseballDynasty
             float load = competitive && firstTeam ? 17f : 7f;
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) load += 5f;
             if (policy == DevelopmentPolicy.Recovery) load -= 7f;
-            float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f;
+            float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f + recoveryBonus;
             p.TrainingFatigue = Clip(p.TrainingFatigue + (load - recovery) * months, 0f, 100f);
             int change = stats.Sum() - before;
             p.LatestTrainingReport = change > 0 ? "기량 향상 관찰" : change < 0 ? "기량 저하 관찰" :
@@ -177,6 +177,7 @@ namespace BaseballDynasty
                 var end = nextMonth < to ? nextMonth : to;
                 var expansion = new DateTime(cursor.Year, 8, 25);
                 if (cursor < expansion && expansion < end) end = expansion;
+                if (_finance.Facilities != null) end = _finance.Facilities.NextTrainingCompletion(cursor, end);
                 // 이전 이적 등으로 엔트리가 초과되었다면 등록일수 계산 전에 정리한다.
                 if (_own.FirstTeam.Count > FirstTeamLimit(cursor))
                 {
@@ -193,7 +194,9 @@ namespace BaseballDynasty
                 {
                     if (p.DraftEntrySeason > cursor.Year) continue;
                     bool first = _own.FirstTeam.Contains(p);
-                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, months, competitive);
+                    float growthBoost = _finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f;
+                    float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
+                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, months, competitive, growthBoost, recovery);
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
                 }
@@ -222,6 +225,7 @@ namespace BaseballDynasty
             int limit = FirstTeamLimit(date);
             var manager = _staff.GetByRole(StaffRole.Manager);
             int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
+            if (own) evaluation = Math.Min(100, evaluation + (_finance.Facilities?.AnalyticsEvaluation(date) ?? 0));
             bool youth = own ? Policy == DevelopmentPolicy.Youth : club.Strategy == "리빌딩";
             var available = Players(roster).Where(p => p.DraftEntrySeason <= date.Year).Distinct().ToList();
             float Score(PlayerData p)

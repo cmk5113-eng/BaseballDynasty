@@ -56,7 +56,7 @@ namespace BaseballDynasty
             AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
             AddNav(sidebar.transform, "일정 / 리그", 0.30f, true, OpenLeague);
             AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, () => ShowComingSoon("시설"));
+            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
 
             var top = RuntimeUI.Panel(_screen.transform, "LeagueTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);

@@ -25,6 +25,7 @@ namespace BaseballDynasty
         public float MarketingExpenseEok;
         public float TravelExpenseEok;
         public float CampaignExpenseEok, MatchdayExpenseEok;
+        public float FacilityCapitalInvestmentEok; // 착공 시 이미 현금에서 지출. 영업비용에 재합산하지 않는다.
 
         public float TotalRevenueEok;
         public float TotalExpenseEok;
@@ -51,6 +52,8 @@ namespace BaseballDynasty
 
         public readonly List<MonthlyFinanceReport> Reports = new();
         public BusinessData Business { get; set; }
+        public FacilityData Facilities { get; set; }
+        public float GetFacilityMonthlyExpense(DateTime date) => Facilities?.MonthlyMaintenance(date) ?? MonthlyFacilityExpenseEok;
 
         public float GetAnnualPlayerPayroll(RosterData roster)
         {
@@ -201,7 +204,8 @@ namespace BaseballDynasty
 
                 PlayerPayrollExpenseEok = payroll,
                 FrontOfficeExpenseEok = GetMonthlyStaffAndFrontOfficeExpense(staff),
-                FacilityExpenseEok = MonthlyFacilityExpenseEok,
+                FacilityExpenseEok = Facilities?.PeriodMaintenance(year, month) ?? MonthlyFacilityExpenseEok,
+                FacilityCapitalInvestmentEok = Facilities?.CapitalSpent(year, month) ?? 0f,
                 MarketingExpenseEok = business?.MarketingExpenseEok ?? MonthlyMarketingExpenseEok,
                 CampaignExpenseEok = business?.CampaignExpenseEok ?? 0f,
                 MatchdayExpenseEok = business?.MatchdayExpenseEok ?? 0f,

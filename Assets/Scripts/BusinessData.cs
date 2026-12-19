@@ -254,6 +254,7 @@ namespace BaseballDynasty
         private MatchBusinessRecord EstimateMatch(BallGame game, float noise)
         {
             var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
+            int capacity = home.ClubId == 0 ? _finance.Facilities?.StadiumCapacityAt(game.Date) ?? home.Capacity : home.Capacity;
             var campaign = home.ClubId == 0 ? CampaignAt(game.Date) : null;
             float budget = home.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
             int price = (int)Math.Round(home.TicketPriceWon * (campaign?.Terms.TicketMultiplier ?? 1f));
@@ -265,10 +266,10 @@ namespace BaseballDynasty
                 + ((float)Math.Sqrt(budget) - 1.2f) * 0.045f + (campaign?.Terms.DemandBonus ?? 0f) + noise;
             float elasticity = price > 13000 ? 1.15f : 0.65f;
             demand *= (float)Math.Pow(13000f / Math.Max(1, price), elasticity);
-            int fans = game.Forfeit ? 0 : (int)Math.Round(home.Capacity * Clamp(demand, 0.06f, 1f));
+            int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));
             float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
             return new MatchBusinessRecord {
-                Attendance = fans, Capacity = home.Capacity, AverageTicketWon = price,
+                Attendance = fans, Capacity = capacity, AverageTicketWon = price,
                 TicketRevenueEok = fans * (float)price / WonPerEok, MerchandiseRevenueEok = merch,
                 MatchdayExpenseEok = game.Forfeit ? 0.06f : 0.10f + fans * 850f / WonPerEok,
                 AwayExpenseEok = 0.11f

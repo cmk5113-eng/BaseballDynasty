@@ -42,6 +42,7 @@ namespace BaseballDynasty
         public const int DomesticRosterLimit = 68;
         public const float RookieSalaryEok = 0.33f;
         public const float ObservationCostEok = 0.1f;
+        public float ObservationPriceEok => ObservationCostEok * (1f - (_finance.Facilities?.ObservationDiscount(_finance.Facilities.CurrentDate) ?? 0f));
 
         private readonly RosterData _own;
         private readonly TradeMarket _trade;
@@ -189,7 +190,7 @@ namespace BaseballDynasty
         {
             if (Complete || !Prospects.Contains(c)) return "현재 관찰할 수 없는 유망주입니다.";
             if (c.ObservationLevel >= 2) return "추가 관찰은 두 번까지 가능합니다.";
-            if (!_finance.TrySpend(ObservationCostEok)) return "스카우팅 비용을 지출할 현금이 부족합니다.";
+            if (!_finance.TrySpend(ObservationPriceEok)) return "스카우팅 비용을 지출할 현금이 부족합니다.";
             c.ObservationLevel++;
             return null;
         }
