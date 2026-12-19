@@ -94,7 +94,7 @@ namespace BaseballDynasty
                 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
 
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
             BuildTradeRoster(left.transform, _session.Roster, _tradeSent, false, scoutEval);
             BuildTradeRoster(right.transform, club.Roster, _tradeReceived, true, scoutEval);
 

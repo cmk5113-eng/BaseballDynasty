@@ -138,6 +138,7 @@ namespace BaseballDynasty
         public ClubhouseData Clubhouse = new();
         public NewsroomData Newsroom = new();
         public OwnerBoardData Board = new();
+        public ScoutingData Scouting = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -860,6 +861,8 @@ namespace BaseballDynasty
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(main.transform, "스카우팅 · 전력분석", _panel2, _white,
+                new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenScoutingCenter);
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             string scoutLabel = scout == null ? "스카우트팀장 공석" : scout.Name + "  평가 " + scout.GetGrade(scout.PlayerEvaluation);
             AddMetricCard(main.transform, "스카우팅 책임자", scoutLabel, "평가 오차에 반영", 0.035f, 0.70f, 0.29f, 0.80f);
@@ -941,7 +944,7 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
 
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
             string confidence = _session.Tryouts.GetScoutQualityLabel(scoutEval);
             RuntimeUI.Label(main.transform,
                 "현재 평가 신뢰도: " + confidence + "  ·  추가 관찰은 선수당 0.1억  ·  전체 후보 갱신은 0.3억",
@@ -1005,7 +1008,7 @@ namespace BaseballDynasty
         private void ShowTryoutCandidate(TryoutCandidate candidate)
         {
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             int negotiation = gm == null ? 50 : gm.Negotiation;
 
@@ -1159,7 +1162,7 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.88f), new Vector2(0.42f, 0.97f), Vector2.zero, Vector2.zero);
 
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
             RuntimeUI.Label(main.transform,
                 "일반 외국인 3명(투수 최대 2명) + 아시아쿼터 1명  ·  관찰 비용 0.3억",
                 20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
@@ -1242,7 +1245,7 @@ namespace BaseballDynasty
         private void ShowForeignCandidate(ForeignPlayerCandidate candidate)
         {
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = scout == null ? 45 : scout.PlayerEvaluation;
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             int negotiation = gm == null ? 50 : gm.Negotiation;
 
@@ -1419,6 +1422,8 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, "프런트 / 직원", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.88f), new Vector2(0.38f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "스카우팅 · 전력분석", _panel2, _white,
+                new Vector2(0.45f, 0.885f), new Vector2(0.705f, 0.96f), Vector2.zero, Vector2.zero, OpenScoutingCenter);
             RuntimeUI.Button(main.transform, "감독 전술 / 운용", _panel2, _white,
                 new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenManagerCenter);
             RuntimeUI.Label(main.transform,

@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public sealed class ScoutTarget
+    {
+        public PlayerData Player;
+        public string Source;
+        public int Market;
+    }
+
+    public sealed class ScoutReport
+    {
+        public PlayerData Player;
+        public DateTime Date;
+        public string Source, Scout, Analyst, Current, Potential, Tools, Traits, Confidence;
+        public int Depth, Seed;
+        public float CostEok;
+    }
+
+    // Reports are dated snapshots, not live access to hidden attributes.
+    public sealed class ScoutingData
+    {
+        public readonly List<ScoutReport> Reports = new();
+        public readonly List<PlayerData> Watchlist = new();
+        public const int MaxWatchlist = 50;
+        public const int RefreshDays = 90;
+        public static readonly string[] Markets = { "우리 구단", "상대 구단", "드래프트", "FA", "외국인", "트라이아웃", "관심 선수" };
+
+        public static int FieldEvaluation(GameSession s)
+        {
+            var scout = s.Staff.GetByRole(StaffRole.ScoutingDirector);
+            var analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector);
+            var date = s.Calendar.CurrentDate;
+            int support = analyst == null ? 0 : Math.Max(0, (analyst.DataAnalysis - 50) / 8);
+            return Math.Min(100, (scout?.PlayerEvaluation ?? 45) + s.Facilities.ScoutingBonus(date)
+                + support + s.Facilities.AnalyticsEvaluation(date));
+        }
+        public static int MonthlyCapacity(GameSession s)
+        {
+            var scout = s.Staff.GetByRole(StaffRole.ScoutingDirector);
+            return 2 + (scout?.Leadership ?? 40) / 25 + s.Facilities.LevelAt(FacilityKind.Scouting, s.Calendar.CurrentDate) - 1;
+        }
+        public int Used(DateTime date) => Reports.Count(r => r.Date.Year == date.Year && r.Date.Month == date.Month);
+        public ScoutReport Latest(PlayerData p) => Reports.LastOrDefault(r => ReferenceEquals(r.Player, p));
+        public bool IsWatched(PlayerData p) => Watchlist.Contains(p);
+        public bool ToggleWatch(PlayerData p)
+        {
+            if (p == null) return false;
+            if (Watchlist.Remove(p)) return true;
+            if (Watchlist.Count >= MaxWatchlist) return false;
+            Watchlist.Add(p); return true;
+        }
+        public static IEnumerable<ScoutTarget> ActiveTargets(GameSession s)
+        {
+            foreach (var club in s.League.Clubs)
+            {
+                foreach (var p in club.Roster.FirstTeam.Concat(club.Roster.SecondTeam).Distinct().Where(p => !p.Retired))
+                    yield return new ScoutTarget { Player = p, Source = club.Name(s.ClubName) + (club.Roster.FirstTeam.Contains(p) ? " 1군" : " 2군"), Market = club.Id == 0 ? 0 : 1 };
+            }
+            foreach (var c in s.Draft.Prospects.Where(c => !s.Draft.History.Any(h => h.Prospect == c && h.ClassYear == s.Draft.ClassYear)))
+                yield return new ScoutTarget { Player = c.Player, Source = c.School, Market = 2 };
+            foreach (var c in s.FreeAgents.Candidates)
+                yield return new ScoutTarget { Player = c.Player, Source = "FA " + c.Grade + "등급", Market = 3 };
+            foreach (var c in s.ForeignMarket.Candidates)
+                yield return new ScoutTarget { Player = c.Player, Source = c.SourceLeague, Market = 4 };
+            foreach (var c in s.Tryouts.Candidates)
+                yield return new ScoutTarget { Player = c.Player, Source = c.Source, Market = 5 };
+        }
+        public IEnumerable<ScoutTarget> Targets(GameSession s, int market)
+        {
+            var active = ActiveTargets(s).ToList();
+            if (market != 6) return active.Where(t => t.Market == market).GroupBy(t => t.Player).Select(g => g.First());
+            return Watchlist.Select(p => active.FirstOrDefault(t => t.Player == p) ??
+                new ScoutTarget { Player = p, Source = "시장 이탈 / 보관", Market = -1 });
+        }
+        public int NextDepth(PlayerData p, DateTime date)
+        {
+            var last = Latest(p);
+            if (last == null) return 1;
+            return Math.Min(3, last.Depth + 1);
+        }
+        public float Price(GameSession s, PlayerData p)
+        {
+            float baseCost = .10f * NextDepth(p, s.Calendar.CurrentDate);
+            return Math.Max(.01f, (float)Math.Round(baseCost * (1f - s.Facilities.ObservationDiscount(s.Calendar.CurrentDate)), 2));
+        }
+        public string CanObserve(GameSession s, PlayerData p)
+        {
+            if (p == null || p.Retired || !ActiveTargets(s).Any(t => t.Player == p)) return "현재 관찰할 수 없는 선수입니다.";
+            var date = s.Calendar.CurrentDate;
+            var last = Latest(p);
+            if (last != null && (date - last.Date).TotalDays < (last.Depth >= 3 ? RefreshDays : 14))
+                return "다음 관찰 가능일: " + last.Date.AddDays(last.Depth >= 3 ? RefreshDays : 14).ToString("yyyy.MM.dd");
+            if (Used(date) >= MonthlyCapacity(s)) return "이번 달 관찰 가능 횟수를 모두 사용했습니다.";
+            if (s.Finance.CashEok + .0001f < Price(s, p)) return "관찰 비용을 지출할 현금이 부족합니다.";
+            return null;
+        }
+        private static int Estimate(int value, int seed, int slot, int error)
+        {
+            var rng = new GameRandom(unchecked(seed + slot * 7919));
+            double bias = rng.NextDouble() * 2 - 1;
+            return Math.Max(1, Math.Min(100, value + (int)Math.Round(bias * error)));
+        }
+        private static string Trait(int value) => value >= 75 ? "강점 추정" : value < 55 ? "주의 필요" : "보통 추정";
+        public string Observe(GameSession s, PlayerData p)
+        {
+            string reason = CanObserve(s, p);
+            if (reason != null) return reason;
+            var date = s.Calendar.CurrentDate;
+            var target = ActiveTargets(s).First(t => t.Player == p);
+            var previous = Latest(p);
+            int depth = NextDepth(p, date);
+            int quality = FieldEvaluation(s);
+            int error = Math.Max(3, 24 - quality / 5 - (depth - 1) * 4);
+            int seed = previous?.Seed ?? GameRandom.StableHash(p.Name + "|" + p.PrimaryPosition + "|" + p.JerseyNumber + "|" + p.Age + "|" + target.Source);
+            int[] values = p.IsPitcher ? new[] { p.Stuff, p.Control, p.Velocity, p.Stamina } : new[] { p.Contact, p.Power, p.Discipline, p.Athleticism };
+            string[] labels = p.IsPitcher ? new[] { "구위", "제구", "구속", "체력" } : new[] { "컨택", "파워", "선구", "운동" };
+            int[] estimates = values.Select((v, i) => Estimate(v, seed, i, error)).ToArray();
+            int current = (int)Math.Round(estimates.Average());
+            int rawCurrent = (int)Math.Round(values.Average());
+            int ceiling = p.PotentialOverall > 0 ? p.PotentialOverall :
+                rawCurrent + Math.Max(0, 30 - p.Age) * Math.Max(0, p.Growth - 35) / 45;
+            int potential = Math.Max(current, Estimate(Math.Min(100, Math.Max(rawCurrent, ceiling)), seed, 4, error + 4));
+            float cost = Price(s, p);
+            var report = new ScoutReport
+            {
+                Player = p, Date = date.Date, Source = target.Source, Depth = depth, Seed = seed, CostEok = cost,
+                Scout = s.Staff.GetByRole(StaffRole.ScoutingDirector)?.Name ?? "대행 스카우트",
+                Analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector)?.Name ?? "분석팀 공석",
+                Current = p.GetGrade(current), Potential = p.GetGrade(potential),
+                Tools = string.Join("  /  ", labels.Select((label, i) => label + " " + p.GetGrade(estimates[i]))),
+                Traits = depth < 2 ? "추가 관찰 필요" : "내구성: " + Trait(Estimate(p.Durability, seed, 5, error + 4))
+                    + " / 성장성: " + Trait(Estimate(p.Growth, seed, 6, error + 4))
+                    + (depth < 3 ? "" : "\n프로의식: " + Trait(Estimate(p.Professionalism, seed, 7, error + 4))
+                    + " / 일관성: " + Trait(Estimate(p.Consistency, seed, 8, error + 4))),
+                Confidence = error <= 5 ? "높음" : error <= 10 ? "보통" : "낮음"
+            };
+            if (!s.Finance.TrySpend(cost, date, BudgetCategory.Recruitment, "통합 스카우팅: " + p.Name)) return "관찰 비용 지출 실패";
+            Reports.Add(report);
+            return null;
+        }
+        // Compare observed regular-season results within each league; no inferred future performance.
+        public static string Performance(LeagueSeason season, PlayerData p)
+        {
+            if (season == null) return "기록 없음";
+            var record = season.Record(p);
+            if (record == null) return season.Year + "년 기록 없음";
+            if (p.IsPitcher)
+            {
+                var a = record.Pitching;
+                if (a.Outs == 0) return season.Year + "년 이닝 기록 없음";
+                string text = season.Year + "년  " + a.IP + "이닝 / ERA " + a.ERA.ToString("0.00") + " / WHIP " + a.WHIP.ToString("0.00")
+                    + " / K/9 " + (27f * a.K / a.Outs).ToString("0.0") + " / BB/9 " + (27f * a.BB / a.Outs).ToString("0.0");
+                var cohort = season.Players.Values.Where(x => x.Player.IsPitcher && x.Pitching.Outs >= 45).Select(x => x.Pitching.ERA).ToList();
+                return text + (a.Outs < 45 || cohort.Count < 5 ? " / 표본 부족" :
+                    " / ERA 백분위 " + Percentile(cohort, a.ERA, false) + " (15이닝 이상)");
+            }
+            var b = record.Batting;
+            if (b.PA == 0) return season.Year + "년 타석 기록 없음";
+            string summary = season.Year + "년  " + b.PA + "타석 / OPS " + b.OPS.ToString("0.000") + " / wRC+ 약 " + season.ApproxWrcPlus(b)
+                + " / BB% " + (100f * b.BB / b.PA).ToString("0.0") + " / K% " + (100f * b.K / b.PA).ToString("0.0");
+            var bats = season.Players.Values.Where(x => !x.Player.IsPitcher && x.Batting.PA >= 50).Select(x => x.Batting.OPS).ToList();
+            return summary + (b.PA < 50 || bats.Count < 5 ? " / 표본 부족" :
+                " / OPS 백분위 " + Percentile(bats, b.OPS, true) + " (50타석 이상)");
+        }
+        private static int Percentile(List<float> values, float value, bool higherBetter)
+        {
+            int worse = values.Count(v => higherBetter ? v < value : v > value);
+            int equal = values.Count(v => v == value);
+            return (int)Math.Round(100f * (worse + .5f * equal) / values.Count);
+        }
+    }
+}

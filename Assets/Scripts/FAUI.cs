@@ -129,7 +129,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.95f, 0.98f, true);
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            string eval = c.IsOwn ? c.Player.GetVisibleSummary() : TradeMarket.ScoutSummary(c.Player, scout == null ? 45 : scout.PlayerEvaluation);
+            string eval = c.IsOwn ? c.Player.GetVisibleSummary() : TradeMarket.ScoutSummary(c.Player, ScoutingData.FieldEvaluation(_session));
             TradeLabel(dialog.transform, market.OriginName(c, _session.ClubName) + "  ·  " + c.Player.PrimaryPosition + "  ·  " +
                 c.Player.Age + "세  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + (injury == null ? eval : injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("M/d")),
                 22, _muted, 0.045f, 0.84f, 0.95f, 0.90f);

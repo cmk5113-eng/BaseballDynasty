@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 8;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == FormatVersion;
+        public const int FormatVersion = 9;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -43,7 +43,7 @@ namespace BaseballDynasty
             if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
                 session.Finance.Budget == null || session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
                 session.Business == null || session.Facilities == null || session.RosterManagement == null ||
-                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null ||
+                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null || session.Scouting == null ||
                 string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
@@ -91,6 +91,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV5ForTest(GameSession session) => EncodeVersion(session, 5);
         public static byte[] EncodeV6ForTest(GameSession session) => EncodeVersion(session, 6);
         public static byte[] EncodeV7ForTest(GameSession session) => EncodeVersion(session, 7);
+        public static byte[] EncodeV8ForTest(GameSession session) => EncodeVersion(session, 8);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {

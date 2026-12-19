@@ -10,8 +10,7 @@ namespace BaseballDynasty
     public sealed partial class BaseballDynastyApp
     {
         private int _draftFilter;
-        private int DraftScoutEvaluation => Math.Min(100, (_session.Staff.GetByRole(StaffRole.ScoutingDirector)?.PlayerEvaluation ?? 45) +
-            _session.Facilities.ScoutingBonus(_session.Calendar.CurrentDate));
+        private int DraftScoutEvaluation => ScoutingData.FieldEvaluation(_session);
         private int DraftNegotiation => _session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
         private string DraftBonus(float eok) => eok.ToString("0.00", CultureInfo.InvariantCulture) + "억";
 
