@@ -29,6 +29,12 @@ public static class BaseballDynastyLongRunTest
             if (!Run(mode, 5)) break;
     }
 
+    // An integrated suite must distinguish a cancelled run from a passed run.
+    public static void RunForIntegration()
+    {
+        if (!Run(DifficultyRules.Normal, 3)) throw new OperationCanceledException("Long-run diagnostic cancelled.");
+    }
+
     private static bool Run(string difficulty, int years)
     {
         var report = new StringBuilder();

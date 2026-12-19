@@ -1,0 +1,80 @@
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using System.Linq;
+using BaseballDynasty;
+using UnityEditor;
+using UnityEngine;
+
+public static class BaseballDynastySaveFileIntegrityTest
+{
+    [MenuItem("Baseball Dynasty/Tests/Save File Integrity")]
+    public static void Run()
+    {
+        // Only this newly created directory can be modified or deleted by the fixture.
+        string directory = Path.Combine(Path.GetTempPath(), "BaseballDynastyTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var s = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
+            s.ClubName = "Integrity A";
+            Check(GameSaveStore.TrySaveForTest(directory, 1, s, out string error), "First save: " + error);
+            s.ClubName = "Integrity B";
+            Check(GameSaveStore.TrySaveForTest(directory, 1, s, out error), "Second save: " + error);
+            Check(GameSaveStore.TryLoadForTest(directory, 1, true, out var backup, out error) &&
+                backup.ClubName == "Integrity A", "Backup A: " + error);
+            string current = Path.Combine(directory, "slot1.bdsv");
+            string backupPath = current + ".bak";
+            byte[] backupBytes = File.ReadAllBytes(backupPath);
+
+            // Change only the duplicated cash in the outer header; payload and digest stay intact.
+            using (var stream = new FileStream(current, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true))
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+            {
+                reader.ReadUInt32(); reader.ReadInt32();
+                for (int i = 0; i < 3; i++)
+                {
+                    int length = reader.ReadInt32();
+                    if (length >= 0) stream.Seek(length, SeekOrigin.Current);
+                }
+                reader.ReadInt64(); reader.ReadInt64();
+                writer.Write(s.Finance.CashEok + 1f);
+                writer.Flush();
+            }
+            Check(!GameSaveStore.TryLoadForTest(directory, 1, false, out _, out _), "Reject header/payload mismatch");
+            s.ClubName = "Integrity C";
+            Check(GameSaveStore.TrySaveForTest(directory, 1, s, out error), "Replace damaged header: " + error);
+            Check(File.ReadAllBytes(backupPath).SequenceEqual(backupBytes), "Preserve last good backup after header corruption");
+            Check(GameSaveStore.TryLoadForTest(directory, 1, false, out var currentSession, out error) &&
+                currentSession.ClubName == "Integrity C", "Load repaired current: " + error);
+
+            // Change compressed payload, leaving length and header unchanged.
+            using (var stream = new FileStream(current, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                stream.Seek(-1, SeekOrigin.End);
+                int last = stream.ReadByte();
+                stream.Seek(-1, SeekOrigin.End);
+                stream.WriteByte((byte)(last ^ 1));
+            }
+            Check(!GameSaveStore.TryLoadForTest(directory, 1, false, out _, out _), "Reject payload tampering");
+            s.ClubName = "Integrity D";
+            Check(GameSaveStore.TrySaveForTest(directory, 1, s, out error), "Replace damaged payload: " + error);
+            Check(File.ReadAllBytes(backupPath).SequenceEqual(backupBytes), "Preserve backup after payload corruption");
+            Check(Directory.GetFiles(directory, "slot1.bdsv.damaged-*").Length == 2, "Quarantine both damaged files");
+            byte[] goodCurrent = File.ReadAllBytes(current);
+            s.Finance.CashEok = float.NaN;
+            Check(!GameSaveStore.TrySaveForTest(directory, 1, s, out _), "Reject invalid cash");
+            Check(File.ReadAllBytes(current).SequenceEqual(goodCurrent) && File.ReadAllBytes(backupPath).SequenceEqual(backupBytes), "Failed save preserves files");
+            Check(!GameSaveStore.TrySaveForTest(directory, -1, s, out _) && Directory.GetFiles(directory, "*.tmp-*").Length == 0, "Invalid slot and temporary cleanup");
+            Debug.Log("Baseball Dynasty save file integrity and backup recovery passed.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    private static void Check(bool value, string message)
+    {
+        if (!value) throw new InvalidOperationException("Save file integrity: " + message);
+    }
+}
+#endif

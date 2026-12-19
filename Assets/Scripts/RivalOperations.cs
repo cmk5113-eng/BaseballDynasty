@@ -293,7 +293,7 @@ namespace BaseballDynasty
             p.SalaryEok = c.Salary; p.PriorSeasonSalaryEok = 0f; p.SalaryEffectiveSeason = date.Year;
             p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트라이아웃 영입";
-            club.Roster.AddToSecondTeam(p); s.Tryouts.Remove(c.Candidate);
+            club.Roster.AddToSecondTeam(p); s.Tryouts.Supply.MarkSigned(p, date); s.Tryouts.Remove(c.Candidate);
             Record(date, team.Id, "트라이아웃 영입", p.Name + " · " + p.PrimaryPosition + " / 연봉 " + c.Salary.ToString("0.00") + "억", p);
             return true;
         }

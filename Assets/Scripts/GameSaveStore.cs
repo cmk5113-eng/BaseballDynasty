@@ -31,11 +31,11 @@ namespace BaseballDynasty
         public static string DirectoryPath => Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Saves");
 
         // 슬롯 번호만 경로에 허용한다. 구단명이나 외부 파일 경로를 사용하지 않는다.
-        private static string SlotPath(int slot, bool backup)
+        private static string SlotPath(int slot, bool backup, string directory = null)
         {
             if (slot < 0 || slot > ManualSlots) throw new ArgumentOutOfRangeException(nameof(slot));
             string name = slot == 0 ? "auto.bdsv" : "slot" + slot + ".bdsv";
-            return Path.Combine(DirectoryPath, name + (backup ? ".bak" : ""));
+            return Path.Combine(directory ?? DirectoryPath, name + (backup ? ".bak" : ""));
         }
 
         private static void ValidateSession(GameSession session)
@@ -48,6 +48,9 @@ namespace BaseballDynasty
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
                 throw new InvalidDataException("구단 운영 데이터가 누락되었습니다.");
+            if (float.IsNaN(session.Finance.CashEok) || float.IsInfinity(session.Finance.CashEok) ||
+                session.Trades.Clubs.Any(c => float.IsNaN(c.CashEok) || float.IsInfinity(c.CashEok)))
+                throw new InvalidDataException("구단 현금 데이터가 유효하지 않습니다.");
             if (!ReferenceEquals(session.Roster, session.League.Clubs[0].Roster) ||
                 !ReferenceEquals(session.League.Injuries, session.Injuries) ||
                 !ReferenceEquals(session.RosterManagement.Injuries, session.Injuries) ||
@@ -189,19 +192,11 @@ namespace BaseballDynasty
             return info;
         }
 
+        // A correct payload digest alone is not sufficient: a damaged header can still make a
+        // save unloadable. Verify the complete file before allowing it to replace a good backup.
         private static bool PayloadIntact(string path, int slot)
         {
-            try
-            {
-                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                using var reader = new BinaryReader(input, Encoding, true);
-                ReadHeader(reader, new SaveSlotInfo { Slot = slot });
-                int size = reader.ReadInt32();
-                if (size <= 0 || size > MaxPayload || input.Length - input.Position != DigestSize + (long)size) return false;
-                byte[] digest = reader.ReadBytes(DigestSize);
-                using var sha = SHA256.Create();
-                return digest.Length == DigestSize && sha.ComputeHash(input).SequenceEqual(digest);
-            }
+            try { ReadSlot(path, slot, false); return true; }
             catch (Exception) { return false; }
         }
 
@@ -240,17 +235,20 @@ namespace BaseballDynasty
             }
         }
 
-        public static bool TrySave(int slot, GameSession session, out string reason)
+        public static bool TrySave(int slot, GameSession session, out string reason) =>
+            TrySaveAt(DirectoryPath, slot, session, out reason);
+
+        private static bool TrySaveAt(string directory, int slot, GameSession session, out string reason)
         {
             reason = "";
             string temp = null;
             try
             {
-                string destination = SlotPath(slot, false);
+                string destination = SlotPath(slot, false, directory);
                 byte[] payload = Encode(session);
                 byte[] digest;
                 using (var sha = SHA256.Create()) digest = sha.ComputeHash(payload);
-                Directory.CreateDirectory(DirectoryPath);
+                Directory.CreateDirectory(directory);
                 temp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new BinaryWriter(stream, Encoding, true))
@@ -260,7 +258,7 @@ namespace BaseballDynasty
                     writer.Flush(); stream.Flush(true);
                 }
                 // 손상된 현재 파일로 정상 백업을 덮어쓰지 않는다.
-                string backup = SlotPath(slot, true);
+                string backup = SlotPath(slot, true, directory);
                 if (File.Exists(destination) && !PayloadIntact(destination, slot))
                     backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
                 CommitFile(temp, destination, backup);
@@ -273,31 +271,47 @@ namespace BaseballDynasty
                     try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { /* 기존 저장은 건드리지 않는다. */ }
             }
         }
-        public static bool TryLoad(int slot, bool backup, out GameSession session, out string reason)
+        private static GameSession ReadSlot(string path, int slot, bool backup)
+        {
+            var info = new SaveSlotInfo { Slot = slot, Backup = backup };
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new BinaryReader(stream, Encoding, true);
+            ReadHeader(reader, info);
+            int size = reader.ReadInt32();
+            if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
+                throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
+            byte[] digest = reader.ReadBytes(DigestSize);
+            byte[] payload = reader.ReadBytes(size);
+            if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
+            using (var sha = SHA256.Create())
+                if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
+            var loaded = Decode(payload, info.Version);
+            if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
+                loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
+                throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
+            return loaded;
+        }
+
+        public static bool TryLoad(int slot, bool backup, out GameSession session, out string reason) =>
+            TryLoadAt(DirectoryPath, slot, backup, out session, out reason);
+
+        private static bool TryLoadAt(string directory, int slot, bool backup, out GameSession session, out string reason)
         {
             session = null; reason = "";
             try
             {
-                var info = new SaveSlotInfo { Slot = slot, Backup = backup };
-                using var stream = new FileStream(SlotPath(slot, backup), FileMode.Open, FileAccess.Read, FileShare.Read);
-                using var reader = new BinaryReader(stream, Encoding, true);
-                ReadHeader(reader, info);
-                int size = reader.ReadInt32();
-                if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
-                    throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
-                byte[] digest = reader.ReadBytes(DigestSize);
-                byte[] payload = reader.ReadBytes(size);
-                if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
-                using (var sha = SHA256.Create())
-                    if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
-                var loaded = Decode(payload, info.Version);
-                if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
-                    loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
-                    throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
-                session = loaded;
+                session = ReadSlot(SlotPath(slot, backup, directory), slot, backup);
                 return true;
             }
             catch (Exception error) { reason = error.Message; return false; }
         }
+
+#if UNITY_EDITOR
+        // Explicit isolated directory for editor fixtures; never redirect the live save directory.
+        public static bool TrySaveForTest(string directory, int slot, GameSession session, out string reason) =>
+            TrySaveAt(directory, slot, session, out reason);
+        public static bool TryLoadForTest(string directory, int slot, bool backup, out GameSession session, out string reason) =>
+            TryLoadAt(directory, slot, backup, out session, out reason);
+#endif
     }
 }

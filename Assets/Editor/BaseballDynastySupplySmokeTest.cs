@@ -46,6 +46,20 @@ public static class BaseballDynastySupplySmokeTest
         supply.Advance(s.Tryouts, new DateTime(2029, 12, 1));
         supply.Advance(s.Tryouts, new DateTime(2030, 12, 1));
         Check(supply.ActiveCount(s.Tryouts) == 0, "Expired unsigned prospects leave market");
+        // Model a newly available real rookie and sign through the owner command.
+        // An immediate release must not erase the fact that the rookie already signed.
+        var fresh = new GameSession();
+        var date = fresh.Calendar.CurrentDate;
+        var rookie = fresh.Tryouts.Candidates.First(x => !x.Player.IsForeignPlayer);
+        rookie.Source = PlayerSupply.Undrafted;
+        var signedEntry = new SupplyEntry { Player = rookie.Player, ClassYear = date.Year,
+            Entered = date, Source = rookie.Source, Outcome = "미계약" };
+        fresh.Tryouts.Supply.History.Add(signedEntry);
+        Check(PlayerRecruitment.SignTryout(fresh, rookie, out _) == null &&
+            signedEntry.Exited == date && signedEntry.Outcome == "구단 계약", "Immediate supply signing history");
+        Check(fresh.RosterManagement.Release(rookie.Player, date) == null, "Release signed rookie");
+        fresh.Tryouts.Supply.Advance(fresh.Tryouts, date.AddMonths(1));
+        Check(signedEntry.Exited == date && signedEntry.Outcome == "구단 계약", "Signing history survives same-turn release");
         Debug.Log("Player supply smoke test passed.");
     }
 }

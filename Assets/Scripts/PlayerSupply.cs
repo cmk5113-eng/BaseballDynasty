@@ -67,6 +67,15 @@ namespace BaseballDynasty
             return count;
         }
 
+        // Record the actual signing date even if the player is released again before the next turn.
+        public void MarkSigned(PlayerData player, DateTime date)
+        {
+            var entry = History.LastOrDefault(x => x.Player == player && x.Exited == default);
+            if (entry == null) return;
+            entry.Exited = date.Date;
+            entry.Outcome = "구단 계약";
+        }
+
         public int Advance(TryoutMarket market, DateTime date)
         {
             bool age = date.Month == 12 && date.Year > LastAgedSeason;

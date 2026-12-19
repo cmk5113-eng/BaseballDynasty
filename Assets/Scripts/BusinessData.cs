@@ -160,7 +160,7 @@ namespace BaseballDynasty
         }
         public bool SetMarketingBudget(float amount)
         {
-            if (amount < 0.5f || amount > 5f) return false;
+            if (float.IsNaN(amount) || float.IsInfinity(amount) || amount < 0.5f || amount > 5f) return false;
             _finance.MonthlyMarketingExpenseEok = (float)Math.Round(amount, 1); return true;
         }
 

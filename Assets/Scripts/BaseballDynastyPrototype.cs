@@ -415,7 +415,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.48", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.49", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -1099,37 +1099,13 @@ namespace BaseballDynasty
 
         private void SignTryoutCandidate(TryoutCandidate candidate)
         {
-            if (candidate == null || !_session.Tryouts.Candidates.Contains(candidate) || candidate.Player.Retired)
-            { ShowModal("계약 불가", "현재 시장에 없는 선수입니다.", "확인"); return; }
-            if (RosterManagement.DomesticCount(_session.Roster) >= RosterManagement.DomesticLimit)
-            {
-                ShowModal("등록 불가", "국내 선수 정원 68명에 도달했습니다.", "확인");
-                return;
-            }
-            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
-            float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
-            float signingBonus = salary * 0.20f;
-
-            if (!_session.Finance.TrySpend(signingBonus, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "트라이아웃 계약금"))
-            {
-                ShowModal("계약 실패", "계약금 " + FormatMoney(signingBonus) + "을 지불할 현금이 부족합니다.", "확인");
-                return;
-            }
-
-            candidate.Player.SalaryEok = salary;
-            candidate.Player.ContractYears = 1;
-            candidate.Player.SalaryEffectiveSeason = _session.Calendar.CurrentDate.Year;
-            candidate.Player.RenewalPendingSeason = 0;
-            _session.Roster.AddToSecondTeam(candidate.Player);
-            _session.Tryouts.Remove(candidate);
-            _session.Newsroom.Publish(_session.Calendar.CurrentDate, NewsCategory.Market, candidate.Player.Name + " 트라이아웃 계약 체결", _session.ClubName + "이 선수 영입을 확정했습니다.", 0, player: candidate.Player);
-
+            string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
+            if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
             ShowTryoutMarket();
             ShowModal("트라이아웃 계약 완료",
                 candidate.Player.Name + "과 1년 계약했습니다." +
-                "\n연봉: " + FormatMoney(salary) +
-                "\n계약금: " + FormatMoney(signingBonus) +
+                "\n연봉: " + FormatMoney(contract.SalaryEok) +
+                "\n계약금: " + FormatMoney(contract.SigningBonusEok) +
                 "\n선수는 2군 선수단에 합류합니다.",
                 "확인");
         }
@@ -1350,46 +1326,15 @@ namespace BaseballDynasty
 
         private void SignForeignCandidate(ForeignPlayerCandidate candidate)
         {
-            string eligibility;
-            if (!_session.ForeignMarket.CanSign(candidate, _session.Roster, out eligibility))
-            {
-                ShowModal("등록 불가", eligibility, "확인");
-                return;
-            }
-
-            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
-            int totalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
-            int signingBonusUsd = (int)Math.Round(totalUsd * 0.20);
-            int salaryUsd = totalUsd - signingBonusUsd;
-            float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
-
-            if (!_session.Finance.TrySpend(signingBonusEok, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "외국인 계약금"))
-            {
-                ShowModal("계약 실패",
-                    "계약금 " + FormatMoney(signingBonusEok) + "을 지불할 현금이 부족합니다.",
-                    "확인");
-                return;
-            }
-
-            candidate.Player.SalaryEok = ForeignPlayerMarket.UsdToEok(salaryUsd);
-            candidate.Player.ContractYears = 1;
-            candidate.Player.IsForeignPlayer = true;
-            candidate.Player.IsAsianQuota = candidate.IsAsianQuota;
-            candidate.Player.ForeignContractTotalUsd = totalUsd;
-
-            _session.Roster.AddToFirstTeam(candidate.Player);
-            _session.ForeignMarket.Remove(candidate);
-            _session.Newsroom.Publish(_session.Calendar.CurrentDate, NewsCategory.Market, candidate.Player.Name + " 외국인 계약 체결", _session.ClubName + "이 선수 영입을 확정했습니다.", 0, player: candidate.Player);
-            _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
-
+            string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
+            if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
             ShowForeignPlayerMarket();
             ShowModal("외국인 선수 계약 완료",
                 candidate.Player.Name + "과 1년 계약했습니다." +
                 "\n구분: " + candidate.QuotaLabel +
-                "\n총액: " + FormatUsd(totalUsd) +
-                "\n연봉: " + FormatMoney(candidate.Player.SalaryEok) +
-                "\n계약금 즉시 지출: " + FormatMoney(signingBonusEok) +
+                "\n총액: " + FormatUsd(contract.TotalUsd) +
+                "\n연봉: " + FormatMoney(contract.SalaryEok) +
+                "\n계약금 즉시 지출: " + FormatMoney(contract.SigningBonusEok) +
                 "\n감독이 선수의 1군 등록 여부를 결정합니다.",
                 "확인");
         }

@@ -83,8 +83,9 @@ namespace BaseballDynasty
 
         public bool TrySpend(float amountEok)
         {
-            if (amountEok <= 0f)
-                return true;
+            if (float.IsNaN(amountEok) || float.IsInfinity(amountEok) || amountEok < 0f ||
+                float.IsNaN(CashEok) || float.IsInfinity(CashEok)) return false;
+            if (amountEok == 0f) return true;
 
             if (CashEok + 0.0001f < amountEok)
                 return false;
