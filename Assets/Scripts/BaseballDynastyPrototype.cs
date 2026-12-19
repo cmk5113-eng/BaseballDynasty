@@ -1170,6 +1170,7 @@ namespace BaseballDynasty
                 20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.70f, 0.88f), Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(main.transform, "해외 파견", _panel2, _white, new Vector2(.49f,.88f),new Vector2(.71f,.96f),Vector2.zero,Vector2.zero,OpenOverseasScouting);
             RuntimeUI.Button(main.transform, "후보 풀 갱신  ·  0.8억", _panel2, _white,
                 new Vector2(0.73f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshForeignMarket);
 

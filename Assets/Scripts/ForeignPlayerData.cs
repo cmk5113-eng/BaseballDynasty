@@ -17,6 +17,15 @@ namespace BaseballDynasty
         public string QuotaLabel => IsAsianQuota ? "아시아" : "일반";
     }
 
+    public enum OverseasRegion { NorthAmerica, LatinAmerica, EastAsia, Oceania }
+    public sealed class OverseasMission
+    {
+        public DateTime Date;
+        public OverseasRegion Region;
+        public int Found;
+        public float CostEok;
+    }
+
     [Serializable]
     public sealed class ForeignPlayerMarket
     {
@@ -26,6 +35,44 @@ namespace BaseballDynasty
 
         public readonly List<ForeignPlayerCandidate> Candidates = new();
         private int _generation;
+        public List<OverseasMission> Missions = new();
+        public static string RegionLabel(OverseasRegion region) => region switch
+        {
+            OverseasRegion.NorthAmerica => "북미", OverseasRegion.LatinAmerica => "중남미",
+            OverseasRegion.EastAsia => "동아시아", _ => "오세아니아"
+        };
+        public static float MissionCost(OverseasRegion region) => region == OverseasRegion.EastAsia ? .6f : .9f;
+
+        public string Dispatch(GameSession s, OverseasRegion region)
+        {
+            var date=s.Calendar.CurrentDate;
+            if(!Enum.IsDefined(typeof(OverseasRegion),region)) return "잘못된 지역입니다.";
+            if(s.Staff.GetByRole(StaffRole.ScoutingDirector)==null) return "스카우트팀장 공석입니다.";
+            if(Missions.Any(m=>m.Date.Year==date.Year && m.Date.Month==date.Month && m.Region==region)) return "이번 달 해당 지역 파견 완료";
+            if(Candidates.Count>=40) return "후보 풀 최대 40명";
+            float cost=MissionCost(region);
+            if(!s.Finance.TrySpend(cost,date,BudgetCategory.Recruitment,"해외 스카우트 파견: "+RegionLabel(region))) return "파견비 부족";
+            int seed=unchecked(20270401+date.Year*97+date.Month*113+(int)region*199);
+            var rng=new Random(seed);
+            bool asian=region==OverseasRegion.EastAsia || region==OverseasRegion.Oceania;
+            string[][] first={new[]{"Aiden","Mason","Carter","Logan"},new[]{"Mateo","Rafael","Joaquin","Emilio"},new[]{"Haruki","Ren","Wei","Yu"},new[]{"Lachlan","Angus","Callum","Finn"}};
+            string[][] last={new[]{"Hale","Mercer","Bishop","West"},new[]{"Vega","Mora","Solis","Reyes"},new[]{"Akiyama","Mori","Lin","Tsai"},new[]{"Hughes","Fletcher","Reed","Baxter"}};
+            var names=new HashSet<string>(Candidates.Select(c=>c.Player.Name).Concat(s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster)).Select(p=>p.Name)));
+            int found=0;
+            for(int i=0;i<4 && Candidates.Count<40;i++)
+            {
+                int k=(int)region;
+                string name=first[k][i]+" "+last[k][(i+date.Month+date.Year)%4];
+                if(!names.Add(name)) continue;
+                string nation=region==OverseasRegion.NorthAmerica?"미국":region==OverseasRegion.LatinAmerica?(i%2==0?"도미니카공화국":"베네수엘라"):region==OverseasRegion.EastAsia?(i<2?"일본":"대만"):"호주";
+                string league=region==OverseasRegion.NorthAmerica?(i<2?"AAA":"AA"):region==OverseasRegion.LatinAmerica?"중남미 윈터리그":region==OverseasRegion.EastAsia?(i<2?"NPB 2군":"CPBL"):"ABL";
+                var player=CreateForeignPlayer(rng,name,nation,i%2==0,asian,i+30);
+                Candidates.Add(new ForeignPlayerCandidate {Player=player,SourceLeague=league,IsAsianQuota=asian,AskingTotalUsd=rng.Next(asian?100:500,asian?201:1001)*1000,ObservationLevel=1,ScoutSeed=seed+i*431});
+                found++;
+            }
+            Missions.Add(new OverseasMission {Date=date,Region=region,Found=found,CostEok=cost});
+            return null;
+        }
 
         public ForeignPlayerMarket()
         {
