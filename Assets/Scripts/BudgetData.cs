@@ -75,7 +75,7 @@ namespace BaseballDynasty
             foreach (var p in Payments)
                 if (p.Date.Year == year && p.Date <= through) totals[(int)p.Category] += p.AmountEok;
             if (finance.Facilities != null)
-                totals[3] += finance.Facilities.Projects.Where(p => p.Start.Year == year && p.Start <= through).Sum(p => p.CostEok);
+                totals[3] += finance.Facilities.Projects.Where(p => p.Start.Year == year && p.Start <= through).Sum(p => p.CostEok) + finance.Facilities.Venues.Where(v=>v.Start.Year==year && v.Start<=through).Sum(v=>v.CostEok);
             else totals[3] += finance.Reports.Where(r => r.Year == year).Sum(r => r.FacilityCapitalInvestmentEok);
         }
         public float[] Actual(FinanceData finance, int year, DateTime through)

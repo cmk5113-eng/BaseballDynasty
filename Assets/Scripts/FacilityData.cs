@@ -43,6 +43,15 @@ namespace BaseballDynasty
         public float CostEok, ExtraMonthlyEok;
     }
 
+    public sealed class VenueProject
+    {
+        public string City, Name;
+        public DateTime Start, Finish;
+        public int Seats;
+        public float CostEok, MaintenanceEok;
+        public bool Relocation;
+    }
+
     public sealed class FacilityData
     {
         public const int MaxLevel = 5;
@@ -51,6 +60,7 @@ namespace BaseballDynasty
         private readonly FinanceData _finance;
         public DateTime CurrentDate { get; private set; }
         public readonly List<FacilityProject> Projects = new();
+        public List<VenueProject> Venues = new();
         public readonly FacilityDefinition[] Definitions =
         {
             new FacilityDefinition(FacilityKind.Stadium, "홈구장", "관중 수용 규모와 홈경기 매출 기회 확대",
@@ -77,13 +87,13 @@ namespace BaseballDynasty
         public int Level(FacilityKind kind) => LevelAt(kind, CurrentDate);
         public FacilityProject ActiveProject(FacilityKind kind, DateTime date) =>
             Projects.LastOrDefault(p => p.Kind == kind && p.Active(date.Date));
-        public int ActiveCount(DateTime date) => Projects.Count(p => p.Active(date.Date));
-        public float TotalInvestedEok => Projects.Sum(p => p.CostEok);
+        public int ActiveCount(DateTime date) => Projects.Count(p => p.Active(date.Date)) + Venues.Count(v => v.Start <= date && date < v.Finish);
+        public float TotalInvestedEok => Projects.Sum(p => p.CostEok) + Venues.Sum(v=>v.CostEok);
         public float MonthlyMaintenance(DateTime date)
         {
             float total = _finance.MonthlyFacilityExpenseEok;
             foreach (var d in Definitions) total += d.Maintenance[LevelAt(d.Kind, date) - 1];
-            return total;
+            return total + (VenueAt(date)?.MaintenanceEok ?? 0f);
         }
         public float PeriodMaintenance(int year, int month)
         {
@@ -93,9 +103,22 @@ namespace BaseballDynasty
             for (int i = 1; i <= days; i++) total += MonthlyMaintenance(new DateTime(year, month, i)) / days;
             return total;
         }
-        public float CapitalSpent(int year, int month) => Projects.Where(p => p.Start.Year == year && p.Start.Month == month).Sum(p => p.CostEok);
-        public float YearCapitalSpent(int year) => Projects.Where(p => p.Start.Year == year).Sum(p => p.CostEok);
-        public int StadiumCapacityAt(DateTime date) => StadiumSeats[LevelAt(FacilityKind.Stadium, date) - 1];
+        public float CapitalSpent(int year, int month) => Projects.Where(p => p.Start.Year == year && p.Start.Month == month).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year && v.Start.Month==month).Sum(v=>v.CostEok);
+        public float YearCapitalSpent(int year) => Projects.Where(p => p.Start.Year == year).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year).Sum(v=>v.CostEok);
+        public VenueProject VenueAt(DateTime date) => Venues.LastOrDefault(v=>v.Finish<=date);
+        public int StadiumCapacityAt(DateTime date) => StadiumSeats[LevelAt(FacilityKind.Stadium, date) - 1] + (VenueAt(date)?.Seats - 24000 ?? 0);
+        public string StartVenue(string currentCity, string city, DateTime date)
+        {
+            city=city?.Trim();
+            if(date.Date!=CurrentDate || string.IsNullOrWhiteSpace(city) || city.Length>20) return "연고지 이름을 1~20자로 입력하세요.";
+            if(Venues.Any(v=>v.Finish>date) || ActiveProject(FacilityKind.Stadium,date)!=null || ActiveCount(date)>=MaxConcurrentProjects) return "다른 구장 공사 또는 공사 한도에 걸려 있습니다.";
+            if(Venues.Count>0 && Venues.Last().Finish.AddYears(5)>date) return "신구장 완공 후 5년 동안 새 구장을 착공할 수 없습니다.";
+            bool move=city!=currentCity;
+            float cost=move?220f:180f;
+            if(!_finance.TrySpend(cost)) return "신구장 착공 자금이 부족합니다.";
+            Venues.Add(new VenueProject {City=city,Name=city+" 신구장",Start=date,Finish=date.AddYears(2),Seats=move?36000:34000,CostEok=cost,MaintenanceEok=move?1.5f:1.2f,Relocation=move});
+            return null;
+        }
         public DateTime NextTrainingCompletion(DateTime after, DateTime before)
         {
             var dates = Projects.Where(p => (p.Kind == FacilityKind.Training || p.Kind == FacilityKind.Academy || p.Kind == FacilityKind.Medical) &&
@@ -145,7 +168,7 @@ namespace BaseballDynasty
         {
             if (date.Date != CurrentDate) return "현재 날짜에만 착공할 수 있습니다.";
             if (!Definitions.Any(d => d.Kind == kind)) return "존재하지 않는 시설입니다.";
-            if (ActiveProject(kind, date) != null) return "이미 공사 중인 시설입니다.";
+            if (ActiveProject(kind, date) != null || (kind == FacilityKind.Stadium && Venues.Any(v=>v.Finish>date))) return "이미 공사 중인 시설입니다.";
             var quote = Quote(kind, date);
             if (quote == null) return "최고 단계에 도달했습니다.";
             if (ActiveCount(date) >= MaxConcurrentProjects) return "동시 진행 가능한 공사는 최대 2건입니다.";

@@ -39,8 +39,9 @@ namespace BaseballDynasty
             var main = RuntimeUI.Panel(_screen.transform, "FacilitiesMain", _bg,
                 new Vector2(0.16f, 0f), Vector2.one, Vector2.zero, new Vector2(0f, -97f));
 
-            TradeLabel(main.transform, _session.ClubName + " 시설 관리", 37, _white, 0.035f, 0.90f, 0.75f, 0.98f, true);
+            TradeLabel(main.transform, _session.ClubName + " 시설 관리", 37, _white, 0.035f, 0.90f, 0.56f, 0.98f, true);
             TradeLabel(main.transform, "착공 시 전액 지출 · 완공일부터 성능과 유지비 반영", 21, _muted, 0.035f, 0.84f, 0.76f, 0.90f);
+            RuntimeUI.Button(main.transform, "신구장 / 이전", _panel2, _white, new Vector2(.58f,.90f),new Vector2(.78f,.97f),Vector2.zero,Vector2.zero,OpenVenueCenter);
             RuntimeUI.Button(main.transform, "공사 이력", _panel2, _white,
                 new Vector2(0.79f, 0.90f), new Vector2(0.965f, 0.97f), Vector2.zero, Vector2.zero, ShowFacilityHistory);
 

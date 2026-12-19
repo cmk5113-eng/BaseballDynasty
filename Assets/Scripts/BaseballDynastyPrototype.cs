@@ -2156,6 +2156,8 @@ namespace BaseballDynasty
             var leagueReport = _session.League.Advance(previousDate, milestone.Date);
             var completedFacilities = _session.Facilities.AdvanceTo(milestone.Date);
             _session.Business.Own.Capacity = _session.Facilities.StadiumCapacityAt(milestone.Date);
+            var venue = _session.Facilities.VenueAt(milestone.Date);
+            if (venue != null) _session.HomeCity = venue.City;
             _session.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = _session.Finance.SettleBetween(previousDate, milestone.Date, _session.Roster, _session.Staff);
             _session.Rivals.SettleBetween(_session, previousDate, milestone.Date);

@@ -285,6 +285,12 @@ namespace BaseballDynasty
                 foreach (var club in Clubs)
                 {
                     var entry = Month(day.Year, day.Month, club.ClubId);
+                    if(club.ClubId==0 && _finance.Facilities?.Venues.Any(v=>v.Finish==day)==true)
+                    {
+                        var venue=_finance.Facilities.VenueAt(day);
+                        club.Fans=Clamp(club.Fans*(venue.Relocation ? .82f : 1.08f),30000,650000);
+                        club.Loyalty=Clamp(club.Loyalty+(venue.Relocation?-12f:5f),10,100);
+                    }
                     float budget = club.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
                     var campaign = club.ClubId == 0 ? CampaignAt(day) : null;
                     entry.MarketingExpenseEok += budget / days;
