@@ -158,6 +158,19 @@ namespace BaseballDynasty
             return true;
         }
 
+        public bool TryPublicReaction(DateTime date, float costEok, float popularity, float loyalty, float fans, out string reason)
+        {
+            reason = "";
+            if (date.Date != Cursor.Date || float.IsNaN(costEok) || float.IsInfinity(costEok) || costEok < 0f) { reason = "현재 일정의 홍보 대응만 가능합니다."; return false; }
+            var month = Month(date.Year, date.Month, 0);
+            if (costEok > 0f && _finance.CashEok + .0001f < month.CampaignExpenseEok + costEok) { reason = "홍보·행사비를 부담할 현금이 부족합니다."; return false; }
+            month.CampaignExpenseEok += costEok;
+            Own.Popularity = Clamp(Own.Popularity + popularity, 10f, 100f);
+            Own.Loyalty = Clamp(Own.Loyalty + loyalty, 10f, 100f);
+            Own.Fans = Clamp(Own.Fans + fans, 30000f, 650000f);
+            Snapshot(month, Own);
+            return true;
+        }
         public IReadOnlyList<SponsorOffer> GetOffers(SponsorSlot slot, DateTime date)
         {
             var key = (date.Year, date.Month, slot);

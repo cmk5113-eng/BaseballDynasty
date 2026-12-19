@@ -1,0 +1,353 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BaseballDynasty
+{
+    public enum NewsCategory { Club, League, Market, Finance, Medical, Clubhouse, Event }
+    public enum NewsDecisionKind { Results, Injury, PlayerConcern, Fans, Community, Finance, Celebration }
+
+    public sealed class NewsArticle
+    {
+        public int Id, ClubId = -1, DecisionId;
+        public DateTime Date;
+        public NewsCategory Category;
+        public string Source, Headline, Body;
+        public bool Read, Internal, OwnRelated;
+        public BallGame Game;
+        public PlayerData Player;
+    }
+
+    public sealed class NewsChoice
+    {
+        public string Title, Statement, Impact;
+        public float CostEok, Approval, Popularity, Loyalty, Fans, Morale, Trust, Relief;
+    }
+
+    public sealed class NewsDecision
+    {
+        public int Id, ArticleId;
+        public NewsDecisionKind Kind;
+        public DateTime Issued, Deadline, Resolved;
+        public string Title, Question, Result;
+        public PlayerData Player;
+        public readonly List<NewsChoice> Choices = new();
+        public int Selected = -1; // -1 pending, -2 expired
+        public bool Pending => Selected == -1;
+    }
+
+    public sealed class NewsroomData
+    {
+        public readonly List<NewsArticle> Articles = new();
+        public readonly List<NewsDecision> Decisions = new();
+        private readonly Dictionary<string, int> _offsets = new();
+        private readonly Dictionary<int, int> _draftStates = new();
+        private readonly HashSet<string> _keys = new();
+        private int _articleId, _decisionId;
+        private bool _bootstrapped;
+        public float PublicApproval = 60f;
+        public DateTime LastTurn, LastDecisionIssued;
+
+        public NewsDecision Pending => Decisions.LastOrDefault(d => d.Pending);
+        public int UnreadCount => Articles.Count(a => !a.Read);
+        private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
+        public static string ApprovalLabel(float value) => value >= 78 ? "매우 호의적" : value >= 64 ? "호의적" : value >= 46 ? "중립" : value >= 32 ? "비판적" : "여론 악화";
+        public static string CategoryLabel(NewsCategory category) => category switch
+        {
+            NewsCategory.League => "리그", NewsCategory.Market => "이적시장", NewsCategory.Finance => "재무",
+            NewsCategory.Medical => "메디컬", NewsCategory.Clubhouse => "선수단", NewsCategory.Event => "이벤트", _ => "구단"
+        };
+        private static string Club(GameSession s, int id) => id >= 0 && id < s.League.Clubs.Count ? s.League.Clubs[id].Name(s.ClubName) : "리그";
+        private static bool MentionsOwn(GameSession s, string value) => !string.IsNullOrWhiteSpace(s.ClubName) && (value ?? "").Contains(s.ClubName);
+
+        public NewsArticle Publish(DateTime date, NewsCategory category, string headline, string body, int clubId = -1, bool own = false,
+            bool internalReport = false, BallGame game = null, PlayerData player = null)
+        {
+            string source = internalReport ? "구단 내부 보고" : category == NewsCategory.League ? "다이아몬드 스포츠" :
+                category == NewsCategory.Market ? "베이스볼 거래 통신" : category == NewsCategory.Event ? "구단 홍보실" : "베이스볼 투데이";
+            var article = new NewsArticle { Id = ++_articleId, Date = date.Date, Category = category, ClubId = clubId,
+                OwnRelated = own || clubId == 0, Internal = internalReport, Source = source, Headline = headline,
+                Body = body ?? "", Game = game, Player = player };
+            Articles.Add(article); return article;
+        }
+
+        private IEnumerable<T> NewRows<T>(string source, IReadOnlyList<T> rows)
+        {
+            int start = _offsets.TryGetValue(source, out int count) ? Math.Min(count, rows.Count) : 0;
+            _offsets[source] = rows.Count;
+            for (int i = start; i < rows.Count; i++) yield return rows[i];
+        }
+
+        // Legacy saves start reporting now; their past actions are retained in the existing league/finance menus.
+        public void InitializeLegacy(GameSession s, DateTime date)
+        {
+            _offsets["trade"] = s.Trades.History.Count; _offsets["fa"] = s.FreeAgents.History.Count;
+            _offsets["rival"] = s.Rivals.Moves.Count; _offsets["finance"] = s.Finance.Reports.Count;
+            _offsets["injury"] = s.Injuries.History.Count; _offsets["clubhouse"] = s.Clubhouse.History.Count;
+            _offsets["retire"] = s.Career.Retirements.Count; _offsets["hall"] = s.Career.HallOfFame.Count;
+            _offsets["jersey"] = s.Career.JerseyHonors.Count; _offsets["roster"] = s.RosterManagement.History.Count;
+            foreach (var p in s.Draft.History) _draftStates[p.ClassYear * 1000 + p.Overall] = (int)p.Status;
+            if (s.Draft.Complete) _keys.Add("draft:" + s.Draft.ClassYear);
+            for (int i = 0; i < s.Injuries.History.Count; i++)
+                if (s.Injuries.History[i].ActualReturn.HasValue && s.Injuries.History[i].ActualReturn.Value <= date) _keys.Add("return:" + i);
+            LastTurn = date.Date; _bootstrapped = true;
+            PublicApproval = Clamp(s.Business.Own.Loyalty, 0f, 100f);
+            Publish(date, NewsCategory.Club, "뉴스 피드 개편", s.ClubName + "의 현재 기록을 이어받았습니다. 이전 경기와 이적 내역은 기존 기록 화면에서 확인할 수 있습니다.", 0, true, true);
+        }
+
+        // Called before saving and on the home screen. It consumes each source history only once.
+        public void Synchronize(GameSession s, DateTime date)
+        {
+            if (!_bootstrapped)
+            {
+                _bootstrapped = true;
+                Publish(date, NewsCategory.Club, s.ClubName + ", 새 시즌 출범", s.OwnerName + " 구단주 체제로 " + s.HomeCity +
+                    "에서 새 시즌 준비를 시작했습니다. 구단과 리그의 실제 진행 상황이 이 피드에 누적됩니다.", 0);
+                Publish(date, NewsCategory.League, date.Year + " 시즌 일정 확정", "10개 구단의 정규시즌 일정이 편성되었습니다. 구단별 144경기 및 퓨처스리그 일정을 확인할 수 있습니다.");
+            }
+            foreach (var t in NewRows("trade", s.Trades.History))
+                Publish(t.Date, NewsCategory.Market, s.ClubName + "–" + t.ClubName + " 트레이드",
+                    "영입: " + t.Received + " / 이적: " + t.Sent + " / 연봉 변동 " + t.PayrollChangeEok.ToString("+0.0;-0.0;0.0") + "억", 0);
+            foreach (var a in NewRows("fa", s.FreeAgents.History))
+                Publish(a.Date, NewsCategory.Market, a.Headline, a.Detail, -1, MentionsOwn(s, a.Headline + a.Detail));
+            foreach (var group in NewRows("rival", s.Rivals.Moves).Where(m => m.Kind != "FA 계약").GroupBy(m => new { m.Date, m.ClubId }))
+            {
+                var entries = group.ToList();
+                Publish(group.Key.Date, NewsCategory.Market, Club(s, group.Key.ClubId) + " 운영 동향 " + entries.Count + "건",
+                    string.Join("\n", entries.Take(8).Select(x => x.Kind + ": " + x.Detail)) + (entries.Count > 8 ? "\n그 외 " + (entries.Count - 8) + "건" : ""),
+                    group.Key.ClubId);
+            }
+            foreach (var r in NewRows("finance", s.Finance.Reports))
+            {
+                Publish(new DateTime(r.Year, r.Month, 1).AddMonths(1), NewsCategory.Finance, r.MonthLabel + " 월간 결산",
+                    "수익 " + r.TotalRevenueEok.ToString("0.0") + "억 / 비용 " + r.TotalExpenseEok.ToString("0.0") +
+                    "억 / 손익 " + r.NetIncomeEok.ToString("+0.0;-0.0;0.0") + "억 / 정산 후 현금 " + r.CashAfterEok.ToString("0.0") +
+                    "억" + (r.HomeGames > 0 ? "\n홈 관중 " + r.Attendance.ToString("N0") + "명 / 평균 " + r.AverageAttendance.ToString("N0") + "명" : ""), 0, true, true);
+            }
+            foreach (var e in NewRows("injury", s.Injuries.History).Where(x => x.ClubIdAtInjury == 0 || x.Severity == InjurySeverity.Major))
+                Publish(e.Start, NewsCategory.Medical, Club(s, e.ClubIdAtInjury) + " " + e.Player.Name + " 부상",
+                    e.Diagnosis + " · " + InjuryData.SeverityLabel(e.Severity) + " / 당시 예상 복귀 " + e.ExpectedReturn.ToString("M/d") +
+                    " (상태에 따라 변동 가능)", e.ClubIdAtInjury, player: e.Player);
+            for (int i = 0; i < s.Injuries.History.Count; i++)
+            {
+                var e = s.Injuries.History[i];
+                if (e.ClubIdAtInjury != 0 || !e.ActualReturn.HasValue || e.ActualReturn.Value > date || !_keys.Add("return:" + i)) continue;
+                Publish(e.ActualReturn.Value, NewsCategory.Medical, e.Player.Name + " 복귀 가능",
+                    "치료·등록 제한이 종료됐습니다. 실제 1군 등록과 출전은 감독이 검토합니다.", 0, player: e.Player);
+            }
+            foreach (var e in NewRows("clubhouse", s.Clubhouse.History).Where(e => e.ClubId == 0))
+                Publish(e.Date, NewsCategory.Clubhouse, e.Kind, e.Detail, 0, true, true, player: e.Player);
+            foreach (var group in NewRows("retire", s.Career.Retirements).GroupBy(r => r.Date))
+            {
+                var list = group.ToList();
+                var own = list.Where(r => r.LastClubId == 0 || CareerData.Totals(s.League, r.Player, 0).Played).ToList();
+                Publish(group.Key, NewsCategory.League, list.Count + "명 현역 은퇴",
+                    string.Join(", ", list.Take(9).Select(r => r.Player.Name + "(" + Club(s, r.LastClubId) + ")")) +
+                    (list.Count > 9 ? " 외 " + (list.Count - 9) + "명" : "") + (own.Count > 0 ? "\n우리 구단 출신 " + string.Join(", ", own.Take(6).Select(r => r.Player.Name)) : ""), -1, own.Count > 0);
+            }
+            foreach (var h in NewRows("hall", s.Career.HallOfFame))
+                Publish(h.Date, NewsCategory.League, h.Player.Name + " 명예의 전당 헌액", h.Achievement, -1,
+                    CareerData.Totals(s.League, h.Player, 0).Played, player: h.Player);
+            foreach (var j in NewRows("jersey", s.Career.JerseyHonors))
+                Publish(j.Date, NewsCategory.Club, Club(s, j.ClubId) + " #" + j.Number + " 영구결번", j.Player.Name + "의 등번호를 영구결번으로 지정했습니다.", j.ClubId, player: j.Player);
+            foreach (var r in NewRows("roster", s.RosterManagement.History).Where(x => x.Title.EndsWith(" 방출") || x.Title.EndsWith(" 연봉 재계약")))
+                Publish(r.Date, NewsCategory.Market, r.Title, r.Detail, 0, true, true);
+            var ownPicks = new List<DraftPick>();
+            foreach (var p in s.Draft.History)
+            {
+                int key = p.ClassYear * 1000 + p.Overall; int status = (int)p.Status;
+                bool changed = !_draftStates.TryGetValue(key, out int prior) || prior != status;
+                if (!changed) continue;
+                _draftStates[key] = status;
+                if (p.IsOwn && p.Prospect != null) ownPicks.Add(p);
+                else if (p.Overall == 1 && p.Prospect != null && _keys.Add("first:" + p.ClassYear))
+                    Publish(date, NewsCategory.Market, p.ClassYear + " 신인 전체 1순위", s.Draft.ClubName(p.Club, s.ClubName) + " 지명: " +
+                        p.Prospect.Player.Name + " · " + p.Prospect.Player.PrimaryPosition, -1, p.IsOwn, player: p.Prospect.Player);
+            }
+            if (ownPicks.Count > 0)
+                Publish(date, NewsCategory.Market, "우리 구단 신인 지명·계약 동향 " + ownPicks.Count + "건",
+                    string.Join("\n", ownPicks.Take(11).Select(p => p.Round + "R " + p.Prospect.Player.Name + " · " + p.StatusLabel)), 0);
+            if (s.Draft.Complete && _keys.Add("draft:" + s.Draft.ClassYear))
+                Publish(date, NewsCategory.Market, s.Draft.ClassYear + " 신인 드래프트 종료", "전체 " + s.Draft.PicksMade + "개 순번 지명 처리 완료. 우리 구단 계약 상태는 신인 시장에서 확인할 수 있습니다.", -1, true);
+        }
+
+        private static IEnumerable<BallGame> Games(GameSession s, DateTime from, DateTime to)
+            => s.League.Seasons.Where(x => x.Year >= from.Year && x.Year <= to.Year)
+                .SelectMany(x => x.Schedule.Concat(x.Postseason?.Series.SelectMany(series => series.Games) ?? Enumerable.Empty<BallGame>()))
+                .Where(g => g.Played && g.Date >= from && g.Date < to);
+
+        public string Advance(GameSession s, DateTime from, DateTime date, LeagueAdvanceReport report)
+        {
+            Synchronize(s, date);
+            if (LastTurn >= date.Date) return "";
+            LastTurn = date.Date;
+            Expire(s, date);
+            var games = Games(s, from, date).ToList();
+            if (report != null)
+            {
+                if (report.OwnGames > 0)
+                {
+                    var latest = games.Where(g => g.PostseasonStage == -1 && g.Involves(0)).OrderByDescending(g => g.Date).FirstOrDefault();
+                    Publish(date, NewsCategory.League, s.ClubName + " 최근 " + report.OwnGames + "경기 " + report.Wins + "승 " + report.Losses + "패 " + report.Ties + "무",
+                        report.Summary + "\n정규시즌 순위 " + (s.League.Current.Ranked().FindIndex(x => x.Club.Id == 0) + 1) + "위", 0, game: latest);
+                    if (report.OwnGames >= 5)
+                        PublicApproval = Clamp(PublicApproval + ((float)(report.Wins - report.Losses) / report.OwnGames) * 2.8f, 0, 100);
+                }
+                if (report.OwnFuturesGames > 0) Publish(date, NewsCategory.Club, "퓨처스리그 경기 보고", report.FuturesSummary, 0, true, true);
+                if (report.PostseasonGames > 0 || report.TiebreakGames > 0)
+                    Publish(date, NewsCategory.League, "포스트시즌 결과", report.PostseasonSummary + (report.LastSeries?.Winner != null ? "\n시리즈 승자 " + report.LastSeries.Winner.Name(s.ClubName) : ""), -1, report.OwnPostseasonGames > 0);
+                if (report.Champion != null && _keys.Add("champion:" + s.League.Current.Year))
+                    Publish(date, NewsCategory.League, report.Champion.Name(s.ClubName) + " 한국시리즈 우승", "정규시즌과 포스트시즌을 마치고 우승 구단이 결정됐습니다.", report.Champion.Id);
+                if (report.AwardsPublished && s.League.Current.Awards != null && _keys.Add("awards:" + s.League.Current.Year))
+                {
+                    var a = s.League.Current.Awards;
+                    Publish(date, NewsCategory.League, "정규시즌 시상식", "MVP " + (a.Mvp?.Player.Name ?? "-") + " / 신인상 " + (a.Rookie?.Player.Name ?? "-"), -1,
+                        a.Mvp?.LastClubId == 0 || a.Rookie?.LastClubId == 0);
+                }
+            }
+            // One noteworthy real boxscore per turn, never a fabricated score or quote.
+            var highlight = games.Where(g => !g.Forfeit && (Math.Abs(g.AwayRuns - g.HomeRuns) >= 9 || g.AwayInnings.Count >= 10 ||
+                g.AwayBatters.Concat(g.HomeBatters).Any(b => b.HR >= 3)))
+                .OrderByDescending(g => g.Involves(0)).ThenByDescending(g => g.AwayBatters.Concat(g.HomeBatters).Any(b => b.HR >= 3))
+                .ThenByDescending(g => Math.Abs(g.AwayRuns - g.HomeRuns)).FirstOrDefault();
+            if (highlight != null)
+            {
+                var star = highlight.AwayBatters.Concat(highlight.HomeBatters).OrderByDescending(b => b.HR).ThenByDescending(b => b.H).FirstOrDefault();
+                Publish(highlight.Date, NewsCategory.League, "주목 경기 · " + highlight.Away.Name(s.ClubName) + " " + highlight.AwayRuns + ":" + highlight.HomeRuns + " " + highlight.Home.Name(s.ClubName),
+                    (highlight.AwayInnings.Count >= 10 ? "연장 접전" : "주목할 경기 결과") +
+                    (star != null ? "\n" + star.Player.Name + " " + star.AB + "타수 " + star.H + "안타 " + star.HR + "홈런" : ""), -1, highlight.Involves(0), game: highlight, player: star?.Player);
+            }
+            // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
+            PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * .045f, 0f, 100f);
+            if (Pending == null && (LastDecisionIssued == default || (date - LastDecisionIssued).TotalDays >= 24))
+                TryIssue(s, from, date, report);
+            return Pending == null ? "" : "\n\n홍보실: 대응할 이슈 1건 · 홈 뉴스 피드에서 확인 (" + Pending.Deadline.ToString("M/d") + "까지)";
+        }
+
+        private static NewsChoice Choice(string title, string statement, string impact, float approval, float popularity, float loyalty,
+            float fans = 0f, float morale = 0f, float trust = 0f, float relief = 0f, float cost = 0f)
+            => new NewsChoice { Title = title, Statement = statement, Impact = impact, Approval = approval, Popularity = popularity,
+                Loyalty = loyalty, Fans = fans, Morale = morale, Trust = trust, Relief = relief, CostEok = cost };
+
+        private void Issue(DateTime date, NewsDecisionKind kind, string title, string question, PlayerData player, params NewsChoice[] options)
+        {
+            var decision = new NewsDecision { Id = ++_decisionId, Kind = kind, Issued = date, Deadline = date.AddDays(30),
+                Title = title, Question = question, Player = player };
+            decision.Choices.AddRange(options);
+            var article = Publish(date, NewsCategory.Event, title, question + "\n홍보실 대응 기한: " + decision.Deadline.ToString("yyyy.MM.dd"),
+                0, true, true, player: player);
+            article.DecisionId = decision.Id; decision.ArticleId = article.Id;
+            Decisions.Add(decision); LastDecisionIssued = date;
+        }
+
+        private void TryIssue(GameSession s, DateTime from, DateTime date, LeagueAdvanceReport report)
+        {
+            var concern = s.Clubhouse.History.LastOrDefault(x => x.ClubId == 0 && x.Kind == "이적 요청" && x.Date >= from && x.Date <= date &&
+                x.Player != null && s.RosterManagement.Owns(x.Player) && ClubhouseData.Profile(x.Player).TradeRequest);
+            if (concern != null && _keys.Add("concern:" + s.Clubhouse.History.IndexOf(concern)))
+            {
+                Issue(date, NewsDecisionKind.PlayerConcern, "내부 이적 요청 대응", concern.Player.Name + " 선수가 이적을 요청했습니다. 선수의 사적인 고충을 보호하면서 어떤 방향으로 대응하시겠습니까?", concern.Player,
+                    Choice("비공개 면담 주선", "개별 면담을 주선하고 감독과 해결 방향을 논의한다.", "해당 선수 신뢰·불만 개선", .2f, 0, .25f, 0, 3f, 5f, 8f),
+                    Choice("원칙적인 공식 입장", "선수와 충분히 소통하되 구체적 개인 사정은 공개하지 않겠다.", "팬 신뢰 개선 · 선수 부담 완화", 1.5f, .35f, .7f, 100f, 1f, 2f, 3f),
+                    Choice("프로 의식 강조", "팀의 공동 목표와 계약에 대한 책임을 강조한다.", "일부 팬 지지 · 관계 악화 위험", .7f, .25f, -.35f, 0, -3f, -5f, -5f)); return;
+            }
+            var injury = s.Injuries.History.LastOrDefault(x => x.ClubIdAtInjury == 0 && x.Severity == InjurySeverity.Major && x.Start >= from && x.Start < date &&
+                x.Unavailable(date) && s.RosterManagement.Owns(x.Player));
+            if (injury != null && _keys.Add("injury:" + s.Injuries.History.IndexOf(injury)))
+            {
+                Issue(date, NewsDecisionKind.Injury, injury.Player.Name + " 부상 관련 입장", "팬들이 주요 부상 이후 구단의 지원과 선수 보호 방침을 묻고 있습니다.", injury.Player,
+                    Choice("회복 우선", "선수의 충분한 회복을 최우선으로 하겠다.", "선수 사기·신뢰 및 팬 충성도 개선", 1f, .3f, .7f, 120f, 5f, 3f, 2f),
+                    Choice("대체 전력 검토", "감독과 프런트가 기존 선수단의 대체 전력을 검토하겠다.", "경영 대응에 대한 긍정적 평가", 1.6f, .5f, .2f, 180f, -1f, 0f),
+                    Choice("개인 정보 보호", "세부 치료 정보는 보호하고 공식 발표만 이어가겠다.", "선수와 팬의 장기적 신뢰", .6f, 0f, .55f, 40f, 2f, 2f)); return;
+            }
+            if (report?.Champion?.Id == 0 || report != null && report.OwnGames >= 8 && report.Wins / (float)report.OwnGames >= .68f)
+            {
+                if (_keys.Add("celebrate:" + date.Year + ":" + date.Month))
+                {
+                    Issue(date, NewsDecisionKind.Celebration, report.Champion?.Id == 0 ? "우승 후 구단주 인터뷰" : "호성적 관련 구단주 인터뷰", "기자들이 구단의 최근 좋은 성적과 다음 목표에 대해 묻고 있습니다.", null,
+                        Choice("선수와 스태프에게 공을 돌린다", "좋은 결과는 선수단 전체가 쌓아 올린 성과다.", "선수단 사기와 팬 신뢰 개선", 1.6f, .65f, .7f, 230f, 3f, 1f, 1f),
+                        Choice("더 높은 경쟁 목표 강조", "지금의 흐름을 이어 더 높은 순위 경쟁에 나서겠다.", "대중 관심 증가 · 선수단 압박", 2.5f, 1.15f, .2f, 460f, -1f, 0, -1f),
+                        Choice("평정심 유지", "한 경기씩 차분하게 준비하겠다.", "안정적인 분위기와 충성도", .8f, .2f, .8f, 100f, 2f, 1f, 1f)); return;
+                }
+            }
+            if (report != null && report.OwnGames >= 7 && report.Wins / (float)report.OwnGames <= .38f && _keys.Add("results:" + date.Year + ":" + date.Month))
+            {
+                Issue(date, NewsDecisionKind.Results, "성적 부진 관련 기자회견", "최근 " + report.OwnGames + "경기에서 " + report.Wins + "승 " + report.Losses + "패를 기록했습니다. 구단주에게 개선 방향을 묻습니다.", null,
+                    Choice("감독과 선수단 지지", "감독의 결정권을 존중하며 회복을 함께 기다리겠다.", "선수단 신뢰 개선 · 일부 팬 불만", -.35f, -.2f, .3f, -80f, 3.5f, 2f, 2f),
+                    Choice("문제 인정과 점검", "부진을 무겁게 받아들이고 프런트 지원을 점검하겠다.", "팬 여론 회복 · 선수단 부담 완화", 1.7f, .45f, .75f, 160f, 1f, 0f, 1f),
+                    Choice("책임 강조", "구단 구성원 모두 결과에 책임감을 가져야 한다.", "단기 주목도 증가 · 사기와 신뢰 하락", 1.1f, .6f, -.8f, 100f, -3.5f, -3f, -2f)); return;
+            }
+            var month = s.Finance.GetLatestReport();
+            if (month != null && month.HomeGames >= 5 && month.Occupancy < .48f && _keys.Add("fans:" + month.Year + ":" + month.Month))
+            {
+                Issue(date, NewsDecisionKind.Fans, "홈 관중 감소에 대한 팬 간담회", "최근 홈경기 좌석 점유율이 " + (month.Occupancy * 100).ToString("0") + "%입니다. 팬 경험 개선 제안이 들어왔습니다.", null,
+                    Choice("팬 간담회 개최", "팬 대표의 의견을 직접 듣고 서비스 개선 방향을 논의한다.", "팬 충성도와 여론 개선", 1.5f, .5f, 1.5f, 450f, 1f, 0, 0, .35f),
+                    Choice("홈경기 팬 환영 행사", "소규모 관중 환영 프로그램을 운영한다.", "관심과 팬 유입 증가 · 비용 발생", 2f, 1.1f, 1f, 900f, .5f, 0, 0, .65f),
+                    Choice("현 운영 유지", "현재 서비스를 유지하며 월별 관중 데이터를 검토한다.", "추가 비용 없음 · 반응은 제한적", -.8f, -.2f, -.45f, -160f)); return;
+            }
+            if (month != null && month.NetIncomeEok < -7f && s.Finance.CashEok < 100f && _keys.Add("finance:" + month.Year + ":" + month.Month))
+            {
+                Issue(date, NewsDecisionKind.Finance, "구단 재정 설명 요청", "월간 적자 " + month.NetIncomeEok.ToString("0.0") + "억에 대해 팬과 지역 언론이 운영 방침을 묻고 있습니다.", null,
+                    Choice("현황과 지원 방향 설명", "재정 현황을 설명하고 선수단 운영 안정성을 검토하겠다.", "투명성·충성도 개선", 1.4f, .2f, .65f, 100f, 1f),
+                    Choice("지출 효율 점검 강조", "필수 전력을 유지하며 운영 지출을 점검하겠다.", "재정 신뢰 개선 · 선수단 부담", 1.8f, .2f, .2f, 50f, -1f),
+                    Choice("정기 결산 후 발표", "확정된 결과를 정기 결산 때 전달하겠다.", "정보 공개 지연으로 일부 불만", -.6f, -.15f, -.25f)); return;
+            }
+            // In-fiction local outreach opportunity. At most once per selected month.
+            if ((date.Month == 2 || date.Month == 5 || date.Month == 8 || date.Month == 11) && _keys.Add("community:" + date.Year + ":" + date.Month))
+                Issue(date, NewsDecisionKind.Community, "지역 유소년 야구 행사 제안", "지역 유소년 야구 교실에서 구단의 공식 후원과 팬 교류 프로그램을 제안했습니다.", null,
+                    Choice("야구 교실 지원", "훈련용품과 구단 홍보 인력을 지원한다.", "지역 팬 확대 · 홍보 비용", 1.2f, .5f, .8f, 500f, 1f, 0, 0, .3f),
+                    Choice("지역 야구 축제 공동 개최", "지역 야구 행사와 구단 팬 교류 프로그램을 함께 운영한다.", "더 큰 팬 유입 · 높은 행사 비용", 2.1f, 1.25f, 1.1f, 1100f, 1.5f, 0, 0, .8f),
+                    Choice("다음 기회로 보류", "현재 운영 일정을 고려해 이번 제안은 정중히 보류한다.", "추가 비용 없음", -.25f, 0, -.15f));
+        }
+
+        private void Expire(GameSession s, DateTime date)
+        {
+            foreach (var d in Decisions.Where(d => d.Pending && date.Date > d.Deadline).ToList())
+            {
+                d.Selected = -2; d.Resolved = date; d.Result = "대응 기한 경과. 별도 행사나 조치는 집행하지 않았습니다.";
+                PublicApproval = Clamp(PublicApproval - .65f, 0, 100);
+                Publish(date, NewsCategory.Event, "대응 기한 경과 · " + d.Title, d.Result, 0, true, true, player: d.Player);
+            }
+        }
+
+        public string ResponseProblem(GameSession s, NewsDecision decision, int index, DateTime date)
+        {
+            if (decision == null || !Decisions.Contains(decision) || !decision.Pending) return "이미 처리된 이슈입니다.";
+            if (date.Date > decision.Deadline || date.Date < decision.Issued) return "대응 기한이 지났거나 아직 진행할 수 없습니다.";
+            if (date.Date != s.Calendar.CurrentDate.Date || date.Date != s.Business.Cursor.Date) return "현재 일정의 대응만 가능합니다.";
+            if (index < 0 || index >= decision.Choices.Count) return "선택지를 다시 확인하세요.";
+            float cost = decision.Choices[index].CostEok;
+            if (cost > 0 && s.Finance.CashEok + .0001f < s.Business.ActualMonth(date.Year, date.Month).CampaignExpenseEok + cost)
+                return "해당 월에 약정된 홍보·행사비를 부담할 현금이 부족합니다.";
+            return null;
+        }
+
+        public string Respond(GameSession s, NewsDecision decision, int index, DateTime date, out string result)
+        {
+            result = "";
+            string problem = ResponseProblem(s, decision, index, date);
+            if (problem != null) return problem;
+            var choice = decision.Choices[index];
+            if (!s.Business.TryPublicReaction(date, choice.CostEok, choice.Popularity, choice.Loyalty, choice.Fans, out problem)) return problem;
+            PublicApproval = Clamp(PublicApproval + choice.Approval, 0f, 100f);
+            var targets = (decision.Player != null ? new[] { decision.Player }.AsEnumerable() : RosterManagement.Players(s.Roster))
+                .Where(p => s.RosterManagement.Owns(p) && !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year);
+            foreach (var p in targets)
+            {
+                var m = ClubhouseData.Profile(p);
+                m.Morale = Clamp(m.Morale + choice.Morale, 0, 100);
+                m.ManagerTrust = Clamp(m.ManagerTrust + choice.Trust, 0, 100);
+                m.Unrest = Clamp(m.Unrest - choice.Relief, 0, 100);
+                if (m.Unrest < 35f) m.Concern = "";
+                if (m.Unrest < 38f && m.ManagerTrust >= 48f) m.TradeRequest = false;
+            }
+            decision.Selected = index; decision.Resolved = date;
+            result = choice.Statement + "\n팬 여론 " + ApprovalLabel(PublicApproval) + " / 인기도 " + s.Business.Own.Popularity.ToString("0") +
+                " / 충성도 " + s.Business.Own.Loyalty.ToString("0") + (choice.CostEok > 0 ? "\n홍보·행사비 " + choice.CostEok.ToString("0.00") + "억 약정 (월말 정산)" : "\n추가 비용 없음");
+            decision.Result = result;
+            bool privateResult = decision.Kind == NewsDecisionKind.PlayerConcern;
+            Publish(date, NewsCategory.Event, "대응 완료 · " + decision.Title, result, 0, true, privateResult, player: decision.Player);
+            return null;
+        }
+    }
+}

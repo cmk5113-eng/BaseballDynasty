@@ -8,6 +8,7 @@ namespace BaseballDynasty
     {
         private void ResetSessionNavigation()
         {
+            _newsFilter = _newsPage = 0;
             _rosterLevel = RosterLevel.FirstTeam;
             _leagueSeasonIndex = _session.League.Seasons.Count - 1;
             _leagueTab = 0; _leagueMonth = 0; _leagueOwnOnly = false; _viewFutures = false;
@@ -22,6 +23,7 @@ namespace BaseballDynasty
         private string AutoSaveReport()
         {
             if (_session == null) return "";
+            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
             return GameSaveStore.TrySave(0, _session, out string error) ?
                 "\n\n자동 저장 완료" : "\n\n자동 저장 실패: " + error + "\n수동 저장을 다시 시도할 수 있습니다.";
         }

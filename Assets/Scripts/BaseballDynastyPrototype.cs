@@ -136,6 +136,7 @@ namespace BaseballDynasty
         public CareerData Career = new();
         public RivalOperations Rivals = new();
         public ClubhouseData Clubhouse = new();
+        public NewsroomData Newsroom = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -406,7 +407,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.23", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.24", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -565,81 +566,13 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "뉴스 피드", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.04f, 0.87f), new Vector2(0.50f, 0.97f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(main.transform, "전체     구단     리그     이적시장", 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.04f, 0.82f), new Vector2(0.60f, 0.87f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(main.transform, "사업 센터", _panel2, _white,
                 new Vector2(0.50f, 0.885f), new Vector2(0.72f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
             RuntimeUI.Button(main.transform, "리그 센터", _session.ClubColor, _white,
                 new Vector2(0.73f, 0.885f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero, OpenLeague);
 
-            var latestReport = _session.Finance.GetLatestReport();
-            if (latestReport != null)
-            {
-                AddNewsCard(main.transform, 0.61f, "재무 보고", latestReport.MonthLabel + " 월간 결산",
-                    "수익 " + FormatMoney(latestReport.TotalRevenueEok) +
-                    " / 비용 " + FormatMoney(latestReport.TotalExpenseEok) +
-                    " / 당월손익 " + FormatSignedMoney(latestReport.NetIncomeEok) +
-                    " / 보유현금 " + FormatMoney(latestReport.CashAfterEok) +
-                    (latestReport.HomeGames > 0 ? "\n홈 관중 " + latestReport.Attendance.ToString("N0") + "명 / 입장 " + FormatMoney(latestReport.TicketRevenueEok) : ""));
-            }
-            else
-            {
-                AddNewsCard(main.transform, 0.61f, "구단 소식", "새로운 구단의 첫 시즌이 시작됩니다",
-                    $"{_session.OwnerName} 구단주가 {_session.HomeCity}을 연고로 하는 {_session.ClubName}의 창단을 공식 발표했습니다.");
-            }
-
-            if (_session.League.Current.Postseason?.Complete == true)
-            {
-                var season = _session.League.Current;
-                string winner = LeagueName(season.Postseason.Champion);
-                string runner = LeagueName(season.Postseason.RunnerUp);
-                string mvp = season.Awards?.Mvp != null ? " / 정규시즌 MVP " + season.Awards.Mvp.Player.Name : "";
-                AddNewsCard(main.transform, 0.39f, "한국시리즈", winner + " 우승", "준우승 " + runner + mvp);
-            }
-            else if (_session.League.Current.GamesPlayed > 0)
-            {
-                var recent = _session.League.LatestReport;
-                AddNewsCard(main.transform, 0.39f, "리그 소식", LatestTeamSummary(_session.League.Current),
-                    recent != null ? FormatDate(recent.From) + " ~ " + FormatDate(recent.To) + " / " + recent.Summary : "리그 센터에서 기록을 확인할 수 있습니다.");
-            }
-            else
-            {
-                AddNewsCard(main.transform, 0.39f, "구단 경영", "선수단 총연봉 " + FormatMoney(_session.Finance.GetAnnualPlayerPayroll(_session.Roster)),
-                    "경쟁균형세 기준 상한액 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) + " 대비 현재 선수단 연봉 수준을 확인할 수 있습니다.");
-            }
-
-            if (_session.Draft.Complete && DraftMarket.EventDate(_session.Draft.ClassYear - 1) <= _session.Calendar.CurrentDate &&
-                (_session.FreeAgents.History.Count == 0 || _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date <= DraftMarket.EventDate(_session.Draft.ClassYear - 1)) &&
-                (_session.Trades.History.Count == 0 || _session.Trades.History[_session.Trades.History.Count - 1].Date <= DraftMarket.EventDate(_session.Draft.ClassYear - 1)))
-            {
-                int selected = 0;
-                int signed = 0;
-                foreach (var pick in _session.Draft.History)
-                {
-                    if (!pick.IsOwn || pick.ClassYear != _session.Draft.ClassYear || pick.Prospect == null) continue;
-                    selected++;
-                    if (pick.Status == DraftPickStatus.Signed) signed++;
-                }
-                AddNewsCard(main.transform, 0.17f, "신인 드래프트", _session.Draft.ClassYear + " 신인 지명 완료",
-                    "우리 구단 지명 " + selected + "명 / 계약 " + signed + "명. 이적시장 신인 계약 메뉴에서 입단 협상을 진행합니다.");
-            }
-            else if (_session.FreeAgents.History.Count > 0 && (_session.Trades.History.Count == 0 ||
-                _session.FreeAgents.History[_session.FreeAgents.History.Count - 1].Date >= _session.Trades.History[_session.Trades.History.Count - 1].Date))
-            {
-                var fa = _session.FreeAgents.History[_session.FreeAgents.History.Count - 1];
-                AddNewsCard(main.transform, 0.17f, "FA 소식", fa.Headline, fa.Detail);
-            }
-            else if (_session.Trades.History.Count > 0)
-            {
-                var trade = _session.Trades.History[_session.Trades.History.Count - 1];
-                AddNewsCard(main.transform, 0.17f, "이적시장", trade.ClubName + "와 트레이드 완료",
-                    "영입: " + trade.Received + " / 이적: " + trade.Sent);
-            }
-            else
-            {
-                AddNewsCard(main.transform, 0.17f, "리그 소식", _session.Calendar.CurrentDate.Year + " 시즌 주요 일정 확정",
-                    "10개 구단의 팀당 144경기 일정이 편성되었습니다. 리그 센터에서 경기 일정을 확인할 수 있습니다.");
-            }
+            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
+            DrawHomeNews(main.transform);
 
             var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
                 new Vector2(0.76f, 0), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1166,6 +1099,7 @@ namespace BaseballDynasty
             candidate.Player.RenewalPendingSeason = 0;
             _session.Roster.AddToSecondTeam(candidate.Player);
             _session.Tryouts.Remove(candidate);
+            _session.Newsroom.Publish(_session.Calendar.CurrentDate, NewsCategory.Market, candidate.Player.Name + " 트라이아웃 계약 체결", _session.ClubName + "이 선수 영입을 확정했습니다.", 0, player: candidate.Player);
 
             ShowTryoutMarket();
             ShowModal("트라이아웃 계약 완료",
@@ -1421,6 +1355,7 @@ namespace BaseballDynasty
 
             _session.Roster.AddToFirstTeam(candidate.Player);
             _session.ForeignMarket.Remove(candidate);
+            _session.Newsroom.Publish(_session.Calendar.CurrentDate, NewsCategory.Market, candidate.Player.Name + " 외국인 계약 체결", _session.ClubName + "이 선수 영입을 확정했습니다.", 0, player: candidate.Player);
             _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
 
             ShowForeignPlayerMarket();
@@ -2193,6 +2128,7 @@ namespace BaseballDynasty
                 return;
             }
             var previousDate = _session.Calendar.CurrentDate;
+            _session.Newsroom.Synchronize(_session, previousDate);
             _session.Clubhouse.CaptureRosters(_session, previousDate);
             var milestone = _session.Calendar.AdvanceToNextMilestone();
             var leagueReport = _session.League.Advance(previousDate, milestone.Date);
@@ -2212,6 +2148,7 @@ namespace BaseballDynasty
             string rivalSummary = _session.Rivals.Advance(_session, milestone.Date);
             _session.RosterManagement.ReviewAll(milestone.Date);
             _session.Clubhouse.CaptureRosters(_session, milestone.Date);
+            string newsSummary = _session.Newsroom.Advance(_session, previousDate, milestone.Date, leagueReport);
             string saveMessage = AutoSaveReport();
 
             string financeSummary = "";
@@ -2277,7 +2214,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + nextStep + saveMessage, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();
