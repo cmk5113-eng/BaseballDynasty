@@ -138,7 +138,7 @@ namespace BaseballDynasty
 
             var bid = market.BestRivalBid(c);
             string bidText = bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + "의 제안: " + FAMarket.OfferText(bid.Offer);
-            TradeLabel(dialog.transform, bidText + "\n단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
+            TradeLabel(dialog.transform, bidText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
                 21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
             TradeLabel(dialog.transform, "계약 조건 제안  (단위: 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
 

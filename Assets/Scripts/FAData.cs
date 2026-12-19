@@ -209,7 +209,7 @@ namespace BaseballDynasty
 
         private float Score(FACandidate c, TradeClub buyer, FAOffer offer)
         {
-            float score = offer.Guaranteed + offer.Years * offer.OptionEok * 0.46f;
+            float score = offer.Guaranteed + offer.Years * offer.OptionEok * PlayerAgent.OptionWeight(c.Player);
             if (c.Preference == "장기 계약") score *= 1f + 0.035f * (offer.Years - 1);
             if (c.Preference == "보장액 우선") score += offer.BonusEok * 0.12f;
             if (c.Preference == "원소속 선호" && buyer == c.Origin) score *= 1.12f;
@@ -246,8 +246,8 @@ namespace BaseballDynasty
             var best = BestRivalBid(c);
             float score = Score(c, null, offer);
             float premium = difficulty == "하드코어" ? 0.08f : difficulty == "어려움" ? 0.04f : 0f;
-            float floor = Score(c, c.Origin, c.Asking) * (0.93f + premium - Math.Max(0, negotiation - 50) * 0.0015f);
-            if (score < floor) return "선수가 제안을 거절했습니다. 희망 계약 조건을 고려해 조정해 보세요.";
+            float floor = Score(c, c.Origin, c.Asking) * (0.93f + premium + PlayerAgent.FAThresholdAdjustment(c.Player) - Math.Max(0, negotiation - 50) * 0.0015f);
+            if (score < floor) return PlayerAgent.Label(c.Player) + ": 제안을 거절했습니다. 희망 계약 조건을 고려해 조정해 보세요.";
             if (best != null && score < Score(c, best.Club, best.Offer) * (1f + premium * 0.5f - Math.Max(0, negotiation - 50) * 0.0007f))
                 return best.Club.Name + "의 경쟁 제안이 더 매력적입니다. 계약 조건을 개선해야 합니다.";
             return null;

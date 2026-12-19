@@ -155,7 +155,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · 기존 " + player.SalaryLabel +
                 " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일",
                 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, quote.Evidence + "\n거절 " + quote.Rejections + " / 3회 · " +
+            TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
                 (quote.Rejections >= 3 ? "희망 연봉만 수락" : "단장 협상력에 따라 조정 가능"),
                 22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.95f, 0.64f, true);

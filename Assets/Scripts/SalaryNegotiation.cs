@@ -57,9 +57,11 @@ namespace BaseballDynasty
             }
             // Foreign-player renewal remains on the existing simplified salary model.
             if (p.IsForeignPlayer) adjustment = 1f;
+            else adjustment *= PlayerAgent.RenewalPremium(p);
             float asking = Up(Clip(Math.Max(p.SalaryEok * 0.75f, baseline * adjustment), RosterManagement.MinimumSalaryEok, 1000f));
             int rejects = Rejections(p);
             float discount = 0.05f + Math.Max(0, Math.Min(100, negotiation) - 50) * 0.001f;
+            if (!p.IsForeignPlayer) discount = Clip(discount + PlayerAgent.RenewalDiscount(p), 0.015f, 0.15f);
             float floor = Up(Math.Max(RosterManagement.MinimumSalaryEok, Math.Max(p.SalaryEok * 0.75f, asking * (1f - discount + Math.Min(3, rejects) * 0.015f))));
             floor = Math.Min(asking, floor);
             if (rejects >= 3) floor = asking;

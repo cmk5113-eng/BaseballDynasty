@@ -16,7 +16,14 @@ public static class BaseballDynastySalarySmokeTest
         var date = s.Calendar.CurrentDate;
         var p = RosterManagement.Players(s.Roster).First(x => x.RenewalPendingSeason > 0);
         p.SalaryEok = 4f;
+        var agent = PlayerAgent.Style(p);
+        int age = p.Age;
+        p.Age++;
+        Check(PlayerAgent.Style(p) == agent, "agent identity stable with age");
+        p.Age = age;
         var quote = m.RenewalQuote(p, 70);
+        Check(quote.MinimumEok <= quote.CounterEok && quote.CounterEok <= quote.AskingEok, "agent quote bounds");
+        Check(m.RenewalQuote(p, 90).MinimumEok <= quote.MinimumEok, "GM negotiation advantage");
         float cash = s.Finance.CashEok;
         float morale = ClubhouseData.Profile(p).Morale;
         Check(m.Renew(p, float.NaN, 70, date) != null && m.SalaryNegotiations.Offers.Count == 0, "invalid offer");
@@ -31,6 +38,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(p.RenewalPendingSeason == 0 && p.ContractYears == 1 && p.SalaryEok == quote.AskingEok && s.Finance.CashEok == cash, "renewal settlement");
         var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
         Check(restored.RosterManagement.SalaryNegotiations.Offers.Count == 4, "history roundtrip");
+        Check(PlayerAgent.Style(restored.RosterManagement.SalaryNegotiations.Offers[0].Player) == agent, "agent roundtrip");
         Check(ReferenceEquals(restored.RosterManagement.RenewalLeague, restored.League), "league reference");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
