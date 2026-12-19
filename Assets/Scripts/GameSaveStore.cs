@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 3;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == FormatVersion;
+        public const int FormatVersion = 4;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -43,7 +43,7 @@ namespace BaseballDynasty
             if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
                 session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
                 session.Business == null || session.Facilities == null || session.RosterManagement == null ||
-                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null ||
+                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null ||
                 string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
@@ -86,6 +86,7 @@ namespace BaseballDynasty
         // 에디터 마이그레이션 점검용: v0.19 필드 구조의 테스트 페이로드만 생성한다.
         public static byte[] EncodeLegacyForTest(GameSession session) => EncodeVersion(session, 1);
         public static byte[] EncodeV2ForTest(GameSession session) => EncodeVersion(session, 2);
+        public static byte[] EncodeV3ForTest(GameSession session) => EncodeVersion(session, 3);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {
@@ -114,6 +115,7 @@ namespace BaseballDynasty
             if (reader.ReadInt32() != EndMarker || zip.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
             if (version == 1) session.UpgradeLegacyCareer();
             if (version < 3) session.Rivals.Initialize(session.Calendar.CurrentDate);
+            if (version < 4) session.Clubhouse.Initialize(session, session.Calendar.CurrentDate);
             ValidateSession(session);
             return session;
         }

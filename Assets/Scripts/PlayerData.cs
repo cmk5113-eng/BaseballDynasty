@@ -20,6 +20,7 @@ namespace BaseballDynasty
     {
         public int JerseyNumber;
         public bool Retired;
+        public PlayerPsychology Psychology;
         public string Name;
         public int Age;
         public PlayerType Type;

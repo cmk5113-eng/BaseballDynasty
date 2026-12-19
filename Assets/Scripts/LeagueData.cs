@@ -375,12 +375,12 @@ namespace BaseballDynasty
             public int BatIndex, Runs;
             public PitchingLine Active;
             public int Manager;
-            public float Preparation;
+            public float Preparation, Chemistry;
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
-        private static float HitterValue(PlayerData p) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f;
-        private static float PitcherValue(PlayerData p) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f;
+        private static float HitterValue(PlayerData p) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p) * .25f;
+        private static float PitcherValue(PlayerData p) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p) * .25f;
         private int Rest(Dictionary<PlayerData, DateTime> map, PlayerData p, DateTime date) =>
             map.TryGetValue(p, out var last) ? Math.Max(0, (date - last).Days) : 99;
         private float Wear(PlayerData p, DateTime date)
@@ -439,7 +439,7 @@ namespace BaseballDynasty
                 lineup.Add(b); remaining.Remove(b);
             }
             batting.AddRange(lineup);
-            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date, game.IsFutures), Manager = tactics, Preparation = preparation };
+            var team = new TeamGame { Club = club, Batters = batting, Pitchers = pitching, Arms = Available(club, true, game.Date, game.IsFutures), Manager = tactics, Preparation = preparation, Chemistry = ClubhouseData.CohesionModifier(club.Roster, game.IsFutures) };
             if (starter != null)
             {
                 team.Active = new PitchingLine { Player = starter, Starts = 1 };
@@ -479,6 +479,7 @@ namespace BaseballDynasty
                 foreach (var arm in game.AwayPitchers.Concat(game.HomePitchers)) _lastGame[arm.Player] = game.Date;
             }
             if (!game.IsFutures) Business?.RecordGame(game);
+            ClubhouseData.RecordGame(game, Injuries);
             Injuries?.RecordGame(game);
         }
 
@@ -562,10 +563,12 @@ namespace BaseballDynasty
                 var batter = b.Player; b.PA++; plate++;
                 var runner = new Runner { Batter = b, Responsible = p };
                 float fatigue = Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f;
-                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue;
-                float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation;
-                float discipline = batter.Discipline + offense.Preparation * 0.5f;
-                float command = pitcher.Control + defense.Preparation;
+                float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry;
+                float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry;
+                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue + pitchMood;
+                float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood;
+                float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f;
+                float command = pitcher.Control + defense.Preparation + pitchMood * .6f;
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
                 float k = Clamp(0.184f + (stuff - contact) * 0.0027f - (discipline - 68) * 0.0007f, 0.075f, 0.35f);
                 float bb = Clamp(0.082f + (discipline - 68) * 0.0014f - (command - fatigue - 68) * 0.0018f, 0.035f, 0.18f);

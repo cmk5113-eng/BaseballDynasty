@@ -16,6 +16,7 @@ namespace BaseballDynasty
             _businessTab = 0; _medicalHistory = false;
             _careerTab = 0; _careerSort = 0; _careerOwnOnly = true;
             _rivalTab = 0; _rivalFocus = -1;
+            _clubhouseTab = 0; _clubhouseFilter = 0; _clubhouseNotice = "";
             _selectedDifficulty = _session.Difficulty; _selectedClubColor = _session.ClubColor;
         }
         private string AutoSaveReport()

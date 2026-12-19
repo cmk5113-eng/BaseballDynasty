@@ -124,7 +124,7 @@ namespace BaseballDynasty
             if (!firstTeam && p.Age <= 25) development *= 1.10f;
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) development *= 1.32f;
             else if (policy == DevelopmentPolicy.Recovery) development *= 0.82f;
-            development *= (1f - p.TrainingFatigue * 0.005f) * developmentMultiplier;
+            development *= (1f - p.TrainingFatigue * 0.005f) * developmentMultiplier * ClubhouseData.TrainingFactor(p);
             float decline = p.Age < 32 ? 0f : (p.Age - 31) * 0.075f * (1.20f - p.Durability * 0.006f);
             int before = stats.Sum();
             for (int i = 0; i < 4; i++)

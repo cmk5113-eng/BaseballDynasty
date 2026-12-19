@@ -193,6 +193,8 @@ namespace BaseballDynasty
         private static float Fit(PlayerData p, TradeClub club)
         {
             float quality = Estimate(p, club);
+            // An unsettled player may be a reasonable outgoing candidate; new teams do not inherit that dispute.
+            if (Players(club).Contains(p) && ClubhouseData.Profile(p).TradeRequest) quality -= 3f;
             float age = club.Strategy == "리빌딩" ? (29 - p.Age) * .65f : (p.Age <= 32 ? 0f : -(p.Age - 32) * .4f);
             return quality + age + (Role(p) == club.PriorityPosition ? 6f : 0f) +
                 Math.Max(0, MinRole(Role(p)) - RoleCount(club, Role(p))) * 2.5f;

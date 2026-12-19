@@ -63,6 +63,7 @@ public static class BaseballDynastySaveSmokeTest
     {
         Check(a.Calendar.CurrentDate == b.Calendar.CurrentDate && Math.Abs(a.Finance.CashEok - b.Finance.CashEok) < 0.001f, "일정과 재무");
         Check(a.Injuries.History.Count == b.Injuries.History.Count, "부상 기록");
+        Check(a.Clubhouse.History.Count == b.Clubhouse.History.Count && Math.Abs(ClubhouseData.Cohesion(a.Roster) - ClubhouseData.Cohesion(b.Roster)) < .001f, "선수단 심리 복원");
         Check(a.Rivals.Reports.Count == b.Rivals.Reports.Count && a.Rivals.Moves.Count == b.Rivals.Moves.Count &&
             a.Trades.Clubs.Zip(b.Trades.Clubs, (x, y) => Math.Abs(x.CashEok - y.CashEok) < .001f && x.Strategy == y.Strategy).All(x => x), "상대 구단 자동 운영");
         Check(a.RosterManagement.History.Count == b.RosterManagement.History.Count, "선수단 운영 이력");
@@ -74,12 +75,14 @@ public static class BaseballDynastySaveSmokeTest
         Check(!s.Draft.InProgress, "진행 중인 드래프트를 먼저 종료");
         var from = s.Calendar.CurrentDate;
         var to = s.Calendar.AdvanceToNextMilestone().Date;
+        s.Clubhouse.CaptureRosters(s, from);
         s.League.Advance(from, to);
         s.Facilities.AdvanceTo(to);
         s.Business.Own.Capacity = s.Facilities.StadiumCapacityAt(to);
         s.Staff.AdvanceContracts(from, to);
         s.Finance.SettleBetween(from, to, s.Roster, s.Staff);
         s.Rivals.SettleBetween(s, from, to);
+        s.Clubhouse.Advance(s, from, to);
         s.RosterManagement.AdvanceBetween(from, to);
         s.FreeAgents.Advance(to, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts);
         s.Draft.Advance(to);
@@ -89,6 +92,7 @@ public static class BaseballDynastySaveSmokeTest
         s.Career.ProcessSeasonEnd(s, to);
         s.Rivals.Advance(s, to);
         s.RosterManagement.ReviewAll(to);
+        s.Clubhouse.CaptureRosters(s, to);
     }
     private static void Check(bool condition, string label)
     {
