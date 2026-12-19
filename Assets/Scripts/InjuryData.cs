@@ -107,7 +107,8 @@ namespace BaseballDynasty
         {
             float plan = item.Plan == RehabPlan.Protection ? 0.88f : item.Plan == RehabPlan.Intensive ? 1.16f : 1f;
             return Clamp((0.80f + item.Player.Recovery * 0.0025f + (MedicalRating(clubId) - 50f) * 0.0035f
-                + (MedicalLevel(clubId, day) - 1) * 0.065f) * plan, 0.65f, 1.65f);
+                + (MedicalLevel(clubId, day) - 1) * 0.065f) * plan *
+                PlayerAging.RehabRateMultiplier(item.Player, PlayerAging.Burden(item.Player, this, day)), 0.65f, 1.65f);
         }
         private void UpdateEstimate(InjuryEpisode item, int clubId, DateTime day)
         {
@@ -147,7 +148,8 @@ namespace BaseballDynasty
             float fatigue = 0.90f + p.TrainingFatigue * 0.014f;
             float age = 1f + Math.Max(0, p.Age - 29) * 0.028f;
             float medical = Clamp(1.04f - (MedicalRating(clubId) - 45f) * 0.003f - (MedicalLevel(clubId, day) - 1) * 0.055f, 0.55f, 1.1f);
-            return Clamp(baseline * durability * fatigue * age * medical * RecentReturnRisk(p, day), 0f, 0.045f);
+            return Clamp(baseline * durability * fatigue * age * medical * RecentReturnRisk(p, day) *
+                PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)), 0f, 0.045f);
         }
 
         private InjuryEpisode MaybeInjure(PlayerData player, LeagueClub club, DateTime day, InjuryOrigin origin, bool firstTeam, float baseline)

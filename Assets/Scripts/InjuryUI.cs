@@ -72,7 +72,8 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "치료 진행률", Mathf.RoundToInt(episode.Progress * 100f) + "%", InjuryData.PlanLabel(episode.Plan), 0.67f, 0.63f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "부상자 명단: " + il + "  ·  " + (current ? medical.Status(episode.Player, date) : "복귀 완료"), 22, _white, 0.05f, 0.54f, 0.95f, 0.62f);
             TradeLabel(dialog.transform, "치료 완료 예정 " + episode.ExpectedMedicalReturn.ToString("yyyy-MM-dd") +
-                "  ·  " + (current ? "복귀 후 재부상 위험 " + medical.RecurrenceRiskLabel(episode.Player, date) : "실제 기록 보존"), 21, _muted, 0.05f, 0.47f, 0.95f, 0.54f);
+                "  ·  " + (current ? "재부상 위험 " + medical.RecurrenceRiskLabel(episode.Player, date) : "복귀 기록") +
+                "  ·  최근 3년 부상 부담 " + PlayerAging.BurdenLabel(PlayerAging.Burden(episode.Player, medical, date)), 20, _muted, 0.05f, 0.47f, 0.95f, 0.54f);
             TradeLabel(dialog.transform, "재활 방침", 25, _white, 0.05f, 0.39f, 0.95f, 0.47f, true);
             var plans = new[] { RehabPlan.Protection, RehabPlan.Standard, RehabPlan.Intensive };
             string[] descriptions = { "복귀는 늦지만 재부상 위험 감소", "회복 속도와 위험의 균형", "복귀 단축 · 재부상 위험 증가" };

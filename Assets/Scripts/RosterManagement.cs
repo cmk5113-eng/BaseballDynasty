@@ -117,11 +117,11 @@ namespace BaseballDynasty
             }
         }
 
-        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive, float developmentMultiplier = 1f, float recoveryBonus = 0f, float extraLoad = 0f)
+        private static int Train(PlayerData p, bool firstTeam, DevelopmentPolicy policy, int coach, int medical, float months, bool competitive, float developmentMultiplier = 1f, float recoveryBonus = 0f, float extraLoad = 0f, float calendarMonths = -1f, float injuryBurden = 0f)
         {
             EnsurePotential(p);
             int[] stats = Stats(p);
-            float ageFactor = p.Age <= 23 ? 1.28f : p.Age <= 27 ? 1f : p.Age <= 30 ? 0.52f : p.Age <= 33 ? 0.15f : 0f;
+            float ageFactor = PlayerAging.GrowthFactor(p);
             float maturity = (p.Growth * 0.005f + p.Professionalism * 0.002f + coach * 0.003f);
             float potentialRoom = Math.Max(0f, p.PotentialOverall - Ability(p));
             float development = (0.18f + potentialRoom * 0.016f) * ageFactor * maturity;
@@ -129,14 +129,16 @@ namespace BaseballDynasty
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) development *= 1.32f;
             else if (policy == DevelopmentPolicy.Recovery) development *= 0.82f;
             development *= (1f - p.TrainingFatigue * 0.005f) * developmentMultiplier * ClubhouseData.TrainingFactor(p);
-            float decline = p.Age < 32 ? 0f : (p.Age - 31) * 0.075f * (1.20f - p.Durability * 0.006f);
+            float elapsed = calendarMonths < 0f ? months : Math.Max(months, calendarMonths);
+            float rehabMonths = Math.Max(0f, elapsed - months);
             int before = stats.Sum();
             for (int i = 0; i < 4; i++)
             {
                 float focus = p.TrainingFocus == 0 ? 1f : p.TrainingFocus == i + 1 ? 2.0f : 0.667f;
-                float gain = development * focus - decline * (i == 2 || i == 3 ? 1.18f : 0.90f);
+                float gain = development * focus * months - PlayerAging.MonthlyDecline(p, i, injuryBurden) * elapsed
+                    - PlayerAging.MonthlyRehabLoss(p, i, injuryBurden) * rehabMonths;
                 if (stats.Average() >= p.PotentialOverall && gain > 0f) gain = 0f;
-                p.SkillTrainingProgress[i] += gain * months;
+                p.SkillTrainingProgress[i] += gain;
                 while (p.SkillTrainingProgress[i] >= 1f)
                 {
                     if (stats[i] >= 99 || stats.Average() >= p.PotentialOverall) { p.SkillTrainingProgress[i] = 0f; break; }
@@ -205,15 +207,11 @@ namespace BaseballDynasty
                     int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
                     var intensity = Development.Effective(p);
                     string before = p.GetVisibleSummary();
-                    if (healthyDays <= 0)
-                    {
-                        p.LatestTrainingReport = Injuries != null && Injuries.IsUnavailable(p, end) ? "치료·재활 중" : "재활 종료 · 감독 복귀 검토";
-                        Development.Record(p, cursor, end, 0, intensity, before);
-                        continue;
-                    }
                     int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive,
-                        growthBoost * DevelopmentData.GrowthFactor(intensity), recovery, DevelopmentData.LoadDelta(intensity));
-                    if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
+                        growthBoost * DevelopmentData.GrowthFactor(intensity), recovery, DevelopmentData.LoadDelta(intensity),
+                        (end - cursor).Days / 30.4375f, PlayerAging.Burden(p, Injuries, cursor));
+                    if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중" + (delta < 0 ? " · 기량 저하 관찰" : "");
+                    else if (healthyDays <= 0) p.LatestTrainingReport = "재활 종료 · 감독 복귀 검토" + (delta < 0 ? " · 기량 저하 관찰" : "");
                     Development.Record(p, cursor, end, healthyDays, intensity, before);
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
@@ -225,7 +223,9 @@ namespace BaseballDynasty
                         if (p.DraftEntrySeason <= cursor.Year)
                         {
                             int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
-                            if (healthyDays > 0) Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive, Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f);
+                            Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive,
+                                Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f, calendarMonths: (end - cursor).Days / 30.4375f,
+                                injuryBurden: PlayerAging.Burden(p, Injuries, cursor));
                             if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
                         }
                 }

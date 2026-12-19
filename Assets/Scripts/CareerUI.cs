@@ -183,7 +183,9 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
             RuntimeUI.Button(dialog.transform, "퓨처스", futures ? _session.ClubColor : _panel2, _white,
                 new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true));
-            TradeLabel(dialog.transform, "시즌별 · 이적 구단별 실제 성적", 20, _muted, 0.42f, 0.63f, 0.965f, 0.685f);
+            TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
+                PlayerAging.BurdenLabel(PlayerAging.Burden(player, league.Injuries, _session.Calendar.CurrentDate)),
+                20, _muted, 0.42f, 0.63f, 0.965f, 0.685f);
             var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
             foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
             {

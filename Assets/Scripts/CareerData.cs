@@ -122,15 +122,13 @@ namespace BaseballDynasty
             (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f : (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
         public static bool RetirementDecision(PlayerData p, LeagueSimulation league, DateTime date, bool unattached)
         {
-            if (p.Retired || p.Age < 34 || p.DraftEntrySeason > date.Year) return false;
+            if (p.Retired || p.Age < 30 || p.DraftEntrySeason > date.Year) return false;
             if (p.Age >= 44) return true;
             var season = league.Seasons.LastOrDefault(s => s.Year == date.Year);
             var record = season?.Record(p);
             bool littlePlay = record == null || (p.IsPitcher ? record.Pitching.Outs < 60 : record.Batting.PA < 90);
-            float chance = (p.Age - 33) * 0.035f + Math.Max(0f, 62f - Ability(p)) * 0.012f +
-                (littlePlay ? 0.12f : -0.055f) + (unattached ? 0.16f : 0f);
-            if (p.Age >= 40) chance += 0.17f;
-            chance = Math.Max(0f, Math.Min(0.90f, chance));
+            float chance = PlayerAging.RetirementChance(p, Ability(p), littlePlay, unattached,
+                PlayerAging.Burden(p, league.Injuries, date), league.Injuries?.IsUnavailable(p, date) ?? false);
             // 날짜와 동일 선수 정보에서 결정적 난수를 생성해 저장/불러오기로 재추첨하지 못한다.
             var random = new GameRandom(unchecked(GameRandom.StableHash(p.Name) + p.Age * 1009 + date.Year * 313 + p.JerseyNumber * 37));
             return random.NextDouble() < chance;
@@ -152,7 +150,8 @@ namespace BaseballDynasty
             // 최소 뎁스를 지키되 44세 이상 계약 만료 선수는 은퇴를 보장한다.
             var remaining = RosterManagement.Players(roster).Where(x => x != p && !x.Retired && x.DraftEntrySeason <= date.Year + 1).ToList();
             if (p.Age < 44 && (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)) return false;
-            if (!Retire(p, clubId, p.JerseyNumber, date, p.Age >= 44 ? "고령 · 계약 만료" : "계약 만료 · 선수 은퇴")) return false;
+            if (!Retire(p, clubId, p.JerseyNumber, date, p.Age >= 44 ? "고령 · 계약 만료" :
+                PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "계약 만료 · 부상 누적" : "계약 만료 · 선수 은퇴")) return false;
             roster.FirstTeam.Remove(p); roster.SecondTeam.Remove(p);
             return true;
         }
@@ -167,7 +166,8 @@ namespace BaseballDynasty
                 lastClubId = last.LastClubId;
                 knownNumber = last.LastJerseyNumber;
             }
-            return Retire(p, lastClubId, knownNumber, date, p.IsForeignPlayer ? "리그 활동 종료" : "미계약 · 선수 은퇴");
+            return Retire(p, lastClubId, knownNumber, date, p.IsForeignPlayer ? "리그 활동 종료" :
+                PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "미계약 · 부상 누적" : "미계약 · 선수 은퇴");
         }
 
         public static string HallAchievement(CareerTotals total)
