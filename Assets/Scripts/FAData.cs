@@ -246,7 +246,7 @@ namespace BaseballDynasty
             if (problem != null) return problem;
             var best = BestRivalBid(c);
             float score = Score(c, null, offer);
-            float premium = difficulty == "하드코어" ? 0.08f : difficulty == "어려움" ? 0.04f : 0f;
+            float premium = DifficultyRules.FAPremium(difficulty);
             float floor = Score(c, c.Origin, c.Asking) * (0.93f + premium + PlayerAgent.FAThresholdAdjustment(c.Player) - Math.Max(0, negotiation - 50) * 0.0015f);
             if (score < floor) return PlayerAgent.Label(c.Player) + ": 제안을 거절했습니다. 희망 계약 조건을 고려해 조정해 보세요.";
             if (best != null && score < Score(c, best.Club, best.Offer) * (1f + premium * 0.5f - Math.Max(0, negotiation - 50) * 0.0007f))

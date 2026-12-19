@@ -109,7 +109,7 @@ namespace BaseballDynasty
 
             float incoming = PackageValue(sent, club, club.Roster);
             float outgoing = PackageValue(received, club, club.Roster);
-            float difficultyPremium = difficulty == "하드코어" ? 0.15f : difficulty == "어려움" ? 0.08f : 0f;
+            float difficultyPremium = DifficultyRules.TradePremium(difficulty);
             float requiredRatio = 1.06f + difficultyPremium + (club.Negotiation - negotiation) * 0.002f;
             requiredRatio = Math.Max(1f, Math.Min(1.27f, requiredRatio));
             if (incoming >= outgoing * requiredRatio)

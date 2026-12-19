@@ -130,6 +130,7 @@ namespace BaseballDynasty
             if (!Supported(version) || (expectedVersion != 0 && expectedVersion != version))
                 throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
             var session = SessionGraph.Read(reader, version);
+            if (session?.Finance != null) session.Finance.DifficultySession = session;
             if (reader.ReadInt32() != EndMarker || zip.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
             if (version < 12) { session.RosterManagement.SalaryNegotiations = new SalaryNegotiationData(); session.RosterManagement.RenewalLeague = session.League; }
             if (version == 1) session.UpgradeLegacyCareer();

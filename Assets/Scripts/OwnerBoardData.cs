@@ -41,7 +41,6 @@ namespace BaseballDynasty
         public DateTime LastAdvance, LastContribution;
         public BoardMandate Current => Mandates.LastOrDefault();
         private static float Clamp(float v, float min, float max) => Math.Max(min, Math.Min(max, v));
-        private static int Difficulty(GameSession s) => s.Difficulty == "하드코어" ? 2 : s.Difficulty == "어려움" ? 1 : 0;
         public static string PlanLabel(BoardPlan plan) => plan switch
         {
             BoardPlan.Stability => "안정 경영",
@@ -53,7 +52,7 @@ namespace BaseballDynasty
 
         private static float SupportLimit(GameSession s, float trust)
         {
-            float baseLimit = 30f - Difficulty(s) * 5f;
+            float baseLimit = DifficultyRules.SupportBase(s.Difficulty);
             float factor = trust >= 80 ? 1.4f : trust >= 65 ? 1.15f : trust >= 45 ? 1f : trust >= 30 ? .65f : .35f;
             return (float)Math.Floor(baseLimit * factor / 5f) * 5f;
         }
@@ -77,7 +76,7 @@ namespace BaseballDynasty
             var m = new BoardMandate
             {
                 Year = date.Year, Started = date.Date, OpeningFans = s.FanCount, LegacyStart = legacy,
-                OriginalBudgetEok = (420f - 15f * Difficulty(s)) * LeagueEconomy.CostIndex(date.Year),
+                OriginalBudgetEok = DifficultyRules.AnnualBudget(s.Difficulty, date.Year),
                 OpeningForecastEok = s.Finance.GetProjectedAnnualNet(s.Roster, s.Staff, date.Year),
                 SupportLimitEok = SupportLimit(s, Trust)
             };
@@ -101,15 +100,15 @@ namespace BaseballDynasty
         private static void ConfigurePlan(GameSession s, BoardMandate m, BoardPlan plan)
         {
             m.Plan = plan;
-            int difficulty = Difficulty(s);
+            int difficulty = DifficultyRules.Level(s.Difficulty);
             int rank = plan == BoardPlan.Stability ? 8 : plan == BoardPlan.Ambitious ? 3 : 6;
             m.TargetRank = Math.Max(1, rank - difficulty);
             float budgetFactor = plan == BoardPlan.Stability ? .91f : plan == BoardPlan.Ambitious ? 1.08f : 1f;
             m.OperatingBudgetEok = (float)Math.Round(m.OriginalBudgetEok * budgetFactor, 1);
             // Financial expectation is anchored at mandate opening, not re-computed on every choice.
             float improvement = plan == BoardPlan.Stability ? 8f : plan == BoardPlan.Ambitious ? -8f : 0f;
-            m.TargetNetEok = (float)Math.Round(m.OpeningForecastEok + improvement + difficulty * 4f, 1);
-            float growth = (plan == BoardPlan.Stability ? .015f : plan == BoardPlan.Ambitious ? .07f : .04f) + .01f * difficulty;
+            m.TargetNetEok = (float)Math.Round(m.OpeningForecastEok + improvement + DifficultyRules.NetImprovementTarget(s.Difficulty), 1);
+            float growth = (plan == BoardPlan.Stability ? .015f : plan == BoardPlan.Ambitious ? .07f : .04f) + DifficultyRules.FanGrowthPremium(s.Difficulty);
             float time = Math.Max(1f / 12f, (13f - m.Started.Month) / 12f);
             m.TargetFans = Math.Min(650000, (int)Math.Ceiling(m.OpeningFans * (1f + growth * time)));
         }
@@ -170,10 +169,12 @@ namespace BaseballDynasty
             if (m == null || m.Year != date.Year || m.Closed) return "현재 연도 지원 한도가 준비되지 않았습니다.";
             if (amount != 5f && amount != 10f && amount != 20f) return "지원 신청은 5억, 10억, 20억 단위로 가능합니다.";
             if (m.RemainingSupportEok + .0001f < amount) return "연간 남은 지원 한도를 초과합니다.";
-            if (LastContribution != default && (date - LastContribution).TotalDays < 90) return "이전 지원금 지급 후 90일이 지나야 합니다.";
-            float required = amount >= 20f ? 70f : amount >= 10f ? 55f : 40f;
+            int cooldown = DifficultyRules.SupportCooldownDays(s.Difficulty);
+            if (LastContribution != default && (date - LastContribution).TotalDays < cooldown) return "이전 지원금 지급 후 " + cooldown + "일이 지나야 합니다.";
+            float required = DifficultyRules.SupportRequiredTrust(s.Difficulty, amount);
             if (Trust < required) return "모기업 신임이 부족합니다 (필요 신임 " + required.ToString("0") + ").";
-            if (s.Finance.CashEok >= 180f && forecastCash >= 180f) return "현금 및 연말 전망이 안정적입니다. 추가 지원은 운영 자금이 필요한 경우에만 가능합니다.";
+            float threshold = DifficultyRules.SupportCashThreshold(s.Difficulty);
+            if (s.Finance.CashEok >= threshold && forecastCash >= threshold) return "현금 및 연말 전망이 안정적입니다. 추가 지원은 운영 자금이 필요한 경우에만 가능합니다.";
             return null;
         }
 
@@ -182,7 +183,7 @@ namespace BaseballDynasty
             string problem = SupportProblem(s, amount, ForecastCash(s));
             if (problem != null) return problem;
             float before = Trust;
-            Trust = Clamp(Trust - (amount >= 20 ? 8f : amount >= 10 ? 5f : 3f), 0f, 100f);
+            Trust = Clamp(Trust - DifficultyRules.SupportTrustPenalty(s.Difficulty, amount), 0f, 100f);
             s.Finance.CashEok += amount; // Capital contribution. Not operating revenue, not payroll and not a loan.
             Current.ReceivedEok += amount;
             LastContribution = s.Calendar.CurrentDate;

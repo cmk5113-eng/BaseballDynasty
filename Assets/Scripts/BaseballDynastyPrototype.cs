@@ -149,6 +149,7 @@ namespace BaseballDynasty
 
         public GameSession()
         {
+            Finance.DifficultySession = this;
             Facilities = new FacilityData(Finance, Calendar.CurrentDate);
             Finance.Facilities = Facilities;
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
@@ -340,6 +341,7 @@ namespace BaseballDynasty
         private InputField _ownerInput;
         private InputField _cityInput;
         private Text _difficultyText;
+        private Text _difficultySummary;
 
         private void Awake()
         {
@@ -413,7 +415,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.26", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.47", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -452,17 +454,19 @@ namespace BaseballDynasty
             _difficultyText.text = _selectedDifficulty;
 
             RuntimeUI.Label(card.transform, "구단 컬러", 24, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.66f, 0.56f), new Vector2(0.90f, 0.63f), Vector2.zero, Vector2.zero);
+                new Vector2(0.66f, 0.59f), new Vector2(0.90f, 0.66f), Vector2.zero, Vector2.zero);
 
             CreateColorChoice(card.transform, new Color(0.10f, 0.35f, 0.78f), 0.66f);
             CreateColorChoice(card.transform, new Color(0.74f, 0.15f, 0.20f), 0.73f);
             CreateColorChoice(card.transform, new Color(0.12f, 0.58f, 0.38f), 0.80f);
             CreateColorChoice(card.transform, new Color(0.58f, 0.24f, 0.70f), 0.87f);
 
+            _difficultySummary = RuntimeUI.Label(card.transform, DifficultySummary(), 21, _white, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.66f, 0.12f), new Vector2(0.94f, 0.48f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(card.transform,
-                "첫 시즌은 2027년 1월 1일부터 시작합니다.\n1군·퓨처스리그와 구단 경영을 진행하며 일정 종료 시 자동 저장합니다.",
-                23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.66f, 0.24f), new Vector2(0.91f, 0.49f), Vector2.zero, Vector2.zero);
+                "첫 시즌: 2027년 1월 1일 · 1군 및 퓨처스리그\n진행 시 자동 저장됩니다.",
+                21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                new Vector2(0.08f, 0.06f), new Vector2(0.58f, 0.20f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(_screen.transform, "뒤로", _panel2, _white,
                 new Vector2(0.08f, 0.05f), new Vector2(0.19f, 0.11f), Vector2.zero, Vector2.zero, ShowTitle);
@@ -480,20 +484,26 @@ namespace BaseballDynasty
         private void CreateColorChoice(Transform parent, Color color, float x)
         {
             var button = RuntimeUI.Button(parent, "", color, Color.white,
-                new Vector2(x, 0.43f), new Vector2(x + 0.05f, 0.51f), Vector2.zero, Vector2.zero,
+                new Vector2(x, 0.50f), new Vector2(x + 0.05f, 0.58f), Vector2.zero, Vector2.zero,
                 () => _selectedClubColor = color);
             button.GetComponentInChildren<Text>().text = "";
         }
 
         private void CycleDifficulty()
         {
-            _selectedDifficulty = _selectedDifficulty switch
-            {
-                "보통" => "어려움",
-                "어려움" => "하드코어",
-                _ => "보통"
-            };
+            _selectedDifficulty = DifficultyRules.Next(_selectedDifficulty);
             _difficultyText.text = _selectedDifficulty;
+            if (_difficultySummary != null) _difficultySummary.text = DifficultySummary();
+        }
+
+        private string DifficultySummary()
+        {
+            string d = _selectedDifficulty;
+            return "시작 자금 " + DifficultyRules.OpeningCash(d).ToString("0") + "억\n" +
+                "초기 평가 예산 " + DifficultyRules.AnnualBudget(d, LeagueEconomy.BaseYear).ToString("0") + "억\n" +
+                "프런트 기본 운영비 " + DifficultyRules.OfficeCostMultiplier(d).ToString("P0") + "\n" +
+                "기본 지원 한도 " + DifficultyRules.SupportBase(d).ToString("0") + "억\n" +
+                (DifficultyRules.Level(d) == 0 ? "표준 경영 목표" : "더 높은 목표 · 까다로운 영입 협상");
         }
 
         private void CreateClub()
@@ -508,14 +518,11 @@ namespace BaseballDynasty
 
         private void CreateClubConfirmed()
         {
-            _session = new GameSession
-            {
-                ClubName = string.IsNullOrWhiteSpace(_clubInput.text) ? "한강 유니온즈" : _clubInput.text.Trim(),
-                OwnerName = string.IsNullOrWhiteSpace(_ownerInput.text) ? "구단주" : _ownerInput.text.Trim(),
-                HomeCity = string.IsNullOrWhiteSpace(_cityInput.text) ? "서울" : _cityInput.text.Trim(),
-                Difficulty = _selectedDifficulty,
-                ClubColor = _selectedClubColor
-            };
+            _session = DifficultyRules.CreateNewSession(_selectedDifficulty);
+            _session.ClubName = string.IsNullOrWhiteSpace(_clubInput.text) ? "한강 유니온즈" : _clubInput.text.Trim();
+            _session.OwnerName = string.IsNullOrWhiteSpace(_ownerInput.text) ? "구단주" : _ownerInput.text.Trim();
+            _session.HomeCity = string.IsNullOrWhiteSpace(_cityInput.text) ? "서울" : _cityInput.text.Trim();
+            _session.ClubColor = _selectedClubColor;
 
             ResetSessionNavigation();
             string saveMessage = AutoSaveReport();
@@ -642,7 +649,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(main.transform, "구단 역사 / 통산 기록", _session.ClubColor, _white,
                 new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenCareerCenter);
             RuntimeUI.Button(main.transform, "모기업 / 경영", _panel2, _white, new Vector2(0.035f, 0.82f), new Vector2(0.235f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
-            RuntimeUI.Label(main.transform, "모기업 신임 " + OwnerBoardData.TrustLabel(_session.Board.Trust), 21, _muted,
+            RuntimeUI.Label(main.transform, "난이도 " + DifficultyRules.Name(_session.Difficulty) + "  /  모기업 신임 " + OwnerBoardData.TrustLabel(_session.Board.Trust), 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.25f, 0.82f), new Vector2(0.64f, 0.88f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(main.transform, "구단주 / 능력치", _panel2, _white, new Vector2(0.72f, 0.82f), new Vector2(0.965f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerProfile);

@@ -43,6 +43,8 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            // The runtime difficulty back-reference must not change any existing layout hash.
+            if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
             if (version < 21 && type == typeof(TryoutMarket) && field.Name == nameof(TryoutMarket.Supply)) return false;
             if (version < 20 && type == typeof(GameSession) && field.Name == nameof(GameSession.Owner)) return false;
             if (version < 19 && type == typeof(GameSession) && field.Name == nameof(GameSession.International)) return false;

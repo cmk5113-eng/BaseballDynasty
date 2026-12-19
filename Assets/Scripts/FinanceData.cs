@@ -52,6 +52,8 @@ namespace BaseballDynasty
 
         public readonly List<MonthlyFinanceReport> Reports = new();
         public BudgetData Budget = new();
+        // Runtime-only link; restored after reading a save (the saved GameSession.Difficulty is authoritative).
+        [NonSerialized] internal GameSession DifficultySession;
         public BusinessData Business { get; set; }
         public FacilityData Facilities { get; set; }
         public float GetFacilityMonthlyExpense(DateTime date) => (Facilities?.MonthlyMaintenance(date) ?? MonthlyFacilityExpenseEok) * LeagueEconomy.CostIndex(date.Year);
@@ -129,7 +131,8 @@ namespace BaseballDynasty
 
         public float GetMonthlyStaffAndFrontOfficeExpense(StaffData staff, int year = LeagueEconomy.BaseYear)
         {
-            return MonthlyFrontOfficeExpenseEok * LeagueEconomy.CostIndex(year) + staff.GetAnnualPayrollEok() / 12f;
+            return MonthlyFrontOfficeExpenseEok * LeagueEconomy.CostIndex(year) *
+                DifficultyRules.OfficeCostMultiplier(DifficultySession?.Difficulty) + staff.GetAnnualPayrollEok() / 12f;
         }
 
         public float GetProjectedAnnualNet(RosterData roster, StaffData staff, int year = 2027)

@@ -14,7 +14,7 @@ namespace BaseballDynasty
             var r = board.Snapshot(s, m, date, (date.Month - 1) / 3 + 1, false);
             var dialog = RosterDialog("OwnerBoard", .08f, .055f);
             TradeLabel(dialog.transform, "모기업 / 경영 평가", 36, _white, .035f, .91f, .965f, .985f, true);
-            TradeLabel(dialog.transform, m.Year + "년 · " + _session.SeasonGoal + "  /  " + (m.PlanLocked ? "시즌 목표 확정" : "1~2월 목표 협의 가능"),
+            TradeLabel(dialog.transform, m.Year + "년 · " + DifficultyRules.Name(s.Difficulty) + " · " + _session.SeasonGoal + "  /  " + (m.PlanLocked ? "시즌 목표 확정" : "1~2월 목표 협의 가능"),
                 22, _muted, .035f, .845f, .965f, .91f);
             AddMetricCard(dialog.transform, "모기업 신임", board.Trust.ToString("0") + " / 100", OwnerBoardData.TrustLabel(board.Trust), .035f, .70f, .25f, .835f);
             AddMetricCard(dialog.transform, "현재 경영 평가", OwnerBoardData.Grade(r.Score) + " · " + r.Score.ToString("0") + "점", "확정 전 전망 포함", .265f, .70f, .48f, .835f);
@@ -85,17 +85,16 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "모기업 추가 자본 지원", 35, _white, .035f, .91f, .965f, .985f, true);
             TradeLabel(dialog.transform, "현재 현금 " + FormatMoney(s.Finance.CashEok) + "  /  연말 현금 전망 " + FormatMoney(forecast) +
                 "  /  올해 남은 지원 " + FormatMoney(m.RemainingSupportEok), 22, _white, .035f, .83f, .965f, .91f);
-            TradeLabel(dialog.transform, "현금 또는 연말 전망 180억 미만 · 지원금은 현금에 즉시 가산 · 영업수익과 별도 · 지원 간격 90일",
+            TradeLabel(dialog.transform, "현금 또는 연말 전망 " + DifficultyRules.SupportCashThreshold(s.Difficulty).ToString("0") + "억 미만 · 영업수익과 별도 · 지원 간격 " + DifficultyRules.SupportCooldownDays(s.Difficulty) + "일",
                 20, _muted, .035f, .755f, .965f, .83f);
             float[] amounts = { 5f, 10f, 20f };
-            int[] trust = { 40, 55, 70 }; int[] penalty = { 3, 5, 8 };
             for (int i = 0; i < amounts.Length; i++)
             {
                 float amount = amounts[i], top = .74f - i * .195f;
                 string problem = board.SupportProblem(s, amount, forecast);
                 var card = RuntimeUI.Panel(dialog.transform, "Contribution" + i, _panel2, new Vector2(.035f, top - .18f), new Vector2(.965f, top), Vector2.zero, Vector2.zero);
                 TradeLabel(card.transform, FormatMoney(amount) + " 자본 지원", 28, _white, .025f, .57f, .76f, .95f, true);
-                TradeLabel(card.transform, "필요 신임 " + trust[i] + "점  /  지급 시 신임 -" + penalty[i] + "점", 20, _muted, .025f, .31f, .76f, .57f);
+                TradeLabel(card.transform, "필요 신임 " + DifficultyRules.SupportRequiredTrust(s.Difficulty, amount).ToString("0") + "점  /  지급 시 신임 -" + DifficultyRules.SupportTrustPenalty(s.Difficulty, amount).ToString("0") + "점", 20, _muted, .025f, .31f, .76f, .57f);
                 TradeLabel(card.transform, problem ?? "지급 조건 충족", 18, problem == null ? _white : _muted, .025f, .05f, .76f, .31f);
                 var button = RuntimeUI.Button(card.transform, problem == null ? "신청" : "신청 불가", _session.ClubColor, _white,
                     new Vector2(.79f, .16f), new Vector2(.975f, .84f), Vector2.zero, Vector2.zero, () => ShowConfirmModal(
