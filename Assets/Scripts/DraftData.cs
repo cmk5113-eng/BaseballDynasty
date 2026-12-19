@@ -308,7 +308,7 @@ namespace BaseballDynasty
             float[] rounds = { 3.2f, 1.8f, 1.15f, 0.82f, 0.60f, 0.48f, 0.40f, 0.33f, 0.27f, 0.24f, 0.20f };
             int index = (overall - 1) / ClubCount;
             float adjustment = 1.12f - ((overall - 1) % ClubCount) * 0.025f;
-            return Round(rounds[index] * adjustment * (c.Player.IsCollegeGraduate ? 0.94f : 1f));
+            return Round(rounds[index] * adjustment * (c.Player.IsCollegeGraduate ? 0.94f : 1f) * LeagueEconomy.SalaryIndex(ClassYear - 1));
         }
 
         private DraftPick Record(DraftProspect c, TradeClub club)

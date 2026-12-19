@@ -326,10 +326,12 @@ namespace BaseballDynasty
 
         public int PendingCount => Players(_own).Count(p => p.RenewalPendingSeason > 0);
 
-        public static float AskingSalary(PlayerData p)
+        public static float AskingSalary(PlayerData p) => AskingSalary(p, p.RenewalPendingSeason > 0 ? p.RenewalPendingSeason : Math.Max(LeagueEconomy.BaseYear, p.SalaryEffectiveSeason));
+
+        public static float AskingSalary(PlayerData p, int season)
         {
             float strength = Math.Max(0f, Ability(p) - 55f);
-            float market = MinimumSalaryEok + strength * strength * 0.006f;
+            float market = MinimumSalaryEok + strength * strength * 0.006f * (p.IsForeignPlayer ? 1f : LeagueEconomy.SalaryIndex(season));
             float use = p.LastSeasonRegistrationDays >= RegistrationDaysPerSeason ? 1.1f :
                 p.LastSeasonRegistrationDays > 60 ? 0.95f : 0.82f;
             // 실제 연봉조정·감액 규칙 전까지 기존 연봉 75%를 하한으로 두는 모형이다.
@@ -341,7 +343,7 @@ namespace BaseballDynasty
         {
             p.ContractYears = 1;
             if (user) p.RenewalPendingSeason = season;
-            else { p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season; p.SalaryEok = AskingSalary(p); p.RenewalPendingSeason = 0; }
+            else { p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season; p.SalaryEok = AskingSalary(p, season); p.RenewalPendingSeason = 0; }
         }
 
         public SalaryQuote RenewalQuote(PlayerData p, int negotiation) => SalaryNegotiations.Quote(p, RenewalLeague, negotiation);

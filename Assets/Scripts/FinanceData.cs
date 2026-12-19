@@ -54,7 +54,7 @@ namespace BaseballDynasty
         public BudgetData Budget = new();
         public BusinessData Business { get; set; }
         public FacilityData Facilities { get; set; }
-        public float GetFacilityMonthlyExpense(DateTime date) => Facilities?.MonthlyMaintenance(date) ?? MonthlyFacilityExpenseEok;
+        public float GetFacilityMonthlyExpense(DateTime date) => (Facilities?.MonthlyMaintenance(date) ?? MonthlyFacilityExpenseEok) * LeagueEconomy.CostIndex(date.Year);
 
         public float GetAnnualPlayerPayroll(RosterData roster)
         {
@@ -127,9 +127,9 @@ namespace BaseballDynasty
             return total;
         }
 
-        public float GetMonthlyStaffAndFrontOfficeExpense(StaffData staff)
+        public float GetMonthlyStaffAndFrontOfficeExpense(StaffData staff, int year = LeagueEconomy.BaseYear)
         {
-            return MonthlyFrontOfficeExpenseEok + staff.GetAnnualPayrollEok() / 12f;
+            return MonthlyFrontOfficeExpenseEok * LeagueEconomy.CostIndex(year) + staff.GetAnnualPayrollEok() / 12f;
         }
 
         public float GetProjectedAnnualNet(RosterData roster, StaffData staff, int year = 2027)
@@ -179,13 +179,14 @@ namespace BaseballDynasty
             bool regularSeason = month >= 3 && month <= 10;
             bool peakSeason = month >= 4 && month <= 9;
 
-            float ticketRevenue = regularSeason ? (peakSeason ? 11.5f : 7.0f) : 0.8f;
-            float broadcastingRevenue = 6.5f + (Business?.LocalMediaMonthly(year) ?? 0f);
-            float sponsorshipRevenue = 5.5f;
-            float merchandiseRevenue = regularSeason ? 3.5f : 2.2f;
+            float revenueIndex = LeagueEconomy.RevenueIndex(year), costIndex = LeagueEconomy.CostIndex(year);
+            float ticketRevenue = (regularSeason ? (peakSeason ? 11.5f : 7.0f) : 0.8f) * revenueIndex;
+            float broadcastingRevenue = 6.5f * revenueIndex + (Business?.LocalMediaMonthly(year) ?? 0f);
+            float sponsorshipRevenue = 5.5f * revenueIndex;
+            float merchandiseRevenue = (regularSeason ? 3.5f : 2.2f) * revenueIndex;
 
             float payroll = GetPlayerPayrollForYear(roster, year) / 12f;
-            float travel = regularSeason ? 1.9f : 0.4f;
+            float travel = (regularSeason ? 1.9f : 0.4f) * costIndex;
             // 실제 월은 원장에 기록된 발생액, 전망은 확정 일정과 현재 가격/계약 조건으로 추정.
             BusinessMonth business = Business == null ? null : applyCash ? Business.ActualMonth(year, month) : Business.ForecastMonth(year, month);
             if (business != null)
@@ -213,8 +214,8 @@ namespace BaseballDynasty
                 FansEnd = business?.FansEnd ?? 0, PopularityEnd = business?.PopularityEnd ?? 0f, LoyaltyEnd = business?.LoyaltyEnd ?? 0f,
 
                 PlayerPayrollExpenseEok = payroll,
-                FrontOfficeExpenseEok = GetMonthlyStaffAndFrontOfficeExpense(staff),
-                FacilityExpenseEok = Facilities?.PeriodMaintenance(year, month) ?? MonthlyFacilityExpenseEok,
+                FrontOfficeExpenseEok = GetMonthlyStaffAndFrontOfficeExpense(staff, year),
+                FacilityExpenseEok = (Facilities?.PeriodMaintenance(year, month) ?? MonthlyFacilityExpenseEok) * costIndex,
                 FacilityCapitalInvestmentEok = Facilities?.CapitalSpent(year, month) ?? 0f,
                 MarketingExpenseEok = business?.MarketingExpenseEok ?? MonthlyMarketingExpenseEok,
                 CampaignExpenseEok = business?.CampaignExpenseEok ?? 0f,

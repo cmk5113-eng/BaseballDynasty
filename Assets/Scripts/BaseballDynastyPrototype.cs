@@ -662,13 +662,13 @@ namespace BaseballDynasty
                 new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f), Vector2.zero, Vector2.zero);
 
             float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
-            float capRate = payroll / FinanceData.CompetitiveBalanceThresholdEok * 100f;
+            float capRate = payroll / LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year) * 100f;
 
             AddInfoLine(rosterCard.transform, "1군 등록", _session.Roster.FirstTeam.Count + "명", 0.62f);
             AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.SecondTeam.Count + "명", 0.49f);
             AddInfoLine(rosterCard.transform, "선수단 총연봉", FormatMoney(payroll), 0.36f);
             AddInfoLine(rosterCard.transform, "상한 기준 사용률", capRate.ToString("0.0") + "%", 0.23f);
-            AddInfoLine(rosterCard.transform, "2027 상한 기준", FormatMoney(FinanceData.CompetitiveBalanceThresholdEok), 0.10f);
+            AddInfoLine(rosterCard.transform, _session.Calendar.CurrentDate.Year + " 상한 기준", FormatMoney(LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year)), 0.10f);
 
             var ownerCard = RuntimeUI.Panel(main.transform, "OwnerSummary", _panel,
                 new Vector2(0.63f, 0.39f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
@@ -737,6 +737,8 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "경기 수익·월별 비용과 선수단 인건비를 관리합니다.", 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "리그 경제", _panel2, _white,
+                new Vector2(0.76f, 0.825f), new Vector2(0.965f, 0.88f), Vector2.zero, Vector2.zero, OpenLeagueEconomy);
             RuntimeUI.Button(main.transform, "예산 편성", _session.ClubColor, _white,
                 new Vector2(0.345f, 0.89f), new Vector2(0.475f, 0.96f), Vector2.zero, Vector2.zero, OpenBudget);
             RuntimeUI.Button(main.transform, "모기업", _panel2, _white,
@@ -782,21 +784,21 @@ namespace BaseballDynasty
             RuntimeUI.Label(structure.transform, "월 고정비 구조", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.07f, 0.84f), new Vector2(0.93f, 0.96f), Vector2.zero, Vector2.zero);
             AddInfoLine(structure.transform, "선수 급여", FormatMoney(payroll / 12f), 0.69f);
-            AddInfoLine(structure.transform, "직원+프런트", FormatMoney(_session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff)), 0.55f);
+            AddInfoLine(structure.transform, "직원+프런트", FormatMoney(_session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff, _session.Calendar.CurrentDate.Year)), 0.55f);
             AddInfoLine(structure.transform, "시설 유지비", FormatMoney(_session.Finance.GetFacilityMonthlyExpense(_session.Calendar.CurrentDate)), 0.41f);
             AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
             AddInfoLine(structure.transform, "모기업 지원 잔액", FormatMoney(_session.Board.Current?.RemainingSupportEok ?? _session.Finance.ParentCompanySupportLimitEok), 0.13f);
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
                 new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
-            float capRate = payroll / FinanceData.CompetitiveBalanceThresholdEok * 100f;
+            float capRate = payroll / LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year) * 100f;
             RuntimeUI.Label(capCard.transform, "경쟁균형세 기준", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(capCard.transform,
                 "현재 총연봉 " + FormatMoney(payroll) +
-                "   /   상한 기준 " + FormatMoney(FinanceData.CompetitiveBalanceThresholdEok) +
+                "   /   상한 기준 " + FormatMoney(LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year)) +
                 "   /   사용률 " + capRate.ToString("0.0") + "%" +
-                "   /   하한 기준 " + FormatMoney(FinanceData.CompetitiveBalanceFloorEok),
+                "   /   하한 기준 " + FormatMoney(LeagueEconomy.PayrollFloor(_session.Calendar.CurrentDate.Year)),
                 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.28f, 0.20f), new Vector2(0.96f, 0.88f), Vector2.zero, Vector2.zero);
         }
@@ -1081,7 +1083,7 @@ namespace BaseballDynasty
                 return;
             }
 
-            _session.Tryouts.Refresh();
+            _session.Tryouts.Refresh(_session.Calendar.CurrentDate.Year);
             ShowTryoutMarket();
             ShowModal("새 트라이아웃 개최",
                 "새로운 참가자 명단이 생성되었습니다.\n기존 일반 참가자는 교체되며 실제 미지명·미계약 신인과 구단 방출 선수는 유지됩니다.\n비용: 0.3억",

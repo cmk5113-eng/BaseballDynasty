@@ -71,10 +71,10 @@ namespace BaseballDynasty
                     var business = session.Business.ActualMonth(month.Year, month.Month, team.Id);
                     // Existing match receipts and merchandise + modeled broadcast/sponsor income.
                     float popularity = business.PopularityEnd > 0 ? business.PopularityEnd : session.Business.Clubs[team.Id].Popularity;
-                    float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + 6.5f + 3.8f + popularity * .035f;
+                    float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
                     float payroll = Players(club).Where(p => p.DraftEntrySeason <= month.Year)
                         .Sum(p => p.SalaryEffectiveSeason > month.Year ? p.PriorSeasonSalaryEok : p.SalaryEok) / 12f;
-                    float other = 4.2f + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
+                    float other = 4.2f * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
                     float net = revenue - payroll - other;
                     club.CashEok += net;
                     Reports.Add(new RivalMonthReport { ClubId = team.Id, Year = month.Year, Month = month.Month,
@@ -119,7 +119,7 @@ namespace BaseballDynasty
             return "안정";
         }
 
-        public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet)
+        public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet, int year = LeagueEconomy.BaseYear)
         {
             float flexibility = Clamp((club.CashEok - 55f) * .10f, -22f, 24f);
             float target = annualMargin * .86f + flexibility +
@@ -128,7 +128,7 @@ namespace BaseballDynasty
             float projectedCash = club.CashEok + Math.Min(0f, recentMonthlyNet) * 3f;
             if (projectedCash < 30f) target -= Clamp(30f - projectedCash, 0f, 30f);
             if (club.CashEok < Reserve) target = Math.Min(target, 65f);
-            return Math.Max(Payroll(club), Clamp(target, FinanceData.CompetitiveBalanceFloorEok, FinanceData.CompetitiveBalanceThresholdEok));
+            return Math.Max(Payroll(club), Clamp(target, LeagueEconomy.PayrollFloor(year), LeagueEconomy.PayrollThreshold(year)));
         }
 
         private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
@@ -187,10 +187,10 @@ namespace BaseballDynasty
                 }
 
                 var history = Reports.Where(r => r.ClubId == team.Id).Reverse().Take(12).ToList();
-                float annualMargin = history.Count == 0 ? 105f :
-                    (history.Sum(r => r.RevenueEok - r.OtherExpenseEok) + (12 - history.Count) * 8.75f);
+                float annualMargin = history.Count == 0 ? 105f * LeagueEconomy.RevenueIndex(date.Year) :
+                    (history.Sum(r => r.RevenueEok - r.OtherExpenseEok) + (12 - history.Count) * 8.75f * LeagueEconomy.RevenueIndex(date.Year));
                 float recentNet = history.Count == 0 ? 0f : history.Take(3).Average(r => r.NetEok);
-                club.PayrollBudgetEok = PayrollTarget(club, annualMargin, recentNet);
+                club.PayrollBudgetEok = PayrollTarget(club, annualMargin, recentNet, date.Year);
 
                 // Rank weakness using active depth and estimated quality of rotation/starting roles.
                 club.PriorityPosition = Roles.OrderBy(role =>
@@ -366,7 +366,7 @@ namespace BaseballDynasty
                 var usedNames = new HashSet<string>(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name)
                     .Concat(CareerData.KnownPlayers(session.League).Select(p => p.Name))
                     .Concat(session.FreeAgents.Candidates.Select(c => c.Player.Name)).Concat(session.Career.Retirements.Select(r => r.Player.Name)));
-                if (session.Tryouts.Candidates.Count < 10) session.Tryouts.Restock(usedNames);
+                if (session.Tryouts.Candidates.Count < 10) session.Tryouts.Restock(usedNames, date.Year);
                 if ((date.Month <= 3 || date.Month == 7) && (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4))
                     session.ForeignMarket.Restock(usedNames);
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();

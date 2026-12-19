@@ -129,7 +129,8 @@ namespace BaseballDynasty
                     grade = overall > 0 && overall <= 30 && local <= 3 ? "A" :
                         overall > 0 && overall <= 60 && local <= 10 ? "B" : "C";
                 }
-                float annual = Round(Math.Max(0.8f, p.SalaryEok * 0.8f + Math.Max(0f, Ability(p) - 55f) * 0.20f));
+                float wageIndex = LeagueEconomy.SalaryIndex(WindowYear);
+                float annual = Round(Math.Max(0.8f * wageIndex, p.SalaryEok * 0.8f + Math.Max(0f, Ability(p) - 55f) * 0.20f * wageIndex));
                 int years = p.Age >= 35 ? 2 : p.Age >= 32 ? 3 : 4;
                 var offer = new FAOffer { Years = years, SalaryEok = annual, BonusEok = Round(annual * years * 0.32f), OptionEok = Round(annual * 0.15f) };
                 var preferences = new[] { "보장액 우선", "장기 계약", "원소속 선호", "즉시전력 대우" };

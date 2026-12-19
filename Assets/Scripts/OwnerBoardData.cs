@@ -77,7 +77,7 @@ namespace BaseballDynasty
             var m = new BoardMandate
             {
                 Year = date.Year, Started = date.Date, OpeningFans = s.FanCount, LegacyStart = legacy,
-                OriginalBudgetEok = 420f - 15f * Difficulty(s),
+                OriginalBudgetEok = (420f - 15f * Difficulty(s)) * LeagueEconomy.CostIndex(date.Year),
                 OpeningForecastEok = s.Finance.GetProjectedAnnualNet(s.Roster, s.Staff, date.Year),
                 SupportLimitEok = SupportLimit(s, Trust)
             };

@@ -26,20 +26,20 @@ namespace BaseballDynasty
             Generate(20270311);
         }
 
-        public void Refresh()
+        public void Refresh(int year = LeagueEconomy.BaseYear)
         {
             _generation++;
             Candidates.RemoveAll(c => c.Source != "구단 방출" && !PlayerSupply.IsSupply(c.Source));
-            Generate(20270311 + _generation * 97);
+            Generate(20270311 + _generation * 97, year);
         }
 
         // Add a fresh scouting batch without deleting candidates the owner has observed.
-        public void Restock(ISet<string> unavailableNames)
+        public void Restock(ISet<string> unavailableNames, int year = LeagueEconomy.BaseYear)
         {
             var names = new HashSet<string>(unavailableNames.Concat(Candidates.Select(c => c.Player.Name)));
             int count = Candidates.Count;
             _generation++;
-            Generate(20270311 + _generation * 97);
+            Generate(20270311 + _generation * 97, year);
             for (int i = count; i < Candidates.Count;)
             {
                 if (!names.Add(Candidates[i].Player.Name)) Candidates.RemoveAt(i);
@@ -179,7 +179,7 @@ namespace BaseballDynasty
             return estimate;
         }
 
-        private void Generate(int seed)
+        private void Generate(int seed, int year = LeagueEconomy.BaseYear)
         {
             var rng = new Random(seed);
             string[] sources = { "아마추어 출신", "방출 선수", "독립리그", "군 전역", "해외리그 복귀" };
@@ -243,7 +243,7 @@ namespace BaseballDynasty
                         p.PositionSkills.Add(secondary[pi] + " " + p.GetGrade(rng.Next(52, 78)));
                 }
 
-                float ask = (float)Math.Round(0.30 + rng.NextDouble() * (hiddenGem ? 1.20 : 0.70), 2);
+                float ask = (float)Math.Round((0.30 + rng.NextDouble() * (hiddenGem ? 1.20 : 0.70)) * LeagueEconomy.SalaryIndex(year), 2);
 
                 Candidates.Add(new TryoutCandidate
                 {
