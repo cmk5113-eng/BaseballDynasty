@@ -59,7 +59,7 @@ namespace BaseballDynasty
                 new[] { 8f, 15f, 25f, 40f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.10f, 0.22f, 0.38f, 0.60f }),
             new FacilityDefinition(FacilityKind.Academy, "유소년 아카데미", "23세 이하 계약 선수 육성 지원",
                 new[] { 6f, 12f, 20f, 32f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.08f, 0.18f, 0.32f, 0.50f }),
-            new FacilityDefinition(FacilityKind.Medical, "메디컬센터", "선수 피로 회복과 컨디션 관리",
+            new FacilityDefinition(FacilityKind.Medical, "메디컬센터", "선수 피로 회복, 부상 예방 및 재활 효율 개선",
                 new[] { 7f, 14f, 23f, 36f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.10f, 0.21f, 0.36f, 0.56f }),
             new FacilityDefinition(FacilityKind.Scouting, "스카우팅센터", "드래프트 평가 정확도 및 관찰비 개선",
                 new[] { 5f, 10f, 17f, 27f }, new[] { 30, 45, 60, 90 }, new[] { 0f, 0.06f, 0.13f, 0.23f, 0.38f }),
@@ -125,7 +125,7 @@ namespace BaseballDynasty
                 case FacilityKind.Stadium: return StadiumSeats[n].ToString("N0") + "석";
                 case FacilityKind.Training: return "1군 성장 +" + (n * 2.5f).ToString("0.#") + "% / 2군 +" + (n * 6.5f).ToString("0.#") + "%";
                 case FacilityKind.Academy: return "23세 이하 성장 +" + (n * 7.5f).ToString("0.#") + "%";
-                case FacilityKind.Medical: return "월간 피로 회복 +" + (n * 1.4f).ToString("0.#");
+                case FacilityKind.Medical: return "피로 회복 +" + (n * 1.4f).ToString("0.#") + " · 부상 예방·재활 강화";
                 case FacilityKind.Scouting: return "평가 보정 +" + n * 4 + " / 관찰비 -" + n * 5 + "%";
                 default: return "경기 준비 +" + (n * 1.25f).ToString("0.##") + " / 평가 보정 +" + n * 3;
             }

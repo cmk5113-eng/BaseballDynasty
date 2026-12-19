@@ -387,6 +387,10 @@ namespace BaseballDynasty
             TradeLabel(score.transform, game.HomeRuns + " / " + game.HomeHits, 21, _white, 0.88f, 0.01f, 0.99f, 0.34f);
             DrawBoxTeam(dialog.transform, LeagueName(game.Away), game.AwayBatters, game.AwayPitchers, 0.04f);
             DrawBoxTeam(dialog.transform, LeagueName(game.Home), game.HomeBatters, game.HomePitchers, 0.51f);
+            if (game.Injuries.Count > 0)
+                RuntimeUI.Button(dialog.transform, "경기 부상 기록 (" + game.Injuries.Count + ")", _panel2, _white,
+                    new Vector2(0.04f, 0.026f), new Vector2(0.34f, 0.09f), Vector2.zero, Vector2.zero,
+                    () => ShowModal("경기 부상 기록", string.Join("\n\n", game.Injuries.Select(e => e.Player.Name + " · " + e.Diagnosis + " / " + InjuryData.SeverityLabel(e.Severity) + "\n발생 " + FormatDate(e.Start) + " / " + (e.ActualReturn.HasValue && e.ActualReturn.Value <= _session.Calendar.CurrentDate ? "복귀 " + FormatDate(e.ActualReturn.Value) : "복귀 예상 " + FormatDate(e.ExpectedReturn)))), "확인"));
             RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
                 new Vector2(0.83f, 0.026f), new Vector2(0.96f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
         }

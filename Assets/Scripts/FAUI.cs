@@ -89,7 +89,7 @@ namespace BaseballDynasty
                 float y = -i * 64;
                 var row = RuntimeUI.Button(content, "", i % 2 == 0 ? _panel : _panel2, _white,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y), () => BeginFANegotiation(c));
-                TradeLabel(row.transform, c.Player.Name + "  " + c.Player.PrimaryPosition, 22, _white, 0.025f, 0, 0.22f, 1, true);
+                TradeLabel(row.transform, (_session.Injuries.IsUnavailable(c.Player, _session.Calendar.CurrentDate) ? "[부상] " : "") + c.Player.Name + "  " + c.Player.PrimaryPosition, 22, _white, 0.025f, 0, 0.22f, 1, true);
                 TradeLabel(row.transform, market.OriginName(c, _session.ClubName), 20, _muted, 0.23f, 0, 0.42f, 1);
                 TradeLabel(row.transform, c.Grade, 23, c.Grade == "A" ? new Color(1f, 0.79f, 0.35f) : c.Grade == "B" ? new Color(0.48f, 0.68f, 1f) : _muted,
                     0.43f, 0, 0.50f, 1, true);
@@ -125,12 +125,13 @@ namespace BaseballDynasty
             _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "FANegotiation", _panel,
                 new Vector2(0.13f, 0.07f), new Vector2(0.87f, 0.93f), Vector2.zero, Vector2.zero);
-            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA", 38, _white, 0.045f, 0.90f, 0.95f, 0.98f, true);
+            var injury = _session.Injuries.Active(c.Player, _session.Calendar.CurrentDate);
+            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.95f, 0.98f, true);
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             string eval = c.IsOwn ? c.Player.GetVisibleSummary() : TradeMarket.ScoutSummary(c.Player, scout == null ? 45 : scout.PlayerEvaluation);
             TradeLabel(dialog.transform, market.OriginName(c, _session.ClubName) + "  ·  " + c.Player.PrimaryPosition + "  ·  " +
-                c.Player.Age + "세  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + eval,
+                c.Player.Age + "세  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + (injury == null ? eval : injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("M/d")),
                 22, _muted, 0.045f, 0.84f, 0.95f, 0.90f);
             TradeLabel(dialog.transform, "선호: " + c.Preference + "  /  희망 " + FAMarket.OfferText(c.Asking) +
                 "  /  최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);

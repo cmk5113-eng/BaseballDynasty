@@ -84,6 +84,7 @@ namespace BaseballDynasty
         public bool Forfeit;
         public int PostseasonStage = -1;
         public MatchBusinessRecord Business;
+        public readonly List<InjuryEpisode> Injuries = new();
         public readonly List<int> AwayInnings = new();
         public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
         public readonly List<BattingLine> AwayBatters = new(), HomeBatters = new();
@@ -254,6 +255,7 @@ namespace BaseballDynasty
         public LeagueAdvanceReport LatestReport { get; private set; }
         public BusinessData Business { get; set; }
         public FacilityData Facilities { get; set; }
+        public InjuryData Injuries { get; set; }
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
@@ -300,6 +302,7 @@ namespace BaseballDynasty
                 Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear();
             }
+            Injuries?.AdvanceTo(to);
             Business?.AdvanceTo(to);
             if (report.OwnGames > 0) LatestReport = report;
             return report;
@@ -332,11 +335,11 @@ namespace BaseballDynasty
             int days = Rest(_lastPitch, p, date);
             return days >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - days) / 4f;
         }
-        private static List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date)
+        private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date)
         {
-            var first = club.Roster.FirstTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0).ToList();
+            var first = club.Roster.FirstTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).ToList();
             int minimum = pitchers ? 5 : 9;
-            if (first.Count < minimum) first.AddRange(club.Roster.SecondTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0)
+            if (first.Count < minimum) first.AddRange(club.Roster.SecondTeam.Where(p => p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date)))
                 .Take(minimum - first.Count));
             return first.Distinct().ToList();
         }
@@ -411,9 +414,11 @@ namespace BaseballDynasty
 
         private void SimulateAndRecord(BallGame game, int maxInnings)
         {
+            Injuries?.AdvanceTo(game.Date.AddDays(1));
             Business?.AdvanceTo(game.Date);
             Simulate(game, maxInnings);
             Business?.RecordGame(game);
+            Injuries?.RecordGame(game);
         }
 
         private void Simulate(BallGame game, int maxInnings)

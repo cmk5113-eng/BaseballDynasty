@@ -126,6 +126,9 @@ namespace BaseballDynasty
             string failure = facilities.CanStart(kind, date);
             TradeLabel(dialog.transform, project != null ? "공사 중에도 기존 시설은 운영됩니다." : failure ?? "착공비는 즉시 지급하며 공사 시작 후 취소할 수 없습니다.",
                 20, failure == null ? _muted : project != null ? _muted : new Color(0.95f, 0.68f, 0.52f), 0.045f, 0.15f, 0.95f, 0.23f);
+            if (kind == FacilityKind.Medical)
+                RuntimeUI.Button(dialog.transform, "부상·재활 관리", _panel2, _white,
+                    new Vector2(0.045f, 0.045f), new Vector2(0.35f, 0.13f), Vector2.zero, Vector2.zero, ShowInjuryCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.60f, 0.045f), new Vector2(0.77f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
             var start = RuntimeUI.Button(dialog.transform, "착공", _session.ClubColor, _white,

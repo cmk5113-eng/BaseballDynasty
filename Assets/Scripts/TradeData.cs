@@ -32,6 +32,7 @@ namespace BaseballDynasty
 
     public sealed class TradeMarket
     {
+        public InjuryData Injuries { get; set; }
         public const int MaxPlayersPerSide = 3;
         public readonly List<TradeClub> Clubs = new();
         public readonly List<TradeRecord> History = new();
@@ -96,6 +97,8 @@ namespace BaseballDynasty
                 return Reject("한 구단당 최대 3명까지 제안할 수 있습니다.");
             if (!ValidSelection(own, sent, date) || !ValidSelection(club.Roster, received, date))
                 return Reject("선수 소속이 변경되었거나 교환 대상이 아닙니다.");
+            if (Injuries != null && sent.Concat(received).Any(p => Injuries.IsUnavailable(p, date)))
+                return Reject("부상·재활 중인 선수는 현재 트레이드할 수 없습니다.");
             if (RosterManagement.DomesticCount(own) - sent.Count + received.Count > RosterManagement.DomesticLimit ||
                 RosterManagement.DomesticCount(club.Roster) - received.Count + sent.Count > RosterManagement.DomesticLimit)
                 return Reject("교환 후 국내 선수 정원 68명을 초과합니다.");

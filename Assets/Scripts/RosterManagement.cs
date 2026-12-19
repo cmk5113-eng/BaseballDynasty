@@ -15,6 +15,8 @@ namespace BaseballDynasty
 
     public sealed class RosterManagement
     {
+        public InjuryData Injuries { get; set; }
+        public void ReviewMedicalRoster(LeagueClub club, DateTime date) { Review(club.Roster, club.Rival, date, club.Id == 0); }
         public const int DomesticLimit = 68;
         public const float MinimumSalaryEok = 0.33f;
         public const int RegistrationDaysPerSeason = 145;
@@ -179,7 +181,9 @@ namespace BaseballDynasty
                 if (cursor < expansion && expansion < end) end = expansion;
                 if (_finance.Facilities != null) end = _finance.Facilities.NextTrainingCompletion(cursor, end);
                 // 이전 이적 등으로 엔트리가 초과되었다면 등록일수 계산 전에 정리한다.
-                if (_own.FirstTeam.Count > FirstTeamLimit(cursor))
+                if (Injuries == null)
+                {
+                    if (_own.FirstTeam.Count > FirstTeamLimit(cursor))
                 {
                     var change = Review(_own, null, cursor, true);
                     promoted += change.Promoted; demoted += change.Demoted;
@@ -188,7 +192,7 @@ namespace BaseballDynasty
                     if (club.Roster.FirstTeam.Count > FirstTeamLimit(cursor)) Review(club.Roster, club, cursor, false);
                 AccrueRegistration(_own, cursor, end);
                 foreach (var club in _trade.Clubs) AccrueRegistration(club.Roster, cursor, end);
-                float months = (float)(end - cursor).TotalDays / 30.4375f;
+                }
                 bool competitive = IsCompetitive(cursor, end);
                 foreach (var p in Players(_own))
                 {
@@ -196,7 +200,10 @@ namespace BaseballDynasty
                     bool first = _own.FirstTeam.Contains(p);
                     float growthBoost = _finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f;
                     float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
-                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, months, competitive, growthBoost, recovery);
+                    int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
+                    if (healthyDays <= 0) { p.LatestTrainingReport = Injuries != null && Injuries.IsUnavailable(p, end) ? "치료·재활 중" : "재활 종료 · 감독 복귀 검토"; continue; }
+                    int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive, growthBoost, recovery);
+                    if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
                 }
@@ -205,11 +212,18 @@ namespace BaseballDynasty
                     var policy = club.Strategy == "리빌딩" ? DevelopmentPolicy.Youth : DevelopmentPolicy.Balanced;
                     foreach (var p in Players(club.Roster))
                         if (p.DraftEntrySeason <= cursor.Year)
-                            Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, months, competitive);
+                        {
+                            int healthyDays = Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days;
+                            if (healthyDays > 0) Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive);
+                            if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";
+                        }
                 }
+                if (Injuries == null || end == to)
+                {
                 var ownChange = Review(_own, null, end, true);
                 promoted += ownChange.Promoted; demoted += ownChange.Demoted;
                 foreach (var club in _trade.Clubs) Review(club.Roster, club, end, false);
+                }
                 cursor = end;
             }
             if (to.Month == 3 && to.Day >= 25) AutoRenewAll(to);
@@ -227,7 +241,7 @@ namespace BaseballDynasty
             int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
             if (own) evaluation = Math.Min(100, evaluation + (_finance.Facilities?.AnalyticsEvaluation(date) ?? 0));
             bool youth = own ? Policy == DevelopmentPolicy.Youth : club.Strategy == "리빌딩";
-            var available = Players(roster).Where(p => p.DraftEntrySeason <= date.Year).Distinct().ToList();
+            var available = Players(roster).Where(p => p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).Distinct().ToList();
             float Score(PlayerData p)
             {
                 int error = Math.Max(1, 11 - (evaluation - 45) / 5);
@@ -264,7 +278,7 @@ namespace BaseballDynasty
             int promoted = chosen.Count(p => !previous.Contains(p));
             int demoted = previous.Count(p => !chosen.Contains(p));
             foreach (var p in chosen.Where(p => !previous.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + " 1군 승격";
-            foreach (var p in previous.Where(p => !chosen.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + " 2군 강등";
+            foreach (var p in previous.Where(p => !chosen.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + (Injuries != null && Injuries.IsUnavailable(p, date) ? " 부상·재활 이동" : " 2군 강등");
             return (promoted, demoted);
         }
 
@@ -279,6 +293,7 @@ namespace BaseballDynasty
         public string RequestPlayerMove(PlayerData p, DateTime date)
         {
             if (!Owns(p)) return "우리 구단 선수가 아닙니다.";
+            if (Injuries != null && Injuries.IsUnavailable(p, date)) return "재활·부상자 명단 기간 종료 후 1군 등록을 검토할 수 있습니다.";
             bool promote = !_own.FirstTeam.Contains(p);
             Review(_own, null, date, true, p, promote);
             bool moved = _own.FirstTeam.Contains(p) == promote;

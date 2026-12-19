@@ -132,6 +132,7 @@ namespace BaseballDynasty
         public readonly LeagueSimulation League;
         public readonly BusinessData Business;
         public readonly FacilityData Facilities;
+        public readonly InjuryData Injuries;
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -147,6 +148,8 @@ namespace BaseballDynasty
             League = new LeagueSimulation(Roster, Trades, Staff, Calendar.CurrentDate.Year);
             Business = new BusinessData(League, Finance, Staff, Calendar.CurrentDate);
             League.Business = Business; League.Facilities = Facilities; Finance.Business = Business;
+            Injuries = new InjuryData(League, RosterManagement, Staff, Facilities, Calendar.CurrentDate);
+            League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
         }
     }
 
@@ -392,7 +395,7 @@ namespace BaseballDynasty
                 new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
             continueButton.interactable = false;
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.16", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.17", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -1913,6 +1916,8 @@ namespace BaseballDynasty
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.63f, 0.88f), Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(main.transform, "메디컬 (" + _session.Injuries.OwnActive(_session.Calendar.CurrentDate).Count() + ")", _panel2, _white,
+                new Vector2(0.31f, 0.89f), new Vector2(0.49f, 0.96f), Vector2.zero, Vector2.zero, () => ShowInjuryCenter());
             RuntimeUI.Button(main.transform, "운영 / 육성", _panel2, _white,
                 new Vector2(0.50f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero, ShowRosterControl);
 
@@ -1953,6 +1958,7 @@ namespace BaseballDynasty
         private void AddRosterRow(RectTransform content, PlayerData player, int index)
         {
             float yTop = -index * 62f;
+            var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             Color rowColor = index % 2 == 0 ? _panel : new Color(0.055f, 0.070f, 0.100f, 1f);
 
             var row = RuntimeUI.Button(content, "", rowColor, _white,
@@ -1965,7 +1971,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(row.transform, player.JerseyNumber.ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.00f, 0), new Vector2(0.06f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.Name, 21, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(row.transform, (injury == null ? "" : "[부상] ") + player.Name, 21, injury == null ? _white : new Color(1f, 0.65f, 0.36f), TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.07f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, player.PrimaryPosition, 19, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.28f, 0), new Vector2(0.36f, 1), Vector2.zero, Vector2.zero);
@@ -1975,7 +1981,7 @@ namespace BaseballDynasty
                 new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, player.SalaryLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.GetVisibleSummary(), 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
+            RuntimeUI.Label(row.transform, injury == null ? player.GetVisibleSummary() : injury.Diagnosis + " · " + injury.ExpectedReturn.ToString("M/d") + " 복귀 예정", 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
         }
 
@@ -2035,6 +2041,9 @@ namespace BaseballDynasty
                 body += "\n\n[주요 수상 이력]\n" + string.Join("\n", honors.Select(s => s.Year + "년 " + string.Join(", ", s.Titles)));
             body += "\n\n[선수단 운영] " + RosterManagement.ConditionLabel(player) + " / " + player.LatestTrainingReport +
                 "\n" + player.LastRosterMovement + " / 등록일수 " + player.RegistrationDays + "일 / 훈련 " + RosterManagement.FocusLabel(player);
+            var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
+            body += "\n\n[메디컬] " + _session.Injuries.Status(player, _session.Calendar.CurrentDate) + (injury == null ? "" : " / " + injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("yyyy-MM-dd")) +
+                "\n부상 이력 " + _session.Injuries.PlayerHistory(player).Count + "건 / 재부상 위험 " + _session.Injuries.RecurrenceRiskLabel(player, _session.Calendar.CurrentDate);
             ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player);
         }
 
@@ -2055,8 +2064,9 @@ namespace BaseballDynasty
             RuntimeUI.Label(report, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Button(dialog.transform, "육성 / 이동", _panel2, _white,
-                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(player));
+            var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
+            RuntimeUI.Button(dialog.transform, injury == null ? "육성 / 이동" : "재활 관리", _panel2, _white,
+                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => { if (injury == null) ShowPlayerTraining(player); else ShowInjuryDetail(injury); });
             var renew = RuntimeUI.Button(dialog.transform, "재계약", _panel2, _white,
                 new Vector2(0.30f, 0.04f), new Vector2(0.50f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(player));
             renew.interactable = player.RenewalPendingSeason > 0;
@@ -2183,6 +2193,10 @@ namespace BaseballDynasty
                 ShowLeague();
             }
             else ShowHome();
+            var newInjuries = _session.Injuries.History.Where(e => e.ClubIdAtInjury == 0 && e.Start >= previousDate && e.Start < milestone.Date).ToList();
+            var returned = _session.Injuries.History.Where(e => e.ClubIdAtInjury == 0 && e.ActualReturn.HasValue && e.ActualReturn.Value > previousDate && e.ActualReturn.Value <= milestone.Date).ToList();
+            string medicalSummary = "\n\n메디컬 보고: 신규 부상 " + newInjuries.Count + "건 / 복귀 가능 " + returned.Count + "건 / 현재 재활·복귀 대기 " + _session.Injuries.OwnActive(milestone.Date).Count() + "명";
+            if (newInjuries.Count > 0) medicalSummary += "\n" + string.Join(", ", newInjuries.Take(4).Select(e => e.Player.Name + " " + e.Diagnosis + " (" + e.ExpectedReturn.ToString("M/d") + ")")) + (newInjuries.Count > 4 ? " 외 " + (newInjuries.Count - 4) + "건" : "");
             string gameSummary = leagueReport.OwnGames > 0 ? "\n\n정규시즌: " + leagueReport.Summary : "";
             if (leagueReport.TiebreakGames > 0) gameSummary += "\n순위 결정전 " + leagueReport.TiebreakGames + "경기 종료";
             if (leagueReport.PostseasonGames > 0) gameSummary += "\n\n포스트시즌: " + leagueReport.PostseasonSummary;
@@ -2197,7 +2211,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + faSummary + draftSummary + nextStep, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + nextStep, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();
