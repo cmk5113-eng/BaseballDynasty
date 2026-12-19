@@ -213,9 +213,10 @@ namespace BaseballDynasty
             AutoUntilOwnTurn();
         }
 
-        public string Advance(DateTime date)
+        public string Advance(DateTime date, TryoutMarket tryouts = null)
         {
-            int expired = 0;
+            int exited = tryouts?.Supply.Advance(tryouts, date) ?? 0;
+            int expired = 0, entrants = 0;
             foreach (var pick in History)
             {
                 if (pick.Status == DraftPickStatus.Pending && date.Date > pick.RightsDeadline)
@@ -230,9 +231,15 @@ namespace BaseballDynasty
                 if (DomesticCount(pick.Club.Roster) < DomesticRosterLimit && pick.Club.CashEok + 0.0001f >= pick.AskingBonusEok)
                     CompleteContract(pick, pick.AskingBonusEok);
             }
-            if (date.Year + 1 > ClassYear && Complete) Generate(date.Year + 1);
+            if (tryouts != null) entrants += tryouts.Supply.ImportUnsigned(tryouts, History, date);
+            if (date.Year + 1 > ClassYear && Complete)
+            {
+                if (tryouts != null) entrants += tryouts.Supply.ImportUndrafted(tryouts, Prospects, ClassYear, date);
+                Generate(date.Year + 1);
+            }
             if (date == EventDate(ClassYear - 1)) Start(date);
-            return expired > 0 ? "\n\n신인 미계약 " + expired + "명 교섭권 만료" : "";
+            return (expired > 0 ? "\n\n신인 미계약 " + expired + "명 교섭권 만료" : "") +
+                (entrants > 0 || exited > 0 ? "\n\n선수 수급: 신인 시장 유입 " + entrants + "명 / 미계약 활동 종료 " + exited + "명" : "");
         }
 
         private float AskingBonus(DraftProspect c, int overall)

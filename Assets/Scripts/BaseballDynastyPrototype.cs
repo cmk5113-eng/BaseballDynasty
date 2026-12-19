@@ -1084,7 +1084,7 @@ namespace BaseballDynasty
             _session.Tryouts.Refresh();
             ShowTryoutMarket();
             ShowModal("새 트라이아웃 개최",
-                "새로운 참가자 명단이 생성되었습니다.\n기존 미계약 후보는 시장에서 제외됩니다.\n비용: 0.3억",
+                "새로운 참가자 명단이 생성되었습니다.\n기존 일반 참가자는 교체되며 실제 미지명·미계약 신인과 구단 방출 선수는 유지됩니다.\n비용: 0.3억",
                 "확인");
         }
 
@@ -2168,7 +2168,7 @@ namespace BaseballDynasty
             string clubhouseSummary = _session.Clubhouse.Advance(_session, previousDate, milestone.Date);
             string rosterSummary = _session.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
             string faSummary = _session.FreeAgents.Advance(milestone.Date, _session.ClubName, _session.Career, _session.League, _session.Rivals, _session.Tryouts);
-            string draftSummary = _session.Draft.Advance(milestone.Date);
+            string draftSummary = _session.Draft.Advance(milestone.Date, _session.Tryouts);
             var completedSeason = _session.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
                 _session.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));

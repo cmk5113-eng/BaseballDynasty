@@ -18,17 +18,17 @@ namespace BaseballDynasty
             var dialog = RosterDialog("RivalOperations", .075f, .055f);
             TradeLabel(dialog.transform, "상대 구단 운영 센터", 38, _white, .035f, .91f, .96f, .985f, true);
             TradeLabel(dialog.transform, "리그의 경쟁 구단 9개 · 성적·재정·부상에 따른 월별 전략 및 영입 판단", 22, _muted, .035f, .855f, .96f, .91f);
-            string[] tabs = { "구단 전략", "월별 재정", "선수단 변동" };
+            string[] tabs = { "구단 전략", "월별 재정", "선수단 변동", "세대교체" };
             for (int i = 0; i < tabs.Length; i++)
             {
-                int tab = i; float x = .035f + .205f * i;
+                int tab = i; float x = .035f + .16f * i;
                 RuntimeUI.Button(dialog.transform, tabs[i], tab == _rivalTab ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, .77f), new Vector2(x + .19f, .84f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(x, .77f), new Vector2(x + .15f, .84f), Vector2.zero, Vector2.zero, () =>
                     {
                         _rivalTab = tab; ShowRivalCenter();
                     });
             }
-            if (_rivalTab != 0)
+            if (_rivalTab == 1 || _rivalTab == 2)
             {
                 RuntimeUI.Button(dialog.transform, _rivalFocus < 0 ? "전체 구단" : _session.League.Clubs[_rivalFocus].Rival.Name,
                     _panel2, _white, new Vector2(.68f, .77f), new Vector2(.965f, .84f), Vector2.zero, Vector2.zero,
@@ -36,9 +36,31 @@ namespace BaseballDynasty
             }
             if (_rivalTab == 0) DrawRivalStrategies(dialog.transform);
             else if (_rivalTab == 1) DrawRivalFinances(dialog.transform);
-            else DrawRivalMoves(dialog.transform);
+            else if (_rivalTab == 2) DrawRivalMoves(dialog.transform);
+            else DrawSupply(dialog.transform);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .095f),
                 Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void DrawSupply(Transform parent)
+        {
+            var market = _session.Tryouts;
+            var supply = market.Supply;
+            TradeLabel(parent, "실제 신인 유입 " + supply.History.Count + "명 / 시장 잔류 " + supply.ActiveCount(market) +
+                "명 · 국내 선수 연령 구성", 21, _muted, .035f, .70f, .965f, .755f);
+            string[] headers = { "구단", "국내", "24세 이하", "25~32세", "33세 이상", "평균 나이", "세대교체" };
+            float[] borders = { 0, .20f, .29f, .42f, .55f, .68f, .80f, 1f };
+            var content = CareerTable(parent, headers, borders, _session.League.Clubs.Count);
+            foreach (var team in _session.League.Clubs)
+            {
+                var players = RosterManagement.Players(team.Roster).Where(p => !p.Retired && !p.IsForeignPlayer).ToList();
+                var row = LeagueRow(content, team.Id, false);
+                LeagueColumns(row.transform, new[] { LeagueName(team), players.Count.ToString(),
+                    players.Count(p => p.Age <= 24).ToString(), players.Count(p => p.Age >= 25 && p.Age <= 32).ToString(),
+                    players.Count(p => p.Age >= 33).ToString(), players.Count == 0 ? "-" : players.Average(p => p.Age).ToString("0.0"),
+                    PlayerSupply.GenerationStatus(team.Roster) }, borders);
+            }
+            TradeLabel(parent, "미지명 신인은 다음 1월 최대 24명 유입 · 미계약 신인은 교섭권 종료 후 유입", 17, _muted, .035f, .025f, .77f, .09f);
         }
 
         private void DrawRivalStrategies(Transform parent)

@@ -89,7 +89,7 @@ public static class BaseballDynastySaveSmokeTest
         s.Clubhouse.Advance(s, from, to);
         s.RosterManagement.AdvanceBetween(from, to);
         s.FreeAgents.Advance(to, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts);
-        s.Draft.Advance(to);
+        s.Draft.Advance(to, s.Tryouts);
         var complete = s.League.LastCompleted;
         if (complete != null && complete.Year == s.Draft.ClassYear - 2)
             s.Draft.ApplyLeagueOrder(complete.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));

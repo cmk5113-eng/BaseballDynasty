@@ -19,6 +19,7 @@ namespace BaseballDynasty
     {
         public readonly List<TryoutCandidate> Candidates = new();
         private int _generation;
+        public PlayerSupply Supply = new();
 
         public TryoutMarket()
         {
@@ -28,7 +29,7 @@ namespace BaseballDynasty
         public void Refresh()
         {
             _generation++;
-            Candidates.RemoveAll(c => c.Source != "구단 방출");
+            Candidates.RemoveAll(c => c.Source != "구단 방출" && !PlayerSupply.IsSupply(c.Source));
             Generate(20270311 + _generation * 97);
         }
 
@@ -181,7 +182,7 @@ namespace BaseballDynasty
         private void Generate(int seed)
         {
             var rng = new Random(seed);
-            string[] sources = { "드래프트 미지명", "방출 선수", "독립리그", "군 전역", "해외리그 복귀" };
+            string[] sources = { "아마추어 출신", "방출 선수", "독립리그", "군 전역", "해외리그 복귀" };
             string[] surnames = { "김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권", "황", "송", "류" };
             string[] given = { "민준", "준영", "태현", "우석", "진우", "현석", "성재", "도윤", "재원", "승민", "정현", "태민", "상우", "건호", "시우", "동하", "현진", "재호" };
             string[] hitterPos = { "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF" };
