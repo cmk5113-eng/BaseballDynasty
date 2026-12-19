@@ -1,0 +1,255 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using UnityEngine;
+
+namespace BaseballDynasty
+{
+    public sealed class SaveSlotInfo
+    {
+        public int Slot;
+        public bool Backup, Exists, Valid;
+        public string ClubName, OwnerName, Difficulty, Error;
+        public DateTime GameDate, SavedUtc;
+        public float CashEok;
+        public string Label => Slot == 0 ? "자동 저장" : "슬롯 " + Slot;
+    }
+
+    public static class GameSaveStore
+    {
+        public const int ManualSlots = 3;
+        public const int FormatVersion = 1;
+        private const uint Magic = 0x42534431; // BSD1
+        private const int EndMarker = 0x19BD2027;
+        private const int MaxPayload = 256 * 1024 * 1024;
+        private const int DigestSize = 32;
+        private static readonly UTF8Encoding Encoding = new UTF8Encoding(false, true);
+        public static string DirectoryPath => Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Saves");
+
+        // 슬롯 번호만 경로에 허용한다. 구단명이나 외부 파일 경로를 사용하지 않는다.
+        private static string SlotPath(int slot, bool backup)
+        {
+            if (slot < 0 || slot > ManualSlots) throw new ArgumentOutOfRangeException(nameof(slot));
+            string name = slot == 0 ? "auto.bdsv" : "slot" + slot + ".bdsv";
+            return Path.Combine(DirectoryPath, name + (backup ? ".bak" : ""));
+        }
+
+        private static void ValidateSession(GameSession session)
+        {
+            if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
+                session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
+                session.Business == null || session.Facilities == null || session.RosterManagement == null ||
+                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.ForeignMarket == null ||
+                string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
+                session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
+                session.League.Futures.Seasons.Count != session.League.Seasons.Count)
+                throw new InvalidDataException("구단 운영 데이터가 누락되었습니다.");
+            if (!ReferenceEquals(session.Roster, session.League.Clubs[0].Roster) ||
+                !ReferenceEquals(session.League.Injuries, session.Injuries) ||
+                !ReferenceEquals(session.RosterManagement.Injuries, session.Injuries) ||
+                !ReferenceEquals(session.Trades.Injuries, session.Injuries) ||
+                !ReferenceEquals(session.RosterManagement.Futures, session.League.Futures) ||
+                !ReferenceEquals(session.League.Facilities, session.Facilities) ||
+                !ReferenceEquals(session.Finance.Facilities, session.Facilities) ||
+                !ReferenceEquals(session.Finance.Business, session.Business) ||
+                !ReferenceEquals(session.League.Business, session.Business))
+                throw new InvalidDataException("구단 데이터의 공유 참조가 일치하지 않습니다.");
+            for (int i = 1; i < session.League.Clubs.Count; i++)
+            {
+                var club = session.League.Clubs[i];
+                var rival = session.Trades.Clubs[i - 1];
+                if (club.Id != i || !ReferenceEquals(club.Rival, rival) || !ReferenceEquals(club.Roster, rival.Roster))
+                    throw new InvalidDataException("리그와 이적시장 구단의 소속 정보가 일치하지 않습니다.");
+            }
+            for (int i = 0; i < session.League.Seasons.Count; i++)
+                if (session.League.Seasons[i].Year != session.League.Futures.Seasons[i].Year)
+                    throw new InvalidDataException("1군과 2군 시즌이 일치하지 않습니다.");
+            if (session.Calendar.CurrentDate != session.Injuries.Cursor || session.Calendar.CurrentDate != session.Facilities.CurrentDate ||
+                session.Calendar.CurrentDate != session.Business.Cursor)
+                throw new InvalidDataException("일정 정산이 끝난 다음 저장할 수 있습니다.");
+        }
+
+        // 바이너리 + GZip. 저장 중의 참조 그래프는 메모리에서 구성하고 완성된 데이터만 디스크에 기록한다.
+        public static byte[] Encode(GameSession session)
+        {
+            ValidateSession(session);
+            using var memory = new MemoryStream();
+            using (var zip = new GZipStream(memory, CompressionLevel.Optimal, true))
+            using (var writer = new BinaryWriter(zip, Encoding, true))
+            {
+                writer.Write(FormatVersion);
+                SessionGraph.Write(writer, session);
+                writer.Write(EndMarker);
+            }
+            if (memory.Length <= 0 || memory.Length > MaxPayload) throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
+            return memory.ToArray();
+        }
+        public static GameSession Decode(byte[] payload)
+        {
+            if (payload == null || payload.Length <= 0 || payload.Length > MaxPayload) throw new InvalidDataException("저장 데이터 크기가 잘못되었습니다.");
+            using var memory = new MemoryStream(payload, false);
+            using var zip = new GZipStream(memory, CompressionMode.Decompress);
+            using var reader = new BinaryReader(zip, Encoding, true);
+            if (reader.ReadInt32() != FormatVersion) throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
+            var session = SessionGraph.Read(reader);
+            if (reader.ReadInt32() != EndMarker || zip.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
+            ValidateSession(session);
+            return session;
+        }
+
+        private static void WriteHeader(BinaryWriter writer, GameSession session)
+        {
+            writer.Write(Magic); writer.Write(FormatVersion);
+            SessionGraph.WriteText(writer, session.ClubName);
+            SessionGraph.WriteText(writer, session.OwnerName);
+            SessionGraph.WriteText(writer, session.Difficulty);
+            writer.Write(session.Calendar.CurrentDate.ToBinary());
+            writer.Write(DateTime.UtcNow.ToBinary());
+            writer.Write(session.Finance.CashEok);
+        }
+        private static void ReadHeader(BinaryReader reader, SaveSlotInfo slot)
+        {
+            if (reader.ReadUInt32() != Magic) throw new InvalidDataException("Baseball Dynasty 저장 파일이 아닙니다.");
+            if (reader.ReadInt32() != FormatVersion) throw new InvalidDataException("저장 버전이 현재 게임과 다릅니다.");
+            slot.ClubName = SessionGraph.ReadText(reader);
+            slot.OwnerName = SessionGraph.ReadText(reader);
+            slot.Difficulty = SessionGraph.ReadText(reader);
+            slot.GameDate = DateTime.FromBinary(reader.ReadInt64());
+            slot.SavedUtc = DateTime.FromBinary(reader.ReadInt64());
+            slot.CashEok = reader.ReadSingle();
+        }
+        public static SaveSlotInfo Inspect(int slot, bool backup = false)
+        {
+            var info = new SaveSlotInfo { Slot = slot, Backup = backup };
+            try
+            {
+                string path = SlotPath(slot, backup);
+                info.Exists = File.Exists(path);
+                if (!info.Exists) return info;
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var reader = new BinaryReader(stream, Encoding, true);
+                ReadHeader(reader, info);
+                int size = reader.ReadInt32();
+                if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
+                    throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
+                info.Valid = true; // 목록 표시용 헤더 검사. 본문 해시와 참조는 실제 불러올 때 검증.
+            }
+            catch (Exception error) { info.Error = error.Message; info.Valid = false; }
+            return info;
+        }
+
+        private static bool PayloadIntact(string path, int slot)
+        {
+            try
+            {
+                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var reader = new BinaryReader(input, Encoding, true);
+                ReadHeader(reader, new SaveSlotInfo { Slot = slot });
+                int size = reader.ReadInt32();
+                if (size <= 0 || size > MaxPayload || input.Length - input.Position != DigestSize + (long)size) return false;
+                byte[] digest = reader.ReadBytes(DigestSize);
+                using var sha = SHA256.Create();
+                return digest.Length == DigestSize && sha.ComputeHash(input).SequenceEqual(digest);
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static void CommitFile(string temporary, string destination, string backup)
+        {
+            if (!File.Exists(destination)) { File.Move(temporary, destination); return; }
+            try
+            {
+                File.Replace(temporary, destination, backup);
+            }
+            catch (PlatformNotSupportedException)
+            {
+                // 파일 교체 API가 없는 플랫폼에서는 이전 파일을 백업으로 이동한 뒤 교체한다.
+                // 교체 실패 시에도 기존 파일은 백업에 남는다.
+                string prior = backup + ".prior-" + Guid.NewGuid().ToString("N");
+                File.Move(destination, prior);
+                try
+                {
+                    File.Move(temporary, destination);
+                }
+                catch
+                {
+                    File.Move(prior, destination);
+                    throw;
+                }
+                try
+                {
+                    if (File.Exists(backup)) File.Delete(backup);
+                    File.Move(prior, backup);
+                }
+                catch
+                {
+                    // 새 저장은 완성되었으나 백업 갱신 실패. 이전 저장을 별도 prior 파일에 보존.
+                    throw new IOException("새 저장은 기록되었으나 이전 저장의 백업 갱신에 실패했습니다: " + prior);
+                }
+            }
+        }
+
+        public static bool TrySave(int slot, GameSession session, out string reason)
+        {
+            reason = "";
+            string temp = null;
+            try
+            {
+                string destination = SlotPath(slot, false);
+                byte[] payload = Encode(session);
+                byte[] digest;
+                using (var sha = SHA256.Create()) digest = sha.ComputeHash(payload);
+                Directory.CreateDirectory(DirectoryPath);
+                temp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new BinaryWriter(stream, Encoding, true))
+                {
+                    WriteHeader(writer, session);
+                    writer.Write(payload.Length); writer.Write(digest); writer.Write(payload);
+                    writer.Flush(); stream.Flush(true);
+                }
+                // 손상된 현재 파일로 정상 백업을 덮어쓰지 않는다.
+                string backup = SlotPath(slot, true);
+                if (File.Exists(destination) && !PayloadIntact(destination, slot))
+                    backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
+                CommitFile(temp, destination, backup);
+                return true;
+            }
+            catch (Exception error) { reason = error.Message; return false; }
+            finally
+            {
+                if (temp != null)
+                    try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { /* 기존 저장은 건드리지 않는다. */ }
+            }
+        }
+        public static bool TryLoad(int slot, bool backup, out GameSession session, out string reason)
+        {
+            session = null; reason = "";
+            try
+            {
+                var info = new SaveSlotInfo { Slot = slot, Backup = backup };
+                using var stream = new FileStream(SlotPath(slot, backup), FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var reader = new BinaryReader(stream, Encoding, true);
+                ReadHeader(reader, info);
+                int size = reader.ReadInt32();
+                if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
+                    throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
+                byte[] digest = reader.ReadBytes(DigestSize);
+                byte[] payload = reader.ReadBytes(size);
+                if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
+                using (var sha = SHA256.Create())
+                    if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
+                var loaded = Decode(payload);
+                if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
+                    loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
+                    throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
+                session = loaded;
+                return true;
+            }
+            catch (Exception error) { reason = error.Message; return false; }
+        }
+    }
+}

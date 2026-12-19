@@ -1,0 +1,284 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using System.Text;
+using UnityEngine;
+
+namespace BaseballDynasty
+{
+    // 스키마가 정해진 게임 데이터만 저장한다. 파일 내 타입 이름을 실행하거나 로드하지 않는다.
+    // 같은 선수/구단 객체는 그래프 내 한 번만 생성하며, 순환 참조도 복원한다.
+    internal static class SessionGraph
+    {
+        private const int MaxObjects = 2000000;
+        private const int MaxValues = 60000000;
+        private const int MaxCollection = 1000000;
+        private const int MaxDepth = 160;
+        private const int MaxTextBytes = 1048576;
+        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+        private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
+        private static readonly Dictionary<Type, int> LayoutCache = new();
+
+        internal static void WriteText(BinaryWriter writer, string value)
+        {
+            if (value == null) { writer.Write(-1); return; }
+            byte[] bytes = Utf8.GetBytes(value);
+            if (bytes.Length > MaxTextBytes) throw new InvalidDataException("텍스트 데이터가 너무 큽니다.");
+            writer.Write(bytes.Length); writer.Write(bytes);
+        }
+        internal static string ReadText(BinaryReader reader)
+        {
+            int length = reader.ReadInt32();
+            if (length == -1) return null;
+            if (length < 0 || length > MaxTextBytes) throw new InvalidDataException("잘못된 텍스트 길이입니다.");
+            byte[] bytes = reader.ReadBytes(length);
+            if (bytes.Length != length) throw new EndOfStreamException();
+            return Utf8.GetString(bytes);
+        }
+        private static FieldInfo[] Fields(Type t)
+        {
+            if (!FieldCache.TryGetValue(t, out var fields))
+            {
+                fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .OrderBy(field => field.Name, StringComparer.Ordinal).ToArray();
+                FieldCache.Add(t, fields);
+            }
+            return fields;
+        }
+        private static int Layout(Type t)
+        {
+            if (!LayoutCache.TryGetValue(t, out int value))
+            {
+                value = GameRandom.StableHash(t.FullName + "|" + string.Join("|", Fields(t).Select(field => field.Name + ":" + field.FieldType.FullName)));
+                LayoutCache.Add(t, value);
+            }
+            return value;
+        }
+        private static Type Concrete(Type type)
+        {
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>))
+                return typeof(List<>).MakeGenericType(type.GetGenericArguments());
+            return type;
+        }
+        private static bool Generic(Type t, Type definition) => t.IsGenericType && t.GetGenericTypeDefinition() == definition;
+        private static bool IsModel(Type type) =>
+            type.Assembly == typeof(GameSession).Assembly && type.Namespace == typeof(GameSession).Namespace &&
+            type.IsClass && !type.IsAbstract && !typeof(UnityEngine.Object).IsAssignableFrom(type) && !typeof(Delegate).IsAssignableFrom(type);
+        private static bool IsTuple(Type type) => Generic(type, typeof(ValueTuple<,,>)) || Generic(type, typeof(ValueTuple<,>));
+        private static void NeedModel(Type type)
+        {
+            if (!IsModel(type)) throw new InvalidDataException("지원하지 않는 구단 데이터 유형: " + type.FullName);
+        }
+        private static int Count(BinaryReader reader)
+        {
+            int count = reader.ReadInt32();
+            if (count < 0 || count > MaxCollection) throw new InvalidDataException("잘못된 컬렉션 크기입니다.");
+            return count;
+        }
+        private static void WriteCount(BinaryWriter writer, int count)
+        {
+            if (count < 0 || count > MaxCollection) throw new InvalidDataException("저장 가능한 컬렉션 크기를 초과했습니다.");
+            writer.Write(count);
+        }
+        private sealed class ReferenceComparer : IEqualityComparer<object>
+        {
+            public new bool Equals(object a, object b) => ReferenceEquals(a, b);
+            public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
+        }
+        public static void Write(BinaryWriter writer, GameSession session) => new GraphWriter(writer).Value(typeof(GameSession), session, 0);
+        public static GameSession Read(BinaryReader reader) => (GameSession)new GraphReader(reader).Value(typeof(GameSession), 0);
+
+        private sealed class GraphWriter
+        {
+            private readonly BinaryWriter _writer;
+            private readonly Dictionary<object, int> _objects = new(new ReferenceComparer());
+            private int _visits;
+            public GraphWriter(BinaryWriter writer) { _writer = writer; }
+            public void Value(Type declared, object value, int depth)
+            {
+                if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
+                Type nullable = Nullable.GetUnderlyingType(declared);
+                if (nullable != null)
+                {
+                    _writer.Write(value != null);
+                    if (value != null) Value(nullable, value, depth + 1);
+                    return;
+                }
+                Type type = Concrete(declared);
+                if (type == typeof(string)) { WriteText(_writer, (string)value); return; }
+                if (type.IsValueType) { Scalar(type, value, depth); return; }
+                if (value == null) { _writer.Write(0); return; }
+                if (value.GetType() != type) throw new InvalidDataException("지원하지 않는 실제 데이터 유형: " + value.GetType().FullName);
+                if (_objects.TryGetValue(value, out int id)) { _writer.Write(id); return; }
+                if (_objects.Count >= MaxObjects) throw new InvalidDataException("저장 객체 제한을 초과했습니다.");
+                id = _objects.Count + 1; _objects.Add(value, id);
+                _writer.Write(-id);
+                if (type.IsArray)
+                {
+                    var array = (Array)value;
+                    if (array.Rank != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
+                    WriteCount(_writer, array.Length);
+                    foreach (var item in array) Value(type.GetElementType(), item, depth + 1);
+                    return;
+                }
+                if (Generic(type, typeof(List<>)))
+                {
+                    var list = (IList)value;
+                    WriteCount(_writer, list.Count);
+                    foreach (var item in list) Value(type.GetGenericArguments()[0], item, depth + 1);
+                    return;
+                }
+                if (Generic(type, typeof(Dictionary<,>)))
+                {
+                    var map = (IDictionary)value;
+                    WriteCount(_writer, map.Count);
+                    var arguments = type.GetGenericArguments();
+                    foreach (DictionaryEntry pair in map)
+                    { Value(arguments[0], pair.Key, depth + 1); Value(arguments[1], pair.Value, depth + 1); }
+                    return;
+                }
+                if (Generic(type, typeof(Queue<>)) || Generic(type, typeof(HashSet<>)))
+                {
+                    int count = (int)type.GetProperty("Count").GetValue(value);
+                    WriteCount(_writer, count);
+                    foreach (var item in (IEnumerable)value) Value(type.GetGenericArguments()[0], item, depth + 1);
+                    return;
+                }
+                NeedModel(type); ObjectFields(type, value, depth);
+            }
+            private void ObjectFields(Type type, object value, int depth)
+            {
+                _writer.Write(Layout(type));
+                foreach (var field in Fields(type)) Value(field.FieldType, field.GetValue(value), depth + 1);
+            }
+            private void Scalar(Type type, object value, int depth)
+            {
+                if (type.IsEnum)
+                {
+                    Type underlying = Enum.GetUnderlyingType(type);
+                    Value(underlying, Convert.ChangeType(value, underlying), depth + 1); return;
+                }
+                if (type == typeof(int)) _writer.Write((int)value);
+                else if (type == typeof(bool)) _writer.Write((bool)value);
+                else if (type == typeof(float)) _writer.Write((float)value);
+                else if (type == typeof(double)) _writer.Write((double)value);
+                else if (type == typeof(long)) _writer.Write((long)value);
+                else if (type == typeof(ulong)) _writer.Write((ulong)value);
+                else if (type == typeof(uint)) _writer.Write((uint)value);
+                else if (type == typeof(short)) _writer.Write((short)value);
+                else if (type == typeof(ushort)) _writer.Write((ushort)value);
+                else if (type == typeof(byte)) _writer.Write((byte)value);
+                else if (type == typeof(sbyte)) _writer.Write((sbyte)value);
+                else if (type == typeof(decimal)) _writer.Write((decimal)value);
+                else if (type == typeof(DateTime)) _writer.Write(((DateTime)value).ToBinary());
+                else if (type == typeof(TimeSpan)) _writer.Write(((TimeSpan)value).Ticks);
+                else if (type == typeof(Color))
+                {
+                    var c = (Color)value; _writer.Write(c.r); _writer.Write(c.g); _writer.Write(c.b); _writer.Write(c.a);
+                }
+                else if (IsTuple(type)) ObjectFields(type, value, depth);
+                else throw new InvalidDataException("지원하지 않는 값 유형: " + type.FullName);
+            }
+        }
+
+        private sealed class GraphReader
+        {
+            private readonly BinaryReader _reader;
+            private readonly List<object> _objects = new();
+            private int _visits;
+            public GraphReader(BinaryReader reader) { _reader = reader; }
+            private object Register(object value) { _objects.Add(value); return value; }
+            public object Value(Type declared, int depth)
+            {
+                if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
+                Type nullable = Nullable.GetUnderlyingType(declared);
+                if (nullable != null) return _reader.ReadBoolean() ? Value(nullable, depth + 1) : null;
+                Type type = Concrete(declared);
+                if (type == typeof(string)) return ReadText(_reader);
+                if (type.IsValueType) return Scalar(type, depth);
+                int id = _reader.ReadInt32();
+                if (id == 0) return null;
+                if (id > 0)
+                {
+                    if (id > _objects.Count || !type.IsInstanceOfType(_objects[id - 1]))
+                        throw new InvalidDataException("손상된 객체 참조입니다.");
+                    return _objects[id - 1];
+                }
+                if (_objects.Count >= MaxObjects || id != -(_objects.Count + 1))
+                    throw new InvalidDataException("잘못된 객체 번호입니다.");
+                if (type.IsArray)
+                {
+                    if (type.GetArrayRank() != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
+                    int count = Count(_reader);
+                    var element = type.GetElementType();
+                    var array = (Array)Register(Array.CreateInstance(element, count));
+                    for (int i = 0; i < count; i++) array.SetValue(Value(element, depth + 1), i);
+                    return array;
+                }
+                if (Generic(type, typeof(List<>)))
+                {
+                    int count = Count(_reader);
+                    var list = (IList)Register(Activator.CreateInstance(type));
+                    for (int i = 0; i < count; i++) list.Add(Value(type.GetGenericArguments()[0], depth + 1));
+                    return list;
+                }
+                if (Generic(type, typeof(Dictionary<,>)))
+                {
+                    int count = Count(_reader);
+                    var map = (IDictionary)Register(Activator.CreateInstance(type));
+                    var arguments = type.GetGenericArguments();
+                    for (int i = 0; i < count; i++) map.Add(Value(arguments[0], depth + 1), Value(arguments[1], depth + 1));
+                    return map;
+                }
+                if (Generic(type, typeof(Queue<>)) || Generic(type, typeof(HashSet<>)))
+                {
+                    int count = Count(_reader);
+                    var collection = Register(Activator.CreateInstance(type));
+                    var element = type.GetGenericArguments()[0];
+                    var insert = type.GetMethod(Generic(type, typeof(Queue<>)) ? "Enqueue" : "Add", new[] { element });
+                    for (int i = 0; i < count; i++) insert.Invoke(collection, new[] { Value(element, depth + 1) });
+                    return collection;
+                }
+                NeedModel(type);
+                // 생성자를 다시 실행하면 기존 선수, 일정, 시장이 새로 생성되므로 필드를 직접 복원한다.
+                var obj = Register(FormatterServices.GetUninitializedObject(type));
+                ObjectFields(type, obj, depth);
+                return obj;
+            }
+            private void ObjectFields(Type type, object value, int depth)
+            {
+                if (_reader.ReadInt32() != Layout(type)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
+                foreach (var field in Fields(type)) field.SetValue(value, Value(field.FieldType, depth + 1));
+            }
+            private object Scalar(Type type, int depth)
+            {
+                if (type.IsEnum) return Enum.ToObject(type, Value(Enum.GetUnderlyingType(type), depth + 1));
+                if (type == typeof(int)) return _reader.ReadInt32();
+                if (type == typeof(bool)) return _reader.ReadBoolean();
+                if (type == typeof(float)) return _reader.ReadSingle();
+                if (type == typeof(double)) return _reader.ReadDouble();
+                if (type == typeof(long)) return _reader.ReadInt64();
+                if (type == typeof(ulong)) return _reader.ReadUInt64();
+                if (type == typeof(uint)) return _reader.ReadUInt32();
+                if (type == typeof(short)) return _reader.ReadInt16();
+                if (type == typeof(ushort)) return _reader.ReadUInt16();
+                if (type == typeof(byte)) return _reader.ReadByte();
+                if (type == typeof(sbyte)) return _reader.ReadSByte();
+                if (type == typeof(decimal)) return _reader.ReadDecimal();
+                if (type == typeof(DateTime)) return DateTime.FromBinary(_reader.ReadInt64());
+                if (type == typeof(TimeSpan)) return TimeSpan.FromTicks(_reader.ReadInt64());
+                if (type == typeof(Color)) return new Color(_reader.ReadSingle(), _reader.ReadSingle(), _reader.ReadSingle(), _reader.ReadSingle());
+                if (IsTuple(type))
+                {
+                    object tuple = Activator.CreateInstance(type); ObjectFields(type, tuple, depth); return tuple;
+                }
+                throw new InvalidDataException("지원하지 않는 값 유형: " + type.FullName);
+            }
+        }
+    }
+}

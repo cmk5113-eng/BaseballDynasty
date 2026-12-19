@@ -37,7 +37,7 @@ namespace BaseballDynasty
             Candidates.Add(new TryoutCandidate
             {
                 Player = player, Source = "구단 방출", AskingSalaryEok = Math.Max(0.33f, (float)Math.Round(previousSalary * 0.70f, 2)),
-                ObservationLevel = 2, ScoutSeed = unchecked(player.Name.GetHashCode() + player.JerseyNumber * 337)
+                ObservationLevel = 2, ScoutSeed = unchecked(GameRandom.StableHash(player.Name) + player.JerseyNumber * 337)
             });
         }
 

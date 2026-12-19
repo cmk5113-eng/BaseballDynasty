@@ -47,7 +47,7 @@ namespace BaseballDynasty
         private readonly RosterManagement _roster;
         private readonly StaffData _staff;
         private readonly FacilityData _facilities;
-        private readonly Random _random = new Random(17032027);
+        private readonly GameRandom _random = new GameRandom(17032027);
         // 다음으로 처리할 날짜. 날짜 D의 경기 직전에 D의 훈련/등록을 한 번 처리한다.
         public DateTime Cursor { get; private set; }
         public InjuryData(LeagueSimulation league, RosterManagement roster, StaffData staff, FacilityData facilities, DateTime start)

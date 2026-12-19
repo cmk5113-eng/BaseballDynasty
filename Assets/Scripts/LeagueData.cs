@@ -271,8 +271,8 @@ namespace BaseballDynasty
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
         private readonly Dictionary<PlayerData, DateTime> _lastGame = new();
-        private readonly Random _random = new Random(20270325);
-        private readonly Random _futuresRandom = new Random(20270320);
+        private readonly GameRandom _random = new GameRandom(20270325);
+        private readonly GameRandom _futuresRandom = new GameRandom(20270320);
 
         public LeagueSimulation(RosterData own, TradeMarket trade, StaffData staff, int year)
         {

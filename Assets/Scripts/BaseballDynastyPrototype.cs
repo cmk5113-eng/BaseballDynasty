@@ -392,11 +392,10 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform, "새 구단 시작", _accent, Color.white,
                 new Vector2(0.37f, 0.29f), new Vector2(0.63f, 0.37f), Vector2.zero, Vector2.zero, ShowClubCreation);
 
-            var continueButton = RuntimeUI.Button(_screen.transform, "이어하기  ·  준비 중", new Color(0.13f, 0.15f, 0.20f), _muted,
-                new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, null);
-            continueButton.interactable = false;
+            RuntimeUI.Button(_screen.transform, "이어하기 / 불러오기", _panel2, _white,
+                new Vector2(0.37f, 0.19f), new Vector2(0.63f, 0.27f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
 
-            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.18", 20, new Color(0.40f, 0.45f, 0.54f),
+            RuntimeUI.Label(_screen.transform, "PROTOTYPE 0.19", 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
         }
@@ -443,7 +442,7 @@ namespace BaseballDynasty
             CreateColorChoice(card.transform, new Color(0.58f, 0.24f, 0.70f), 0.87f);
 
             RuntimeUI.Label(card.transform,
-                "첫 시즌은 2027년 1월 1일부터 시작합니다.\n경기 시스템은 아직 비활성화되어 있으며 주요 일정만 진행됩니다.",
+                "첫 시즌은 2027년 1월 1일부터 시작합니다.\n1군·퓨처스리그와 구단 경영을 진행하며 일정 종료 시 자동 저장합니다.",
                 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 new Vector2(0.66f, 0.24f), new Vector2(0.91f, 0.49f), Vector2.zero, Vector2.zero);
 
@@ -481,6 +480,16 @@ namespace BaseballDynasty
 
         private void CreateClub()
         {
+            if (GameSaveStore.Inspect(0).Exists)
+            {
+                ShowConfirmModal("새 구단 창단", "새 구단을 창단하면 자동 저장 슬롯이 교체됩니다. 기존 수동 저장 슬롯은 보존됩니다.", "창단", CreateClubConfirmed);
+                return;
+            }
+            CreateClubConfirmed();
+        }
+
+        private void CreateClubConfirmed()
+        {
             _session = new GameSession
             {
                 ClubName = string.IsNullOrWhiteSpace(_clubInput.text) ? "한강 유니온즈" : _clubInput.text.Trim(),
@@ -490,9 +499,11 @@ namespace BaseballDynasty
                 ClubColor = _selectedClubColor
             };
 
+            ResetSessionNavigation();
+            string saveMessage = AutoSaveReport();
             ShowHome();
             ShowModal("구단 창단 완료",
-                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n10개 구단의 정규시즌과 포스트시즌을 진행합니다. 경기와 선수 기용은 감독에게 맡깁니다.",
+                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n10개 구단의 정규시즌과 포스트시즌을 진행합니다. 경기와 선수 기용은 감독에게 맡깁니다." + saveMessage,
                 "시작");
         }
 
@@ -2089,6 +2100,8 @@ namespace BaseballDynasty
                 new Vector2(0.06f, y), new Vector2(0.94f, y + 0.065f), Vector2.zero, Vector2.zero, onClick);
             button.GetComponentInChildren<Text>().alignment = TextAnchor.MiddleLeft;
             button.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(20, 0);
+            // 시설 메뉴 아래 남는 슬롯: 모든 주요 구단 화면에서 저장 센터 접근.
+            if (title == "시설" && _session != null) AddNav(parent, "저장 / 불러오기", 0.06f, false, () => ShowSaveCenter(false));
         }
 
         private void AddNewsCard(Transform parent, float y, string tag, string headline, string body)
@@ -2165,6 +2178,7 @@ namespace BaseballDynasty
             if (completedSeason != null && completedSeason.Year == _session.Draft.ClassYear - 2)
                 _session.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
             _session.RosterManagement.ReviewAll(milestone.Date);
+            string saveMessage = AutoSaveReport();
 
             string financeSummary = "";
             if (settledMonths > 0)
@@ -2188,6 +2202,7 @@ namespace BaseballDynasty
             if (milestone.Phase == SeasonPhase.Draft)
             {
                 OpenDraftMarket();
+                if (saveMessage.Contains("실패")) ShowModal("자동 저장 실패", saveMessage.Trim(), "확인");
                 return;
             }
             bool showAwards = milestone.Phase == SeasonPhase.Awards || leagueReport.AwardsPublished;
@@ -2228,7 +2243,7 @@ namespace BaseballDynasty
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
             ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + nextStep, "확인");
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + nextStep + saveMessage, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();

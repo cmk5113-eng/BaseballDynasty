@@ -94,7 +94,7 @@ namespace BaseballDynasty
         private readonly LeagueSimulation _league;
         private readonly FinanceData _finance;
         private readonly StaffData _staff;
-        private readonly Random _rng = new Random(6152027);
+        private readonly GameRandom _rng = new GameRandom(6152027);
         public readonly MarketingCampaign[] Campaigns =
         {
             new MarketingCampaign { Name = "패밀리 위크", Description = "가족 관람 할인 / 관중 증가", CostEok = 0.65f, DemandBonus = 0.10f, TicketMultiplier = 0.90f, MerchandiseMultiplier = 1.05f, LoyaltyBonus = 0.30f },

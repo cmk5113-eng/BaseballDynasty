@@ -1,0 +1,4 @@
+<linker>
+  <!-- 세이브 그래프가 인스턴스의 비공개 필드까지 읽기 때문에 엔진 코드 제거 시 보존한다. -->
+  <assembly fullname="Assembly-CSharp" preserve="all" />
+</linker>

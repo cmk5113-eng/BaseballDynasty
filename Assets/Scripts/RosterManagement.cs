@@ -246,7 +246,7 @@ namespace BaseballDynasty
             float Score(PlayerData p)
             {
                 int error = Math.Max(1, 11 - (evaluation - 45) / 5);
-                var random = new Random(unchecked(p.Name.GetHashCode() + p.JerseyNumber * 31 + date.Year * 53));
+                var random = new Random(unchecked(GameRandom.StableHash(p.Name) + p.JerseyNumber * 31 + date.Year * 53));
                 float bias = (float)(random.NextDouble() * 2 - 1) * error;
                 return Ability(p) + bias - p.TrainingFatigue * 0.16f + (Futures?.PromotionBonus(p, date) ?? 0f) + (previous.Contains(p) ? 1.6f : 0f) +
                     (youth && p.Age <= 24 ? 2.5f : 0f) + (p == requested ? (promote ? 4f : -4f) : 0f);

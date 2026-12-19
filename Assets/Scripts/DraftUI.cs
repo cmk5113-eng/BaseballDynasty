@@ -120,7 +120,7 @@ namespace BaseballDynasty
             delegateButton.interactable = draft.IsOwnTurn;
             var pass = RuntimeUI.Button(rail.transform, "이번 순번 패스", _panel2, _white,
                 new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.08f), Vector2.zero, Vector2.zero,
-                () => ShowConfirmModal("지명권 포기", "이번 순번을 사용하지 않겠습니까?", "패스", () => { draft.PassOwn(); ShowDraftMarket(); }));
+                () => ShowConfirmModal("지명권 포기", "이번 순번을 사용하지 않겠습니까?", "패스", () => { draft.PassOwn(); ShowDraftMarket(); AutoSaveAfterDraft(); }));
             pass.GetComponentInChildren<Text>().fontSize = 19;
             pass.interactable = draft.IsOwnTurn;
         }
@@ -128,7 +128,7 @@ namespace BaseballDynasty
         private void ConfirmDraftDelegation()
         {
             ShowConfirmModal("드래프트 위임", "남은 순번은 단장이 평가와 포지션 수요를 바탕으로 지명합니다.\n계약금은 신인 계약 화면에서 직접 승인합니다.", "일임",
-                () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); ShowDraftMarket(); });
+                () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); ShowDraftMarket(); AutoSaveAfterDraft(); });
         }
 
         private void ShowDraftProspect(DraftProspect c)
@@ -165,6 +165,7 @@ namespace BaseballDynasty
                         string error = draft.SelectOwn(c);
                         ShowDraftMarket();
                         if (error != null) ShowModal("지명 불가", error, "확인");
+                        else AutoSaveAfterDraft();
                     }));
             pick.interactable = draft.IsOwnTurn;
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
