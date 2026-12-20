@@ -9,10 +9,11 @@ namespace BaseballDynasty
     {
         private void ResetSessionNavigation()
         {
-            _newsFilter = _newsPage = 0;
+            _newsFilter = _newsPage = _newsClubId = 0;
+            _scoutingMarket = 7; _scoutingPage = _scoutingType = 0; _scoutingSearch = "";
             _rosterLevel = RosterLevel.FirstTeam;
             _leagueSeasonIndex = _session.League.Seasons.Count - 1;
-            _leagueTab = 0; _leagueMonth = 0; _leagueOwnOnly = false; _viewFutures = false;
+            _leagueTab = 0; _leagueMonth = 0; _leagueSchedulePage = 0; _leagueOwnOnly = false; _viewFutures = false;
             _draftFilter = 0; _faFilter = 0; _faCandidate = null; _faDraft = null; _faProtected.Clear();
             _tradeClubIndex = 0; _tradeSent.Clear(); _tradeReceived.Clear();
             _businessTab = 0; _medicalHistory = false;
@@ -61,7 +62,7 @@ namespace BaseballDynasty
 
         private void ShowSaveCenter(bool fromTitle)
         {
-            var dialog = RosterDialog("SaveCenter", 0.09f, 0.06f);
+            var dialog = fromTitle ? RosterDialog("SaveCenter", 0.09f, 0.06f) : CreateWorkspacePage(MainSection.Settings, 0, "SaveCenter", "설정");
             TradeLabel(dialog.transform, "저장 및 불러오기", 40, _white, 0.045f, 0.91f, 0.95f, 0.98f, true);
             string sub = fromTitle || _session == null ? "저장된 구단을 선택해 이어서 운영하세요." :
                 _session.ClubName + "  ·  " + FormatDate(_session.Calendar.CurrentDate) + "  ·  현재 진행을 수동 저장할 수 있습니다.";
@@ -113,8 +114,8 @@ namespace BaseballDynasty
             }
             TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 17, _muted,
                 fromTitle || _session == null ? 0.045f : 0.42f, 0.035f, 0.77f, 0.105f);
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, CloseModal);
+            RuntimeUI.Button(dialog.transform, fromTitle ? "닫기" : "홈", _panel2, _white,
+                new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, fromTitle ? (Action)CloseModal : ShowHome);
         }
         private void SaveAndReturnToTitle()
         {

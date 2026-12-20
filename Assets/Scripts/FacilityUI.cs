@@ -19,15 +19,7 @@ namespace BaseballDynasty
                 new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정 / 리그", 0.30f, false, OpenLeague);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, true, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Club, 3);
 
             var top = RuntimeUI.Panel(_screen.transform, "FacilitiesTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);

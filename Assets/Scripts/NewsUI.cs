@@ -7,23 +7,32 @@ namespace BaseballDynasty
 {
     public sealed partial class BaseballDynastyApp
     {
-        private int _newsFilter, _newsPage;
+        private int _newsFilter, _newsPage, _newsClubId;
         private static string NewsPreview(string value, int limit = 88)
         {
             value = (value ?? "").Replace("\n", " · ");
             return value.Length <= limit ? value : value.Substring(0, limit) + "…";
         }
-        private void DrawHomeNews(Transform parent)
+        private void ShowNews()
+        {
+            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
+            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
+            var page = CreateWorkspacePage(MainSection.News, _newsFilter, "NewsPage", "뉴스");
+            TradeLabel(page.transform, NavigationCatalog.Sections(MainSection.News)[_newsFilter], 36, _white, .04f, .89f, .96f, .98f, true);
+            DrawNewsFeed(page.transform);
+        }
+        private void DrawNewsFeed(Transform parent)
         {
             var newsroom = _session.Newsroom;
-            string[] filters = { "전체", "구단", "리그", "이적시장" };
-            for (int i = 0; i < filters.Length; i++)
+            if (_newsFilter == 2)
             {
-                int index = i;
-                var x = .04f + i * .148f;
-                RuntimeUI.Button(parent, filters[i], _newsFilter == i ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, .805f), new Vector2(x + .138f, .867f), Vector2.zero, Vector2.zero,
-                    () => { _newsFilter = index; _newsPage = 0; ShowHome(); });
+                var clubs = _session.League.Clubs;
+                _newsClubId = Mathf.Clamp(_newsClubId, 0, clubs.Count - 1);
+                RuntimeUI.Button(parent, "◀", _panel2, _white, new Vector2(.04f, .805f), new Vector2(.12f, .867f), Vector2.zero, Vector2.zero,
+                    () => { _newsClubId = (_newsClubId + clubs.Count - 1) % clubs.Count; _newsPage = 0; ShowNews(); });
+                TradeLabel(parent, LeagueName(clubs[_newsClubId]), 24, _white, .14f, .805f, .49f, .867f, true);
+                RuntimeUI.Button(parent, "▶", _panel2, _white, new Vector2(.51f, .805f), new Vector2(.59f, .867f), Vector2.zero, Vector2.zero,
+                    () => { _newsClubId = (_newsClubId + 1) % clubs.Count; _newsPage = 0; ShowNews(); });
             }
             RuntimeUI.Button(parent, "구단 대응 " + newsroom.Decisions.Count(d => d.Pending) + "건", newsroom.Pending == null ? _panel2 : _session.ClubColor, _white,
                 new Vector2(.65f, .805f), new Vector2(.96f, .867f), Vector2.zero, Vector2.zero, ShowNewsDecisions);
@@ -33,14 +42,15 @@ namespace BaseballDynasty
             if (pending != null)
                 RuntimeUI.Button(parent, "대응 필요 · " + pending.Title + " (" + pending.Deadline.ToString("M/d") + "까지)", _session.ClubColor, _white,
                     new Vector2(.04f, .677f), new Vector2(.96f, .744f), Vector2.zero, Vector2.zero, () => ShowNewsDecision(pending));
-            var articles = newsroom.Articles.Where(a => _newsFilter == 0 || _newsFilter == 1 && a.OwnRelated ||
-                _newsFilter == 2 && a.Category == NewsCategory.League && !a.Internal ||
-                _newsFilter == 3 && a.Category == NewsCategory.Market).OrderByDescending(a => a.Date).ThenByDescending(a => a.Id).ToList();
+            var articles = newsroom.Articles.Where(a => _newsFilter == 0 ||
+                (_newsFilter == 1 && (a.OwnRelated || a.ClubId == 0)) ||
+                (_newsFilter == 2 && (!a.Internal || _newsClubId == 0) && (a.ClubId == _newsClubId || (a.Game != null && a.Game.Involves(_newsClubId)))) ||
+                (_newsFilter == 3 && a.Category == NewsCategory.League && !a.Internal)).OrderByDescending(a => a.Date).ThenByDescending(a => a.Id).ToList();
             int pageCount = Math.Max(1, (articles.Count + 34) / 35);
             _newsPage = Mathf.Clamp(_newsPage, 0, pageCount - 1);
             articles = articles.Skip(_newsPage * 35).Take(35).ToList();
-            var prev = RuntimeUI.Button(parent, "이전", _panel2, _white, new Vector2(.04f, .005f), new Vector2(.20f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage--; ShowHome(); });
-            var next = RuntimeUI.Button(parent, "다음", _panel2, _white, new Vector2(.80f, .005f), new Vector2(.96f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage++; ShowHome(); });
+            var prev = RuntimeUI.Button(parent, "이전", _panel2, _white, new Vector2(.04f, .005f), new Vector2(.20f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage--; ShowNews(); });
+            var next = RuntimeUI.Button(parent, "다음", _panel2, _white, new Vector2(.80f, .005f), new Vector2(.96f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage++; ShowNews(); });
             prev.interactable = _newsPage > 0; next.interactable = _newsPage + 1 < pageCount;
             TradeLabel(parent, (_newsPage + 1) + " / " + pageCount, 18, _muted, .43f, .005f, .65f, .055f);
             var content = RuntimeUI.ScrollArea(parent, "NewsRows", new Vector2(.04f, .065f), new Vector2(.96f, pending == null ? .744f : .667f),
@@ -79,7 +89,7 @@ namespace BaseballDynasty
                 RuntimeUI.Button(dialog.transform, "경기 기록", _panel2, _white, new Vector2(.32f, .035f), new Vector2(.57f, .14f),
                     Vector2.zero, Vector2.zero, () => ShowBoxScore(article.Game));
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.74f, .035f), new Vector2(.96f, .14f),
-                Vector2.zero, Vector2.zero, ShowHome);
+                Vector2.zero, Vector2.zero, ShowNews);
         }
 
         private void ShowNewsDecisions()
@@ -100,7 +110,7 @@ namespace BaseballDynasty
             }
             if (entries.Count == 0) TradeLabel(content, "아직 발생한 대응 이슈가 없습니다.", 23, _muted, .02f, .82f, .98f, .97f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.75f, .035f), new Vector2(.965f, .11f),
-                Vector2.zero, Vector2.zero, ShowHome);
+                Vector2.zero, Vector2.zero, ShowNews);
         }
 
         private void ShowNewsDecision(NewsDecision decision, string notice = "")
@@ -146,7 +156,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "대응 기록", _panel2, _white, new Vector2(.035f, .035f), new Vector2(.24f, .11f),
                 Vector2.zero, Vector2.zero, ShowNewsDecisions);
             RuntimeUI.Button(dialog.transform, "홈으로", _panel2, _white, new Vector2(.75f, .035f), new Vector2(.965f, .11f),
-                Vector2.zero, Vector2.zero, ShowHome);
+                Vector2.zero, Vector2.zero, ShowNews);
         }
     }
 }

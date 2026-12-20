@@ -477,10 +477,10 @@ namespace BaseballDynasty
         {
             ShowModal("구단주 운영 안내",
                 "1. 새 구단을 창단하고 난이도를 선택합니다.\n" +
-                "2. 홈의 뉴스와 구단 현황에서 선수단·모기업 목표를 확인합니다.\n" +
-                "3. 프런트, 이적시장, 육성, 재무 및 사업 센터에서 운영을 결정합니다. 감독이 경기와 선수 기용을 맡습니다.\n" +
+                "2. 뉴스(N)에서 소식을, 홈(H)에서 경기·주요 일정·만료 계약을 확인합니다. 구단(C)에서 모기업 목표를 확인합니다.\n" +
+                "3. 구단(C)·선수단(T)에서 경영을 결정하고, 검색(F)과 리그(L)에서 선수와 기록을 살펴봅니다. 감독이 경기를 맡습니다.\n" +
                 "4. 진행 버튼으로 다음 월간 또는 주요 일정까지 이동합니다. 드래프트 중에는 남은 지명을 마쳐야 합니다.\n" +
-                "5. 일정 진행과 드래프트 후 자동 저장됩니다. 다른 운영 변경은 저장 슬롯에서 수동 저장하세요.\n" +
+                "5. 일정 진행과 드래프트 후 자동 저장됩니다. 다른 운영 변경은 설정(O)에서 수동 저장하세요.\n" +
                 "알파 버전은 개발 중인 밸런스를 포함합니다. 중요한 구단 기록은 수동 슬롯에 별도로 보관하세요.",
                 "확인");
         }
@@ -611,71 +611,8 @@ namespace BaseballDynasty
 
         private void ShowHome()
         {
-            ClearScreen();
-            if (_session == null)
-                _session = new GameSession();
-
-            var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
-                new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, true, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
-
-            var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
-                new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(top.transform, $"{_session.Calendar.CurrentDate.Year} 시즌  ·  {_session.Calendar.GetPhaseLabel()}",
-                26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
-                TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
-
-            var main = RuntimeUI.Panel(_screen.transform, "Main", _bg,
-                new Vector2(0.16f, 0), new Vector2(0.76f, 0.91f), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(main.transform, "뉴스 피드", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.04f, 0.87f), new Vector2(0.50f, 0.97f), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Button(main.transform, "사업 센터", _panel2, _white,
-                new Vector2(0.50f, 0.885f), new Vector2(0.72f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
-            RuntimeUI.Button(main.transform, "리그 센터", _session.ClubColor, _white,
-                new Vector2(0.73f, 0.885f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero, OpenLeague);
-
-            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
-            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
-            DrawHomeNews(main.transform);
-
-            var right = RuntimeUI.Panel(_screen.transform, "RightRail", new Color(0.040f, 0.052f, 0.076f, 1f),
-                new Vector2(0.76f, 0), Vector2.one, Vector2.zero, Vector2.zero);
-
-            AddNextScheduleCard(right.transform);
-            AddSeasonProgressCard(right.transform);
-
-            RuntimeUI.Button(right.transform, "다음 진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.08f, 0.145f), new Vector2(0.92f, 0.215f), Vector2.zero, Vector2.zero, AdvanceSchedule);
-
-            RuntimeUI.Button(right.transform, "전체 일정 보기", _panel2, _white,
-                new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.13f), Vector2.zero, Vector2.zero, ShowSchedule);
+            if (_session == null) _session = new GameSession();
+            DrawDashboard();
         }
 
         private void ShowClubStatus()
@@ -692,15 +629,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, true, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Club, 0);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -790,15 +719,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, true, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Club, 2);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -921,15 +842,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Roster, 4);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1006,15 +919,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Roster, 4);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1200,15 +1105,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, true, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Roster, 4);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1430,15 +1327,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, true, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Club, 1);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1524,15 +1413,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, true, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Club, 1);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -1898,15 +1779,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, _rosterLevel == RosterLevel.FirstTeam, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, _rosterLevel == RosterLevel.SecondTeam, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정", 0.30f, false, ShowSchedule);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.Roster, _rosterLevel == RosterLevel.FirstTeam ? 0 : 1);
 
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
@@ -2112,16 +1985,6 @@ namespace BaseballDynasty
                 new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, () => ShowRoster());
         }
 
-        private void AddNav(Transform parent, string title, float y, bool active, Action onClick)
-        {
-            var bg = active ? new Color(_accent.r, _accent.g, _accent.b, 0.95f) : Color.clear;
-            var button = RuntimeUI.Button(parent, title, bg, active ? Color.white : _muted,
-                new Vector2(0.06f, y), new Vector2(0.94f, y + 0.065f), Vector2.zero, Vector2.zero, onClick);
-            button.GetComponentInChildren<Text>().alignment = TextAnchor.MiddleLeft;
-            button.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(20, 0);
-            // 시설 메뉴 아래 남는 슬롯: 모든 주요 구단 화면에서 저장 센터 접근.
-            if (title == "시설" && _session != null) AddNav(parent, "저장 / 불러오기", 0.06f, false, () => ShowSaveCenter(false));
-        }
 
         private void AddNewsCard(Transform parent, float y, string tag, string headline, string body)
         {
@@ -2228,9 +2091,9 @@ namespace BaseballDynasty
             }
             bool showAwards = milestone.Phase == SeasonPhase.Awards || leagueReport.AwardsPublished;
             bool showPlayoffs = milestone.Phase == SeasonPhase.PostSeason || leagueReport.PostseasonGames > 0 || leagueReport.TiebreakGames > 0;
-            if (showAwards || showPlayoffs || leagueReport.OwnGames > 0 || leagueReport.OwnFuturesGames > 0)
+            if (showAwards || showPlayoffs)
             {
-                _viewFutures = !showAwards && !showPlayoffs && leagueReport.OwnGames == 0;
+                _viewFutures = false;
                 _leagueSeasonIndex = _session.League.Seasons.Count - 1;
                 _leagueTab = showAwards ? 5 : showPlayoffs ? 4 : 0;
                 ShowLeague();

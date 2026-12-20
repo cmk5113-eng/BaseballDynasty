@@ -17,7 +17,7 @@ namespace BaseballDynasty
             var history = medical.History.Where(e => e.ClubIdAtInjury == 0 || medical.CurrentClubId(e.Player) == 0)
                 .OrderByDescending(e => e.Start).ToList();
             var rows = _medicalHistory ? history : active;
-            var dialog = RosterDialog("MedicalCenter", 0.10f, 0.07f);
+            var dialog = CreateWorkspacePage(MainSection.Roster, 3, "MedicalCenter", "선수단 / 메디컬");
             TradeLabel(dialog.transform, "메디컬센터", 36, _white, 0.04f, 0.91f, 0.96f, 0.98f, true);
             var director = _session.Staff.GetByRole(StaffRole.MedicalDirector);
             TradeLabel(dialog.transform, FormatDate(date) + "  ·  시설 Lv." + _session.Facilities.LevelAt(FacilityKind.Medical, date) +
@@ -51,8 +51,8 @@ namespace BaseballDynasty
                     e.Diagnosis + " / " + InjuryData.SeverityLabel(e.Severity), e.Start.ToString("yy/M/d"),
                     (e.ActualReturn ?? e.ExpectedReturn).ToString("yy/M/d"), state, InjuryData.PlanLabel(e.Plan) }, bounds, false, unavailable ? MedicalWarning : _white);
             }
-            RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
-                new Vector2(0.79f, 0.025f), new Vector2(0.96f, 0.095f), Vector2.zero, Vector2.zero, CloseModal);
+            RuntimeUI.Button(dialog.transform, "1군", _session.ClubColor, _white,
+                new Vector2(0.79f, 0.025f), new Vector2(0.96f, 0.095f), Vector2.zero, Vector2.zero, () => SetRosterLevel(RosterLevel.FirstTeam));
         }
 
         private void ShowInjuryDetail(InjuryEpisode episode)

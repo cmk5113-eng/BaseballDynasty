@@ -10,24 +10,25 @@ namespace BaseballDynasty
         private string _scoutingSearch = "";
         private void OpenScoutingCenter()
         {
-            _scoutingMarket = 1; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = "";
+            _scoutingMarket = 7; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = "";
             ShowScoutingCenter();
         }
         private void ShowScoutingCenter()
         {
             var s = _session; var data = s.Scouting; var date = s.Calendar.CurrentDate;
-            var dialog = RosterDialog("ScoutingCenter", .065f, .045f);
+            var dialog = CreateWorkspacePage(MainSection.Search, -1, "ScoutingCenter", "검색");
             TradeLabel(dialog.transform, "스카우팅 · 전력분석 센터", 37, _white, .035f, .91f, .965f, .985f, true);
             var scout = s.Staff.GetByRole(StaffRole.ScoutingDirector);
             var analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector);
             TradeLabel(dialog.transform, "스카우트: " + (scout?.Name ?? "공석") + " / 분석: " + (analyst?.Name ?? "공석")
                 + "  ·  이번 달 관찰 " + data.Used(date) + "/" + ScoutingData.MonthlyCapacity(s) + "회  ·  관심 " + data.Watchlist.Count + "/50",
                 22, _muted, .035f, .855f, .965f, .91f);
-            for (int i = 0; i < ScoutingData.Markets.Length; i++)
+            int[] markets = { 7, 0, 1, 2, 3, 4, 5, 6 };
+            for (int i = 0; i < markets.Length; i++)
             {
-                int tab = i; float x = .035f + i * .133f;
-                RuntimeUI.Button(dialog.transform, ScoutingData.Markets[i], tab == _scoutingMarket ? s.ClubColor : _panel2, _white,
-                    new Vector2(x, .77f), new Vector2(x + .126f, .845f), Vector2.zero, Vector2.zero,
+                int tab = markets[i]; float width = .93f / markets.Length; float x = .035f + i * width;
+                RuntimeUI.Button(dialog.transform, tab == 7 ? "전체" : ScoutingData.Markets[tab], tab == _scoutingMarket ? s.ClubColor : _panel2, _white,
+                    new Vector2(x, .77f), new Vector2(x + width - .008f, .845f), Vector2.zero, Vector2.zero,
                     () => { _scoutingMarket = tab; _scoutingPage = 0; ShowScoutingCenter(); });
             }
             var search = RuntimeUI.Input(dialog.transform, "이름 / 포지션 / 소속", new Vector2(.035f, .69f), new Vector2(.34f, .755f), Vector2.zero, Vector2.zero);
@@ -42,7 +43,7 @@ namespace BaseballDynasty
                     new Vector2(x, .69f), new Vector2(x + .098f, .755f), Vector2.zero, Vector2.zero,
                     () => { _scoutingType = type; _scoutingPage = 0; ShowScoutingCenter(); });
             }
-            var targets = data.Targets(s, _scoutingMarket)
+            var targets = (_scoutingMarket == 7 ? ScoutingData.ActiveTargets(s).GroupBy(t => t.Player).Select(g => g.First()) : data.Targets(s, _scoutingMarket))
                 .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) &&
                     (string.IsNullOrEmpty(_scoutingSearch) || (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source).IndexOf(_scoutingSearch, StringComparison.OrdinalIgnoreCase) >= 0))
                 .OrderByDescending(t => data.IsWatched(t.Player)).ThenBy(t => t.Player.Name).ToList();
@@ -69,7 +70,7 @@ namespace BaseballDynasty
                 () => { _scoutingPage++; ShowScoutingCenter(); });
             prev.interactable = _scoutingPage > 0; next.interactable = _scoutingPage + 1 < pages;
             TradeLabel(dialog.transform, "선수를 눌러 관찰 · 관심 등록 · 성적 분석", 19, _muted, .35f, .025f, .77f, .09f);
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .09f), Vector2.zero, Vector2.zero, CloseModal);
+            RuntimeUI.Button(dialog.transform, "홈", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .09f), Vector2.zero, Vector2.zero, ShowHome);
         }
         private void ShowScoutingDetail(ScoutTarget target, string notice = "")
         {

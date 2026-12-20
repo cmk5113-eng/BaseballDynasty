@@ -10,7 +10,7 @@ namespace BaseballDynasty
     {
         private int _leagueTab;
         private int _leagueSeasonIndex;
-        private int _leagueMonth;
+        private int _leagueMonth, _leagueSchedulePage;
         private bool _leagueOwnOnly;
         private bool _viewFutures;
         private bool _advancedLeagueStats;
@@ -27,7 +27,7 @@ namespace BaseballDynasty
         {
             _viewFutures = false;
             _leagueSeasonIndex = _session.League.Seasons.Count - 1;
-            _leagueTab = 1; _leagueMonth = 0;
+            _leagueTab = 1; _leagueMonth = 0; _leagueSchedulePage = 0; _leagueOwnOnly = true;
             ShowLeague();
         }
 
@@ -52,22 +52,14 @@ namespace BaseballDynasty
                 new Vector2(0.08f, 0.88f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(sidebar.transform, _session.ClubName, 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.30f, 0.88f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-            AddNav(sidebar.transform, "홈 / 뉴스피드", 0.78f, false, ShowHome);
-            AddNav(sidebar.transform, "구단 현황", 0.70f, false, ShowClubStatus);
-            AddNav(sidebar.transform, "프런트", 0.62f, false, ShowFrontOffice);
-            AddNav(sidebar.transform, "선수단", 0.54f, false, () => SetRosterLevel(RosterLevel.FirstTeam));
-            AddNav(sidebar.transform, "이적시장", 0.46f, false, ShowTransferMarket);
-            AddNav(sidebar.transform, "육성 / 2군", 0.38f, false, () => SetRosterLevel(RosterLevel.SecondTeam));
-            AddNav(sidebar.transform, "일정 / 리그", 0.30f, true, OpenLeague);
-            AddNav(sidebar.transform, "재무 / 사업", 0.22f, false, ShowFinance);
-            AddNav(sidebar.transform, "시설", 0.14f, false, ShowFacilities);
+            DrawMainNavigation(sidebar.transform, MainSection.League, LeagueNavigationIndex());
 
             var top = RuntimeUI.Panel(_screen.transform, "LeagueTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, _viewFutures ? "퓨처스리그" : "리그 센터", 28, _white, 0.03f, 0, 0.23f, 1, true);
             RuntimeUI.Button(top.transform, _viewFutures ? "1군 리그" : "퓨처스리그", _panel2, _white,
                 new Vector2(0.23f, 0.16f), new Vector2(0.395f, 0.84f), Vector2.zero, Vector2.zero,
-                () => { _viewFutures = !_viewFutures; _leagueTab = 0; _leagueMonth = 0; _leagueOwnOnly = false; ShowLeague(); });
+                () => { _viewFutures = !_viewFutures; _leagueTab = 0; _leagueMonth = 0; _leagueSchedulePage = 0; _leagueOwnOnly = false; ShowLeague(); });
             TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, 0.40f, 0, 0.74f, 1);
             RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, _white,
                 new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
@@ -77,24 +69,50 @@ namespace BaseballDynasty
             TradeLabel(main.transform, LatestTeamSummary(season), 23, _muted, 0.035f, 0.83f, 0.72f, 0.89f);
             var previous = RuntimeUI.Button(main.transform, "◀", _panel2, _white,
                 new Vector2(0.64f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero,
-                () => { _leagueSeasonIndex--; ShowLeague(); });
+                () => { _leagueSeasonIndex--; _leagueSchedulePage = 0; ShowLeague(); });
             previous.interactable = _leagueSeasonIndex > 0;
             var next = RuntimeUI.Button(main.transform, "▶", _panel2, _white,
                 new Vector2(0.71f, 0.89f), new Vector2(0.77f, 0.96f), Vector2.zero, Vector2.zero,
-                () => { _leagueSeasonIndex++; ShowLeague(); });
+                () => { _leagueSeasonIndex++; _leagueSchedulePage = 0; ShowLeague(); });
             next.interactable = _leagueSeasonIndex < _session.League.Seasons.Count - 1;
             RuntimeUI.Button(main.transform, "주요 일정", _panel2, _white,
                 new Vector2(0.79f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowSeasonMilestones);
 
-            string[] tabs = _viewFutures ? new[] { "권역 순위", "우리 경기", "타자 기록", "투수 기록", "유망주" } : new[] { "팀 순위", "우리 경기", "타자 기록", "투수 기록", "가을야구", "시상식", "국제대회" };
+            int group = LeagueNavigationIndex();
+            string[] tabs;
+            int[] indices;
+            if (group == 0)
+            {
+                tabs = _viewFutures ? new[] { "정규시즌", "전체 경기 / 우리 경기" } : new[] { "정규시즌", "포스트시즌", "전체 경기 / 우리 경기" };
+                indices = _viewFutures ? new[] { 1, -1 } : new[] { 1, 4, -1 };
+            }
+            else if (group == 1) { tabs = new[] { _viewFutures ? "권역 순위" : "정규시즌 팀 순위" }; indices = new[] { 0 }; }
+            else if (group == 2)
+            {
+                tabs = _viewFutures ? new[] { "타자 기록", "투수 기록", "유망주" } : new[] { "타자 기록", "투수 기록" };
+                indices = _viewFutures ? new[] { 2, 3, 4 } : new[] { 2, 3 };
+            }
+            else
+            {
+                tabs = new[] { "시즌별 수상자", "시즌별 팀기록", "국제대회", "통산 기록" };
+                indices = new[] { 5, 7, 6, -2 };
+            }
             for (int i = 0; i < tabs.Length; i++)
             {
-                int index = i; float width = 0.93f / tabs.Length; float x = 0.035f + i * width;
-                RuntimeUI.Button(main.transform, tabs[i], _leagueTab == i ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, 0.74f), new Vector2(x + width - 0.01f, 0.82f), Vector2.zero, Vector2.zero,
-                    () => { _leagueTab = index; ShowLeague(); });
+                int index = indices[i]; float width = .93f / tabs.Length; float x = .035f + i * width;
+                string label = index == -1 ? (_leagueOwnOnly ? "우리 경기 ▾" : "전체 경기 ▾") : tabs[i];
+                var button = RuntimeUI.Button(main.transform, label, _leagueTab == index ? _session.ClubColor : _panel2, _white,
+                    new Vector2(x, .74f), new Vector2(x + width - .01f, .82f), Vector2.zero, Vector2.zero,
+                    () =>
+                    {
+                        if (index == -2) { OpenCareerCenter(); return; }
+                        if (index == -1) { _leagueOwnOnly = !_leagueOwnOnly; _leagueTab = 1; _leagueSchedulePage = 0; }
+                        else _leagueTab = index;
+                        ShowLeague();
+                    });
+                button.GetComponentInChildren<Text>().fontSize = 23;
             }
-            if (_leagueTab == 0) DrawStandings(main.transform, season);
+            if (_leagueTab == 0 || _leagueTab == 7) DrawStandings(main.transform, season);
             else if (_leagueTab == 1) DrawLeagueGames(main.transform, season);
             else if (_leagueTab == 2) DrawStatistics(main.transform, season, false);
             else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
@@ -162,28 +180,47 @@ namespace BaseballDynasty
                 int month = value;
                 var button = RuntimeUI.Button(parent, month == 0 ? "전체" : month + "월", _leagueMonth == month ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.66f), new Vector2(x + 0.083f, 0.718f), Vector2.zero, Vector2.zero,
-                    () => { _leagueMonth = month; ShowLeague(); });
+                    () => { _leagueMonth = month; _leagueSchedulePage = 0; ShowLeague(); });
                 button.GetComponentInChildren<Text>().fontSize = 21;
                 x += 0.09f;
             }
-            var games = season.OwnGames.Where(g => _leagueMonth == 0 || g.Date.Month == _leagueMonth).ToList();
+            var games = (_leagueOwnOnly ? season.OwnGames : season.Schedule.AsEnumerable()).Where(g => _leagueMonth == 0 || g.Date.Month == _leagueMonth).ToList();
             // 진행한 경기는 산하 월간 전적으로 집계하고, 미래 경기는 날짜순 유지한다.
             if (_leagueMonth == 0) games = games.OrderBy(g => g.Played ? 0 : 1).ThenBy(g => g.Played ? -g.Date.Ticks : g.Date.Ticks).ToList();
             var played = games.Where(g => g.Played).ToList();
-            TradeLabel(parent, played.Count(g => g.ResultFor(0) > 0) + "승 " + played.Count(g => g.ResultFor(0) < 0) + "패 " +
-                played.Count(g => g.ResultFor(0) == 0) + "무", 22, _green, 0.77f, 0.66f, 0.965f, 0.718f, true);
-            string[] heads = { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중" };
-            float[] bounds = { 0, .13f, .36f, .46f, .60f, .69f, .82f, 1f };
-            var content = LeagueTable(parent, heads, bounds, games.Count, 0.65f);
+            string summary = _leagueOwnOnly ? played.Count(g => g.ResultFor(0) > 0) + "승 " + played.Count(g => g.ResultFor(0) < 0) + "패 " +
+                played.Count(g => g.ResultFor(0) == 0) + "무" : played.Count + " / " + games.Count + "경기";
+            TradeLabel(parent, summary, 22, _green, .77f, .66f, .965f, .718f, true);
+            string[] heads = _leagueOwnOnly
+                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중" }
+                : new[] { "일자", "원정", "홈", "스코어 (원정:홈)", "결과", "안타", season.IsFutures ? "비고" : "관중" };
+            float[] bounds = _leagueOwnOnly ? new[] { 0, .13f, .36f, .46f, .60f, .69f, .82f, 1f }
+                : new[] { 0, .10f, .29f, .48f, .64f, .75f, .85f, 1f };
+            const int pageSize = 45;
+            int pages = Math.Max(1, (games.Count + pageSize - 1) / pageSize);
+            _leagueSchedulePage = Mathf.Clamp(_leagueSchedulePage, 0, pages - 1);
+            var previous = RuntimeUI.Button(parent, "이전", _panel2, _white, new Vector2(.035f, .006f), new Vector2(.18f, .049f),
+                Vector2.zero, Vector2.zero, () => { _leagueSchedulePage--; ShowLeague(); });
+            previous.interactable = _leagueSchedulePage > 0;
+            var nextPage = RuntimeUI.Button(parent, "다음", _panel2, _white, new Vector2(.82f, .006f), new Vector2(.965f, .049f),
+                Vector2.zero, Vector2.zero, () => { _leagueSchedulePage++; ShowLeague(); });
+            nextPage.interactable = _leagueSchedulePage + 1 < pages;
+            TradeLabel(parent, (_leagueSchedulePage + 1) + " / " + pages + "쪽", 19, _muted, .43f, .006f, .62f, .049f);
+            games = games.Skip(_leagueSchedulePage * pageSize).Take(pageSize).ToList();
+            var content = LeagueTable(parent, heads, bounds, games.Count, .65f);
             for (int i = 0; i < games.Count; i++)
             {
                 var g = games[i]; bool home = g.Home.Id == 0;
-                string score = g.Played ? (home ? g.HomeRuns + " : " + g.AwayRuns : g.AwayRuns + " : " + g.HomeRuns) : "예정";
-                string result = !g.Played ? "-" : g.ResultFor(0) > 0 ? "승" : g.ResultFor(0) < 0 ? "패" : "무";
-                string[] values = { g.Date.ToString("MM.dd"), LeagueName(home ? g.Away : g.Home), home ? "홈" : "원정", score, result,
-                    g.Played ? (home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
+                bool own = g.Involves(0);
+                string score = g.Played ? (_leagueOwnOnly && home ? g.HomeRuns + " : " + g.AwayRuns : g.AwayRuns + " : " + g.HomeRuns) : "예정";
+                string result = !g.Played ? "-" : _leagueOwnOnly
+                    ? (g.ResultFor(0) > 0 ? "승" : g.ResultFor(0) < 0 ? "패" : "무")
+                    : (g.HomeRuns == g.AwayRuns ? "무" : g.HomeRuns > g.AwayRuns ? "홈 승" : "원정 승");
+                string[] values = { g.Date.ToString("MM.dd"), LeagueName(_leagueOwnOnly && home ? g.Away : _leagueOwnOnly ? g.Home : g.Away),
+                    _leagueOwnOnly ? (home ? "홈" : "원정") : LeagueName(g.Home), score, result,
+                    g.Played ? (_leagueOwnOnly && home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
                     g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : "") };
-                var row = LeagueRow(content, i, g.Played && g.ResultFor(0) > 0, g.Played ? (Action)(() => ShowBoxScore(g)) : null);
+                var row = LeagueRow(content, i, own && (!_leagueOwnOnly || (g.Played && g.ResultFor(0) > 0)), g.Played ? (Action)(() => ShowBoxScore(g)) : null);
                 LeagueColumns(row.transform, values, bounds);
             }
         }
