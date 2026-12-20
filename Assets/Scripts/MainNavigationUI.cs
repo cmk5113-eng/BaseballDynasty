@@ -19,7 +19,7 @@ namespace BaseballDynasty
             MainSection.Club => new[] { "구단정보", "프런트", "재정", "시설", "사업" },
             MainSection.Roster => new[] { "1군", "2군", "훈련", "메디컬", "선수수급", "라인업", "전력분석실" },
             MainSection.League => new[] { "일정", "팀순위", "선수순위", "기록실", "명예의 전당" },
-            MainSection.Settings => new[] { "저장 / 불러오기" },
+            MainSection.Settings => new[] { "저장 / 불러오기", "튜토리얼 및 도움말" },
             _ => Array.Empty<string>()
         };
 
@@ -103,7 +103,7 @@ namespace BaseballDynasty
                         case 4: ShowHallOfFame(); break;
                     }
                     break;
-                case MainSection.Settings: ShowSaveCenter(false); break;
+                case MainSection.Settings: if (index == 1) ShowTutorialHelp(); else ShowSaveCenter(false); break;
             }
         }
 

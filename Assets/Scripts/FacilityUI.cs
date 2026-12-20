@@ -11,6 +11,7 @@ namespace BaseballDynasty
         {
             ClearScreen();
             if (_session == null) _session = new GameSession();
+            RecordTutorial(TutorialAction.Facilities);
             var facilities = _session.Facilities;
             var date = _session.Calendar.CurrentDate;
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),

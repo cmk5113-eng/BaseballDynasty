@@ -11,6 +11,7 @@ namespace BaseballDynasty
             var s = _session; var d = s.RosterManagement.Development;
             var players = RosterManagement.Players(s.Roster).OrderBy(p => p.Age).ThenBy(p => p.Name).ToList();
             var dialog = CreateWorkspacePage(MainSection.Roster, 2, "DevelopmentCenter", "선수단 / 훈련");
+            if (players.Count == 0) RecordTutorial(TutorialAction.Training);
             TradeLabel(dialog.transform, "선수 육성 센터", 36, _white, .035f, .91f, .965f, .985f, true);
             TradeLabel(dialog.transform, "육성팀의 개인별 훈련 강도 요청 · 피로가 매우 높으면 자동 회복 · 기량은 등급으로만 표시", 21, _muted, .035f, .83f, .965f, .91f);
             float[] bounds = { 0f, .20f, .32f, .46f, .62f, .78f, 1f };
@@ -18,6 +19,7 @@ namespace BaseballDynasty
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i]; var row = LeagueRow(content, i, false, () => ShowDevelopmentProgram(p));
+                if (i == 0) row.name = "TutorialTrainingFirst";
                 LeagueColumns(row.transform, new[] { p.Name, p.Age.ToString(), s.Roster.FirstTeam.Contains(p) ? "1군" : "2군",
                     RosterManagement.FocusLabel(p), DevelopmentData.Label(d.Requested(p)), RosterManagement.ConditionLabel(p) }, bounds);
             }
@@ -27,6 +29,7 @@ namespace BaseballDynasty
         {
             var s = _session; var roster = s.RosterManagement; if (!roster.Owns(p)) { OpenDevelopmentCenter(); return; }
             var d = roster.Development; var dialog = RosterDialog("DevelopmentProgram", .08f, .06f);
+            RecordTutorial(TutorialAction.Training);
             TradeLabel(dialog.transform, p.Name + " · 개인 육성 프로그램", 34, _white, .035f, .91f, .965f, .985f, true);
             TradeLabel(dialog.transform, p.GetVisibleSummary() + " / " + RosterManagement.ConditionLabel(p) + " / 실제 적용: " + DevelopmentData.Label(d.Effective(p)), 22, _muted, .035f, .83f, .965f, .91f);
             var options = new[] { TrainingIntensity.Standard, TrainingIntensity.Intensive, TrainingIntensity.Recovery, TrainingIntensity.Adaptive };

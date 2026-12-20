@@ -26,6 +26,7 @@ namespace BaseballDynasty
             _rivalTab = 0; _rivalFocus = -1;
             _clubhouseTab = 0; _clubhouseFilter = 0; _clubhouseNotice = "";
             _selectedDifficulty = _session.Difficulty; _selectedClubColor = _session.ClubColor;
+            _tutorialNotice = ""; InvalidateTutorialUI();
         }
         private SaveSlotInfo LatestSaveForResume()
         {

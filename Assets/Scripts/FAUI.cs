@@ -25,6 +25,7 @@ namespace BaseballDynasty
         private void ShowFAMarket()
         {
             ClearScreen();
+            RecordTutorial(TutorialAction.FA);
             var market = _session.FreeAgents;
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);

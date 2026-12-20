@@ -193,6 +193,7 @@ namespace BaseballDynasty
             var totals = CareerData.Totals(league, player, null, futures);
             var retired = _session.Career.Retirement(player);
             var dialog = RosterDialog("PlayerCareer", 0.08f, 0.06f);
+            if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.Career);
             TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : ""), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
             TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / 현역·미계약" : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
                 "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate), 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);

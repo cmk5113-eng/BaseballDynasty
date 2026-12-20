@@ -49,6 +49,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Save", BaseballDynastySaveSmokeTest.Run),
             ("Scouting", BaseballDynastyScoutingSmokeTest.Run),
             ("Supply", BaseballDynastySupplySmokeTest.Run),
+            ("Tutorial", BaseballDynastyTutorialSmokeTest.Run),
             ("Venue", BaseballDynastyVenueSmokeTest.Run),
             ("Management lifecycle", BaseballDynastyManagementIntegrationTest.Run),
             ("Save file integrity", BaseballDynastySaveFileIntegrityTest.Run),

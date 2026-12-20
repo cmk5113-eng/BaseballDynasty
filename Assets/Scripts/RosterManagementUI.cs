@@ -107,6 +107,7 @@ namespace BaseballDynasty
         private void ShowRenewalList()
         {
             var dialog = RosterDialog("RenewalList", 0.14f, 0.09f);
+            if (_session.RosterManagement.PendingCount > 0 && _session.Tutorial.Queue(TutorialTip.Renewal)) SaveTutorialProgress();
             TradeLabel(dialog.transform, "비FA 연봉 협상", 36, _white, 0.045f, 0.89f, 0.95f, 0.97f, true);
             TradeLabel(dialog.transform, "1년 계약 갱신 · 직전 시즌 성적 반영 · 3회 거절 후 희망 연봉만 수락 · 개막 시 자동 갱신",
                 22, _muted, 0.045f, 0.82f, 0.95f, 0.89f);

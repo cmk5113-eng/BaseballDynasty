@@ -142,6 +142,7 @@ namespace BaseballDynasty
         public GmDelegation Delegation = new();
         public InternationalData International = new();
         public OwnerProfile Owner = new();
+        public TutorialProgress Tutorial = new();
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -389,6 +390,7 @@ namespace BaseballDynasty
         {
             if (Screen.width != _lastScreenWidth || Screen.height != _lastScreenHeight || Screen.safeArea != _lastSafeArea)
                 UpdateSafeArea();
+            UpdateTutorialUI();
         }
 
         private void UpdateSafeArea()
@@ -427,6 +429,7 @@ namespace BaseballDynasty
 
             _modalLayer.GetComponent<Image>().raycastTarget = false;
             _modalLayer.GetComponent<Image>().color = Color.clear;
+            InvalidateTutorialUI();
         }
 
         private void ShowTitle()
@@ -602,6 +605,7 @@ namespace BaseballDynasty
             _session.ClubColor = _selectedClubColor;
 
             ResetSessionNavigation();
+            _session.Tutorial.Start();
             string saveMessage = AutoSaveReport();
             ShowHome();
             ShowModal("구단 창단 완료",
@@ -711,6 +715,7 @@ namespace BaseballDynasty
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
+            RecordTutorial(TutorialAction.Finance);
 
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
@@ -836,6 +841,7 @@ namespace BaseballDynasty
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
+            RecordTutorial(TutorialAction.Market);
 
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
@@ -1099,6 +1105,7 @@ namespace BaseballDynasty
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
+            RecordTutorial(TutorialAction.Foreign);
 
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
@@ -1334,6 +1341,7 @@ namespace BaseballDynasty
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
+            if (_session.Staff.Members.Count == 0) RecordTutorial(TutorialAction.StaffDetail);
 
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
@@ -1652,6 +1660,7 @@ namespace BaseballDynasty
                 "\n※ 직원 연봉은 재무에 반영됩니다. 연수로 핵심 능력을 성장시킬 수 있고, 재계약·해고·교체도 가능합니다.";
 
             ShowStaffActionModal(staff, body);
+            RecordTutorial(TutorialAction.StaffDetail);
         }
 
         private void ShowStaffActionModal(StaffMember staff, string body)
@@ -1821,6 +1830,7 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.88f), new Vector2(0.30f, 0.97f), Vector2.zero, Vector2.zero);
 
             var players = SortedRoster(_session.Roster.GetPlayers(_rosterLevel));
+            if (!RosterManagement.Players(_session.Roster).Any()) RecordTutorial(TutorialAction.PotentialSort | TutorialAction.PlayerDetail | TutorialAction.RecentGames | TutorialAction.Career);
             string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
 
             RuntimeUI.Label(main.transform, rosterName + " " + players.Count + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68 · 열 제목 클릭 정렬 · 별점은 추정",
@@ -1852,6 +1862,7 @@ namespace BaseballDynasty
             {
                 ChangeSort(ref _rosterSort, ref _rosterDescending, index, index >= 5);
                 ShowRoster();
+                if (index == 7) RecordTutorial(TutorialAction.PotentialSort);
             });
             float contentHeight = Mathf.Max(500f, players.Count * 62f);
             var content = RuntimeUI.ScrollArea(main.transform, "RosterScroll",
@@ -1951,6 +1962,7 @@ namespace BaseballDynasty
             body += "\n\n[메디컬] " + _session.Injuries.Status(player, _session.Calendar.CurrentDate) + (injury == null ? "" : " / " + injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("yyyy-MM-dd")) +
                 "\n부상 이력 " + _session.Injuries.PlayerHistory(player).Count + "건 / 재부상 위험 " + _session.Injuries.RecurrenceRiskLabel(player, _session.Calendar.CurrentDate);
             ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player);
+            if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.PlayerDetail);
         }
 
         private void ShowPlayerModal(string title, string body, PlayerData player)

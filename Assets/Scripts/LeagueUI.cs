@@ -50,6 +50,8 @@ namespace BaseballDynasty
         {
             ClearScreen();
             var season = ViewedSeason;
+            if (!_viewFutures && _leagueTab == 1) RecordTutorial(TutorialAction.Schedule);
+            if (!_viewFutures && _leagueTab == 0) RecordTutorial(TutorialAction.Standings);
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,

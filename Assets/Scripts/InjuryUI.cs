@@ -18,6 +18,7 @@ namespace BaseballDynasty
                 .OrderByDescending(e => e.Start).ToList();
             var rows = _medicalHistory ? history : active;
             var dialog = CreateWorkspacePage(MainSection.Roster, 3, "MedicalCenter", "선수단 / 메디컬");
+            RecordTutorial(TutorialAction.Medical);
             TradeLabel(dialog.transform, "메디컬센터", 36, _white, 0.04f, 0.91f, 0.96f, 0.98f, true);
             var director = _session.Staff.GetByRole(StaffRole.MedicalDirector);
             TradeLabel(dialog.transform, FormatDate(date) + "  ·  시설 Lv." + _session.Facilities.LevelAt(FacilityKind.Medical, date) +

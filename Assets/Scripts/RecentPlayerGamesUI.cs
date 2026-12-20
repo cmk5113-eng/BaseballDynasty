@@ -9,6 +9,7 @@ namespace BaseballDynasty
         private void ShowRecentPlayerGames(PlayerData player, int scope, Action back, int limit = 10)
         {
             var dialog = RosterDialog("RecentPlayerGames", .055f, .05f);
+            if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.RecentGames);
             TradeLabel(dialog.transform, player.Name + " · 최근 경기별 성적", 36, _white, .035f, .91f, .965f, .985f, true);
             string[] filters = { "전체", "1군 정규시즌", "2군", "포스트시즌" };
             for (int i = 0; i < filters.Length; i++)

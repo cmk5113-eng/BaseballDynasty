@@ -33,6 +33,8 @@ namespace BaseballDynasty
             var lineup = actual ? league.LatestActualLineup(club, today) : league.PreviewLineup(club, today);
             var page = CreateWorkspacePage(MainSection.Roster, analysis ? 6 : 5, "LineupPage", analysis ? "전력분석실" : "라인업");
             var parent = page.transform;
+            if (!analysis) RecordTutorial(TutorialAction.Lineup);
+            else if (club.Id != 0) RecordTutorial(TutorialAction.RivalLineup);
 
             TradeLabel(parent, LeagueName(club) + " · 1군 라인업", 36, _white, .035f, .92f, .57f, .985f, true);
             var mode = RuntimeUI.Button(parent, "예상 주전", !actual ? _session.ClubColor : _panel2, _white,
@@ -63,6 +65,7 @@ namespace BaseballDynasty
                         i == _lineupClubId ? _session.ClubColor : _panel2, _white,
                         new Vector2(x, y), new Vector2(x + step - .008f, y + .056f), Vector2.zero, Vector2.zero,
                         () => { _lineupClubId = index; ShowLineupPage(true); });
+                    button.gameObject.name = "TutorialRivalClub_" + index;
                     var label = button.GetComponentInChildren<Text>();
                     label.fontSize = 20; label.resizeTextForBestFit = true; label.resizeTextMinSize = 14; label.resizeTextMaxSize = 20;
                 }

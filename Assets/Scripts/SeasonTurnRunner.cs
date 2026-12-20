@@ -60,7 +60,7 @@ namespace BaseballDynasty
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date);
             string delegationSummary = s.Delegation.Advance(s);
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
-            return new SeasonTurnResult
+            var result = new SeasonTurnResult
             {
                 PreviousDate = previousDate,
                 Milestone = milestone,
@@ -78,6 +78,8 @@ namespace BaseballDynasty
                 DelegationSummary = delegationSummary,
                 InternationalSummary = internationalSummary
             };
+            TutorialTrigger.AfterTurn(s, result);
+            return result;
         }
     }
 }

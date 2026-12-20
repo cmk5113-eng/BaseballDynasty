@@ -18,6 +18,7 @@ namespace BaseballDynasty
             _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
             _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
             var page = CreateWorkspacePage(MainSection.News, _newsFilter, "NewsPage", "뉴스");
+            RecordTutorial(TutorialAction.News);
             TradeLabel(page.transform, NavigationCatalog.Sections(MainSection.News)[_newsFilter], 36, _white, .04f, .89f, .96f, .98f, true);
             DrawNewsFeed(page.transform);
         }

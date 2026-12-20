@@ -78,6 +78,8 @@ namespace BaseballDynasty
             s.Newsroom.Publish(date, NewsCategory.Market, p.Name + " 외국인 계약 체결", s.ClubName + "이 선수 영입을 확정했습니다.", 0, player: p);
             s.RosterManagement.ReviewOwn(date);
             result = new RecruitmentResult { SalaryEok = salary, SigningBonusEok = bonus, TotalUsd = total };
+            s.Tutorial.Queue(TutorialTip.ForeignContract);
+            TutorialTrigger.CheckCap(s);
             return null;
         }
     }
