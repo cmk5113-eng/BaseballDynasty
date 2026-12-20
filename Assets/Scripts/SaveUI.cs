@@ -16,6 +16,7 @@ namespace BaseballDynasty
             _leagueStatColumn[0] = 8; _leagueStatColumn[1] = 9; _leagueStatColumn[2] = 9; _leagueStatColumn[3] = 4;
             _leagueStatDescending[0] = _leagueStatDescending[2] = true; _leagueStatDescending[1] = _leagueStatDescending[3] = false;
             _rosterLevel = RosterLevel.FirstTeam;
+            _lineupClubId = 0; _lineupActual = _analysisActual = false;
             _leagueSeasonIndex = _session.League.Seasons.Count - 1;
             _leagueTab = 0; _leagueMonth = 0; _leagueSchedulePage = 0; _leagueOwnOnly = false; _viewFutures = false;
             _draftFilter = 0; _faFilter = 0; _faCandidate = null; _faDraft = null; _faProtected.Clear();

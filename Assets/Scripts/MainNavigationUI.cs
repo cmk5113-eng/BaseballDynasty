@@ -17,7 +17,7 @@ namespace BaseballDynasty
         {
             MainSection.News => new[] { "최근소식", "내소식", "구단별소식", "리그소식" },
             MainSection.Club => new[] { "구단정보", "프런트", "재정", "시설", "사업" },
-            MainSection.Roster => new[] { "1군", "2군", "훈련", "메디컬", "선수수급" },
+            MainSection.Roster => new[] { "1군", "2군", "훈련", "메디컬", "선수수급", "라인업", "전력분석실" },
             MainSection.League => new[] { "일정", "팀순위", "선수순위", "기록실", "명예의 전당" },
             MainSection.Settings => new[] { "저장 / 불러오기" },
             _ => Array.Empty<string>()
@@ -86,6 +86,8 @@ namespace BaseballDynasty
                         case 2: OpenDevelopmentCenter(); break;
                         case 3: _medicalHistory = false; ShowInjuryCenter(); break;
                         case 4: ShowTransferMarket(); break;
+                        case 5: OpenLineup(); break;
+                        case 6: OpenLineupAnalysis(); break;
                     }
                     break;
                 case MainSection.League:
@@ -137,10 +139,12 @@ namespace BaseballDynasty
             for (int i = 0; i < tabs.Length; i++)
             {
                 int index = i;
-                float y = .386f - i * .067f;
+                float step = tabs.Length > 5 ? .054f : .067f;
+                float height = tabs.Length > 5 ? .048f : .058f;
+                float y = .441f - height - i * step;
                 var button = RuntimeUI.Button(parent, tabs[i], index == internalIndex ? _panel2 : Color.clear,
                     index == internalIndex ? _white : _muted,
-                    new Vector2(.105f, y), new Vector2(.94f, y + .058f), Vector2.zero, Vector2.zero,
+                    new Vector2(.105f, y), new Vector2(.94f, y + height), Vector2.zero, Vector2.zero,
                     () => OpenInternalSection(active, index));
                 var label = button.GetComponentInChildren<Text>();
                 label.fontSize = 22; label.alignment = TextAnchor.MiddleLeft;

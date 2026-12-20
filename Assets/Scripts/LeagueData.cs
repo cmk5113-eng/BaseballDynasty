@@ -279,7 +279,7 @@ namespace BaseballDynasty
             OwnGames + "경기 " + Wins + "승 " + Losses + "패 " + Ties + "무 / " + Runs + "득점 " + RunsAllowed + "실점";
     }
 
-    public sealed class LeagueSimulation
+    public sealed partial class LeagueSimulation
     {
         public readonly List<LeagueClub> Clubs = new();
         public readonly List<LeagueSeason> Seasons = new();
@@ -378,8 +378,8 @@ namespace BaseballDynasty
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
-        private static float HitterValue(PlayerData p) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p) * .25f;
-        private static float PitcherValue(PlayerData p) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p) * .25f;
+        private static float HitterValue(PlayerData p, bool readOnly = false) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
+        private static float PitcherValue(PlayerData p, bool readOnly = false) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
         private int Rest(Dictionary<PlayerData, DateTime> map, PlayerData p, DateTime date) =>
             map.TryGetValue(p, out var last) ? Math.Max(0, (date - last).Days) : 99;
         // Weighted rolling workload includes consecutive-day reliever usage.
@@ -416,11 +416,11 @@ namespace BaseballDynasty
             return p.IsPitcher ? (r.Pitching.Outs >= 45 ? Clamp((4.35f - r.Pitching.ERA) * 1.5f, -5f, 5f) : 0f) :
                 (r.Batting.PA >= 50 ? Clamp((r.Batting.OPS - .71f) * 13f, -5f, 5f) : 0f);
         }
-        private float PitchChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures)
-            => PitcherValue(p) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+        private float PitchChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
+            => PitcherValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
                 (plan.Youth > 0f && p.Age <= 25 ? 2.8f : 0f);
-        private float HitChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures)
-            => HitterValue(p) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+        private float HitChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
+            => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
                 (p.Power - 65f) * (plan.Power - 1f) * .34f + (p.Athleticism - 65f) * (plan.Steal - 1f) * .22f +
                 (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
@@ -434,12 +434,12 @@ namespace BaseballDynasty
             if (available.Count < minimum) available.AddRange(club.Roster.SecondTeam.Where(Eligible).Take(minimum - available.Count));
             return available.Distinct().ToList();
         }
-        private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan)
+        private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
         {
             var arms = Available(club, true, date, futures);
-            var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(p => PitchChoice(p, plan, date, futures)).Take(plan.RotationSize).ToList();
+            var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(p => PitchChoice(p, plan, date, futures, readOnly)).Take(plan.RotationSize).ToList();
             if (rotation.Count < plan.RotationSize)
-                rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitchChoice(p, plan, date, futures) + p.Stamina * .17f).Take(plan.RotationSize - rotation.Count));
+                rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitchChoice(p, plan, date, futures, readOnly) + p.Stamina * .17f).Take(plan.RotationSize - rotation.Count));
             // Prefer the regular rotation, but a sufficiently rested long reliever can make a spot start.
             var pool = rotation.Where(p => Rest(_lastStart, p, date) >= plan.RotationSize && Wear(p, date) <= 65f).ToList();
             if (pool.Count == 0) pool = rotation.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 65f).ToList();
@@ -447,7 +447,7 @@ namespace BaseballDynasty
                 pool = arms.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 55f && p.Stamina >= 56).ToList();
             if (pool.Count == 0) pool = rotation;
             return pool.OrderByDescending(p => Math.Min(12, Rest(_lastStart, p, date)) * (plan.Rest * 2.2f) +
-                PitchChoice(p, plan, date, futures) + p.Stamina * .10f - Wear(p, date) * .45f).FirstOrDefault();
+                PitchChoice(p, plan, date, futures, readOnly) + p.Stamina * .10f - Wear(p, date) * .45f).FirstOrDefault();
         }
         private float FieldFit(PlayerData p, string position)
         {
@@ -458,17 +458,17 @@ namespace BaseballDynasty
         }
         private bool CanCover(PlayerData p, string position) => position == "DH" || FieldFit(p, position) >= 12f;
 
-        private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching, ManagerPlan plan)
+        // Shared by the live match engine and read-only lineup projections.
+        private List<BattingLine> SelectStartingOrder(List<PlayerData> available, PlayerData opposingStarter,
+            DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
         {
-            var available = Available(club, false, game.Date, game.IsFutures);
             var selected = new List<BattingLine>();
-            float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
             foreach (string position in new[] { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" })
             {
                 var pick = available.Where(p => selected.All(b => b.Player != p))
-                    .OrderByDescending(p => HitChoice(p, plan, game.Date, game.IsFutures) + FieldFit(p, position) +
+                    .OrderByDescending(p => HitChoice(p, plan, date, futures, readOnly) + FieldFit(p, position) +
                         ManagerTactics.PlatoonFit(plan, p, opposingStarter) +
-                        (game.IsFutures ? Math.Min(8f, Rest(_lastGame, p, game.Date) * 2f) : Math.Min(4f, Rest(_lastGame, p, game.Date) * .7f * plan.Rest)))
+                        (futures ? Math.Min(8f, Rest(_lastGame, p, date) * 2f) : Math.Min(4f, Rest(_lastGame, p, date) * .7f * plan.Rest)))
                     .FirstOrDefault();
                 if (pick != null) selected.Add(new BattingLine { Player = pick, Position = position, EntryInning = 1, EntryRole = "선발" });
             }
@@ -481,14 +481,22 @@ namespace BaseballDynasty
                     var p = x.Player;
                     float value = spot == 0 ? p.Discipline * .43f + p.Contact * .30f + p.Athleticism * .27f :
                         spot == 1 ? p.Contact * .54f + p.Discipline * .46f :
-                        spot >= 2 && spot <= 4 ? p.Power * .65f + p.Contact * .35f : HitChoice(p, plan, game.Date, game.IsFutures);
+                        spot >= 2 && spot <= 4 ? p.Power * .65f + p.Contact * .35f : HitChoice(p, plan, date, futures, readOnly);
                     if (spot <= 1) value += (p.Athleticism - 65f) * (plan.Steal - 1f) * .48f;
                     if (spot >= 2 && spot <= 4) value += (p.Power - 65f) * (plan.Power - 1f) * .52f;
-                    return value + ManagerTactics.EvaluationBias(plan, p, game.Date.Year) * .35f + ManagerTactics.PlatoonFit(plan, p, opposingStarter) * .5f;
+                    return value + ManagerTactics.EvaluationBias(plan, p, date.Year) * .35f + ManagerTactics.PlatoonFit(plan, p, opposingStarter) * .5f;
                 }
                 var b = remaining.OrderByDescending(Score).First();
                 b.LineupSlot = spot + 1; lineup.Add(b); remaining.Remove(b);
             }
+            return lineup;
+        }
+
+        private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching, ManagerPlan plan)
+        {
+            var available = Available(club, false, game.Date, game.IsFutures);
+            float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            var lineup = SelectStartingOrder(available, opposingStarter, game.Date, game.IsFutures, plan);
             batting.AddRange(lineup);
             var team = new TeamGame { Club = club, Batters = batting, Order = lineup, Pitchers = pitching,
                 Arms = Available(club, true, game.Date, game.IsFutures),

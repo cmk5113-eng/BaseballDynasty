@@ -49,6 +49,12 @@ namespace BaseballDynasty
         public static PlayerPsychology Profile(PlayerData p)
         {
             if (p.Psychology != null) return p.Psychology;
+            return p.Psychology = InitialProfile(p);
+        }
+
+        // Deterministic initialization can be evaluated without writing to player state.
+        private static PlayerPsychology InitialProfile(PlayerData p)
+        {
             var rng = new GameRandom(unchecked(GameRandom.StableHash(p.Name ?? "") + p.Age * 73 + p.Teamwork * 191));
             float professional = p.Professionalism + (float)rng.NextDouble() * 12f;
             float team = p.Teamwork + (float)rng.NextDouble() * 12f;
@@ -58,9 +64,8 @@ namespace BaseballDynasty
                 competitive >= 84f ? PlayerPersonality.Competitive :
                 p.Adaptability <= 52 ? PlayerPersonality.Sensitive :
                 p.Growth >= 70 && p.Age <= 30 ? PlayerPersonality.Ambitious : PlayerPersonality.Calm;
-            p.Psychology = new PlayerPsychology { Personality = trait, Morale = 63f + (float)rng.NextDouble() * 5f,
+            return new PlayerPsychology { Personality = trait, Morale = 63f + (float)rng.NextDouble() * 5f,
                 ManagerTrust = 60f + (float)rng.NextDouble() * 6f };
-            return p.Psychology;
         }
 
         public static string PersonalityLabel(PlayerData p) => Profile(p).Personality switch
@@ -85,9 +90,10 @@ namespace BaseballDynasty
             state.Unrest >= 35f ? (string.IsNullOrEmpty(state.Concern) ? "불만" : state.Concern) : "특이사항 없음";
 
         // Modest bounded effects; even a seriously unhappy star remains a strong player.
-        public static float PerformanceModifier(PlayerData p)
+        public static float PerformanceModifier(PlayerData p) => PerformanceModifier(p, false);
+        public static float PerformanceModifier(PlayerData p, bool readOnly)
         {
-            var m = Profile(p);
+            var m = readOnly ? (p.Psychology ?? InitialProfile(p)) : Profile(p);
             return Clip((m.Morale - 63f) * .035f + (m.ManagerTrust - 62f) * .012f - m.Unrest * .009f, -2.4f, 1.7f);
         }
         public static float TrainingFactor(PlayerData p)
