@@ -219,7 +219,7 @@ namespace BaseballDynasty
                     if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
-                    ShowFAMarket();
+                    RefreshPagePreservingScroll(ShowFAMarket);
                     ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다.", "확인");
                 });
         }

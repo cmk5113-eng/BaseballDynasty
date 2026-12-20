@@ -318,6 +318,63 @@ namespace BaseballDynasty
 
             return contentRt;
         }
+
+        // ScrollArea uses top-anchored content. Store the actual offset rather than
+        // a percentage so a growing/shrinking list does not jump to another row.
+        public static Dictionary<string, float> CaptureScrollPositions(Transform root)
+        {
+            var positions = new Dictionary<string, float>();
+            if (root == null) return positions;
+            foreach (var scroll in root.GetComponentsInChildren<ScrollRect>(false))
+            {
+                if (scroll.content == null || scroll.viewport == null) continue;
+                scroll.StopMovement();
+                positions[ScrollPath(root, scroll.transform)] = Mathf.Max(0f, scroll.content.anchoredPosition.y);
+            }
+            return positions;
+        }
+
+        public static void RestoreScrollPositions(Transform root, Dictionary<string, float> positions)
+        {
+            if (root == null || positions == null || positions.Count == 0) return;
+            Canvas.ForceUpdateCanvases();
+            foreach (var scroll in root.GetComponentsInChildren<ScrollRect>(false))
+            {
+                if (scroll.content == null || scroll.viewport == null ||
+                    !positions.TryGetValue(ScrollPath(root, scroll.transform), out float offset)) continue;
+                float maximum = Mathf.Max(0f, scroll.content.rect.height - scroll.viewport.rect.height);
+                var position = scroll.content.anchoredPosition;
+                position.y = Mathf.Clamp(offset, 0f, maximum);
+                scroll.content.anchoredPosition = position;
+                scroll.StopMovement();
+            }
+        }
+
+        public static void StopScrollMovement(Transform root)
+        {
+            if (root == null) return;
+            foreach (var scroll in root.GetComponentsInChildren<ScrollRect>(false))
+                scroll.StopMovement();
+        }
+
+        private static string ScrollPath(Transform root, Transform node)
+        {
+            var path = "";
+            for (var current = node; current != root && current != null; current = current.parent)
+            {
+                int ordinal = 0;
+                var parent = current.parent;
+                if (parent != null)
+                    for (int i = 0; i < current.GetSiblingIndex(); i++)
+                    {
+                        var sibling = parent.GetChild(i);
+                        // Ignore old panels disabled before deferred destruction.
+                        if (sibling.gameObject.activeSelf && sibling.name == current.name) ordinal++;
+                    }
+                path = "/" + current.name + "#" + ordinal + path;
+            }
+            return path;
+        }
     }
 
     public sealed partial class BaseballDynastyApp : MonoBehaviour
@@ -425,11 +482,40 @@ namespace BaseballDynasty
 
         private void CloseModal()
         {
+            // Also called immediately before opening/replacing every popup.
+            RuntimeUI.StopScrollMovement(_screen.transform);
             RemoveChildren(_modalLayer.transform);
 
             _modalLayer.GetComponent<Image>().raycastTarget = false;
             _modalLayer.GetComponent<Image>().color = Color.clear;
             InvalidateTutorialUI();
+        }
+
+        private void RefreshPagePreservingScroll(Action refresh)
+        {
+            var positions = RuntimeUI.CaptureScrollPositions(_screen.transform);
+            refresh();
+            RuntimeUI.RestoreScrollPositions(_screen.transform, positions);
+        }
+
+        // Capture a scrollable modal list before replacing it with a detail popup.
+        private Action RememberModalScroll(Action rebuild)
+        {
+            var positions = RuntimeUI.CaptureScrollPositions(_modalLayer.transform);
+            return () =>
+            {
+                rebuild();
+                RuntimeUI.RestoreScrollPositions(_modalLayer.transform, positions);
+            };
+        }
+
+        private void ClosePlayerModal()
+        {
+            // Refresh changed roster data without losing the offset. Other origin
+            // screens (e.g. Futures) must not be replaced with the roster.
+            if (_screen.GetComponentsInChildren<ScrollRect>(false).Any(scroll => scroll.name == "RosterScroll"))
+                RefreshPagePreservingScroll(ShowRoster);
+            else CloseModal();
         }
 
         private void ShowTitle()
@@ -1065,7 +1151,7 @@ namespace BaseballDynasty
             }
 
             candidate.ObservationLevel++;
-            ShowTryoutMarket();
+            RefreshPagePreservingScroll(ShowTryoutMarket);
             ShowModal("추가 관찰 완료",
                 candidate.Player.Name + "에 대한 스카우팅 정보가 더 정확해졌습니다.\n관찰 비용: 0.1억",
                 "확인");
@@ -1091,7 +1177,7 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
-            ShowTryoutMarket();
+            RefreshPagePreservingScroll(ShowTryoutMarket);
             ShowModal("트라이아웃 계약 완료",
                 candidate.Player.Name + "과 1년 계약했습니다." +
                 "\n연봉: " + FormatMoney(contract.SalaryEok) +
@@ -1299,7 +1385,7 @@ namespace BaseballDynasty
             }
 
             candidate.ObservationLevel++;
-            ShowForeignPlayerMarket();
+            RefreshPagePreservingScroll(ShowForeignPlayerMarket);
             ShowModal("해외 스카우팅 보고 갱신",
                 candidate.Player.Name + "의 평가 신뢰도가 상승했습니다.\n비용: 0.3억",
                 "확인");
@@ -1325,7 +1411,7 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
-            ShowForeignPlayerMarket();
+            RefreshPagePreservingScroll(ShowForeignPlayerMarket);
             ShowModal("외국인 선수 계약 완료",
                 candidate.Player.Name + "과 1년 계약했습니다." +
                 "\n구분: " + candidate.QuotaLabel +
@@ -1895,7 +1981,7 @@ namespace BaseballDynasty
 
         }
 
-        private void ShowPlayerDetail(PlayerData player)
+        private void ShowPlayerDetail(PlayerData player, Action returnToList = null)
         {
             string abilityText;
             string skillText;
@@ -1961,11 +2047,11 @@ namespace BaseballDynasty
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             body += "\n\n[메디컬] " + _session.Injuries.Status(player, _session.Calendar.CurrentDate) + (injury == null ? "" : " / " + injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("yyyy-MM-dd")) +
                 "\n부상 이력 " + _session.Injuries.PlayerHistory(player).Count + "건 / 재부상 위험 " + _session.Injuries.RecurrenceRiskLabel(player, _session.Calendar.CurrentDate);
-            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player);
+            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player, returnToList);
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.PlayerDetail);
         }
 
-        private void ShowPlayerModal(string title, string body, PlayerData player)
+        private void ShowPlayerModal(string title, string body, PlayerData player, Action returnToList)
         {
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
@@ -1977,12 +2063,12 @@ namespace BaseballDynasty
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.045f, 0.84f), new Vector2(0.39f, 0.95f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(dialog.transform, "심리 / 면담", _panel2, _white,
-                new Vector2(0.40f, 0.855f), new Vector2(0.57f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player));
+                new Vector2(0.40f, 0.855f), new Vector2(0.57f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player, returnToList: returnToList));
             RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
-                new Vector2(0.58f, 0.855f), new Vector2(0.74f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
+                new Vector2(0.58f, 0.855f), new Vector2(0.74f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
                 new Vector2(.75f, .855f), new Vector2(.955f, .94f), Vector2.zero, Vector2.zero,
-                () => ShowRecentPlayerGames(player, 0, () => ShowPlayerDetail(player)));
+                () => ShowRecentPlayerGames(player, 0, RememberModalScroll(() => ShowPlayerDetail(player, returnToList))));
             var rating = ScoutingStars.Get(_session, player);
             TradeLabel(dialog.transform, "종합 기량", 20, _muted, .06f, .76f, .22f, .83f);
             DrawScoutStars(dialog.transform, rating.Current, .22f, .76f, .48f, .83f);
@@ -1997,14 +2083,14 @@ namespace BaseballDynasty
 
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             RuntimeUI.Button(dialog.transform, injury == null ? "육성 / 이동" : "재활 관리", _panel2, _white,
-                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => { if (injury == null) ShowPlayerTraining(player); else ShowInjuryDetail(injury); });
+                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => { if (injury == null) ShowPlayerTraining(player, returnToList); else ShowInjuryDetail(injury); });
             var renew = RuntimeUI.Button(dialog.transform, "재계약", _panel2, _white,
-                new Vector2(0.30f, 0.04f), new Vector2(0.50f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(player));
+                new Vector2(0.30f, 0.04f), new Vector2(0.50f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(player, returnToList: returnToList));
             renew.interactable = player.RenewalPendingSeason > 0;
             RuntimeUI.Button(dialog.transform, "방출", new Color(0.45f, 0.12f, 0.15f), _white,
                 new Vector2(0.52f, 0.04f), new Vector2(0.70f, 0.12f), Vector2.zero, Vector2.zero, () => ConfirmPlayerRelease(player));
             RuntimeUI.Button(dialog.transform, "닫기", _accent, Color.white,
-                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, () => ShowRoster());
+                new Vector2(0.72f, 0.04f), new Vector2(0.94f, 0.12f), Vector2.zero, Vector2.zero, returnToList ?? (Action)ClosePlayerModal);
         }
 
 

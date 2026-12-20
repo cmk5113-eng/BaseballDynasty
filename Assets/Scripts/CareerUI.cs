@@ -116,7 +116,7 @@ namespace BaseballDynasty
             {
                 var record = ordered[i]; var p = record.Player; var b = record.Batting; var a = record.Pitching;
                 string name = p.Name + (p.Retired ? " (은퇴)" : "");
-                var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowCareerPlayer(p, false));
+                var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowCareerPlayer(p, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, pitching ?
                     new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W.ToString(), a.L.ToString(),
                         a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
@@ -151,7 +151,7 @@ namespace BaseballDynasty
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
-                var row = LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, false));
+                var row = LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, new[] { r.Date.ToString("yyyy.MM.dd"), r.Player.Name + " " + r.Player.PrimaryPosition, r.Age + "세",
                     CareerClub(r.LastClubId), r.Reason, _session.Career.HallStatus(r.Player, _session.League, _session.Calendar.CurrentDate) }, bounds);
             }
@@ -167,7 +167,7 @@ namespace BaseballDynasty
             for (int i = 0; i < list.Count; i++)
             {
                 var h = list[i];
-                var row = LeagueRow(content, i, h.ClubId == 0, () => ShowCareerPlayer(h.Player, false));
+                var row = LeagueRow(content, i, h.ClubId == 0, () => ShowCareerPlayer(h.Player, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, new[] { "#" + h.Number, CareerClub(h.ClubId), h.Player.Name, h.Date.ToString("yyyy.MM.dd"), "영구결번" }, bounds, false, _green);
             }
             if (list.Count == 0) TradeLabel(content, "아직 지정된 영구결번이 없습니다. 은퇴 선수 메뉴에서 구단별 기준을 확인하세요.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
@@ -181,13 +181,13 @@ namespace BaseballDynasty
             for (int i = 0; i < list.Count; i++)
             {
                 var h = list[i]; var r = _session.Career.Retirement(h.Player);
-                var row = LeagueRow(content, i, r?.LastClubId == 0, () => ShowCareerPlayer(h.Player, false));
+                var row = LeagueRow(content, i, r?.LastClubId == 0, () => ShowCareerPlayer(h.Player, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, new[] { h.Date.ToString("yyyy.MM.dd"), h.Player.Name + " " + h.Player.PrimaryPosition,
                     h.Achievement, CareerData.Totals(_session.League, h.Player).Seasons + "시즌", CareerClub(r?.LastClubId ?? -1) }, bounds, false, _green);
             }
             if (list.Count == 0) TradeLabel(content, "헌액된 선수가 없습니다. 타자 1500안타·250홈런 등 / 투수 120승·200세이브 등 기준으로 시즌 결산 시 심사합니다.", 23, _muted, 0.02f, 0.77f, 0.98f, 0.99f);
         }
-        private void ShowCareerPlayer(PlayerData player, bool futures)
+        private void ShowCareerPlayer(PlayerData player, bool futures, Action returnToList = null)
         {
             var league = _session.League;
             var totals = CareerData.Totals(league, player, null, futures);
@@ -208,15 +208,15 @@ namespace BaseballDynasty
                 futures ? "퓨처스 기록 별도 집계" : "MVP " + totals.MvpAwards + "회 / 신인상 " + totals.RookieAwards + "회", 0.725f, 0.70f, 0.965f, 0.84f);
 
             RuntimeUI.Button(dialog.transform, "1군 정규시즌", !futures ? _session.ClubColor : _panel2, _white,
-                new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
+                new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
             RuntimeUI.Button(dialog.transform, "퓨처스", futures ? _session.ClubColor : _panel2, _white,
-                new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true));
+                new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true, returnToList));
             TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
                 PlayerAging.BurdenLabel(PlayerAging.Burden(player, league.Injuries, _session.Calendar.CurrentDate)),
                 20, _muted, 0.42f, 0.63f, 0.76f, 0.685f);
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
                 new Vector2(.77f, .63f), new Vector2(.965f, .685f), Vector2.zero, Vector2.zero,
-                () => ShowRecentPlayerGames(player, futures ? 2 : 0, () => ShowCareerPlayer(player, futures)));
+                () => ShowRecentPlayerGames(player, futures ? 2 : 0, RememberModalScroll(() => ShowCareerPlayer(player, futures, returnToList))));
             var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
             foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
             {
@@ -248,16 +248,16 @@ namespace BaseballDynasty
                     () => ShowConfirmModal("영구결번 지정", player.Name + "의 #" + number + "를 영구결번으로 지정합니다. 이후 새 선수에게 배정되지 않습니다.", "지정", () =>
                     {
                         string failure = _session.Career.HonorJersey(player, 0, league, _session.Calendar.CurrentDate);
-                        ShowCareerPlayer(player, futures);
+                        ShowCareerPlayer(player, futures, returnToList);
                         ShowModal(failure == null ? "영구결번 지정 완료" : "지정 불가", failure ?? player.Name + "의 등번호 #" + number + " 지정 완료", "확인");
                     }));
                 honor.interactable = error == null;
                 TradeLabel(dialog.transform, error ?? "우리 구단 통산 기준 충족", 18, _muted, 0.23f, 0.025f, 0.60f, 0.09f);
             }
-            RuntimeUI.Button(dialog.transform, "역사 메뉴", _panel2, _white,
-                new Vector2(0.62f, 0.025f), new Vector2(0.785f, 0.09f), Vector2.zero, Vector2.zero, ShowCareerCenter);
+            RuntimeUI.Button(dialog.transform, returnToList == null ? "역사 메뉴" : "목록으로", _panel2, _white,
+                new Vector2(0.62f, 0.025f), new Vector2(0.785f, 0.09f), Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowCareerCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.80f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
+                new Vector2(0.80f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, returnToList ?? (Action)CloseModal);
         }
     }
 }

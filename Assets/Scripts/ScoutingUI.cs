@@ -118,7 +118,7 @@ namespace BaseballDynasty
                 });
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white, new Vector2(.56f, .025f), new Vector2(.74f, .105f), Vector2.zero, Vector2.zero,
                 () => ShowRecentPlayerGames(p, 0, () => ShowScoutingDetail(target)));
-            RuntimeUI.Button(dialog.transform, "목록으로", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .105f), Vector2.zero, Vector2.zero, ShowScoutingCenter);
+            RuntimeUI.Button(dialog.transform, "목록으로", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .105f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowScoutingCenter));
         }
     }
 }

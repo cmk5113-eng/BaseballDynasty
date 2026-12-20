@@ -160,13 +160,13 @@ namespace BaseballDynasty
                     " 선수를 지명하시겠습니까?\n선택 후 변경할 수 없습니다.", "지명", () =>
                     {
                         string error = draft.SelectOwn(c);
-                        ShowDraftMarket();
+                        RefreshPagePreservingScroll(ShowDraftMarket);
                         if (error != null) ShowModal("지명 불가", error, "확인");
                         else AutoSaveAfterDraft();
                     }));
             pick.interactable = draft.IsOwnTurn;
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.73f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => { ShowDraftMarket(); });
+                new Vector2(0.73f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowDraftMarket));
         }
 
         private void ShowDraftHistory(bool ownOnly)

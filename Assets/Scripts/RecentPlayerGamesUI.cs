@@ -51,7 +51,7 @@ namespace BaseballDynasty
                             b.BB.ToString(), b.K.ToString(), b.SB.ToString(), b.PA > 0 ? b.OPS.ToString("0.000") : "-" });
                 var values = new string[prefix.Length + line.Length];
                 Array.Copy(prefix, values, prefix.Length); Array.Copy(line, 0, values, prefix.Length, line.Length);
-                var row = LeagueRow(content, i, a.Club.Id == 0, () => ShowBoxScore(game, () => ShowRecentPlayerGames(player, scope, back, limit)));
+                var row = LeagueRow(content, i, a.Club.Id == 0, () => ShowBoxScore(game, RememberModalScroll(() => ShowRecentPlayerGames(player, scope, back, limit))));
                 LeagueColumns(row.transform, values, bounds);
             }
             if (games.Count == 0) TradeLabel(content, "아직 해당 리그에서 실제 출전한 경기 기록이 없습니다.", 24, _muted, .02f, .83f, .98f, .98f);

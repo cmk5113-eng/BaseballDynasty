@@ -52,7 +52,7 @@ namespace BaseballDynasty
                 new Vector2(0.05f, 0.12f), new Vector2(0.33f, 0.22f), Vector2.zero, Vector2.zero, () =>
                 {
                     string result = management.ReviewOwn(_session.Calendar.CurrentDate);
-                    ShowRoster();
+                    RefreshPagePreservingScroll(ShowRoster);
                     ShowModal("감독 보고", result, "확인");
                 });
             RuntimeUI.Button(dialog.transform, "연봉 협상 목록", _panel2, _white,
@@ -64,10 +64,10 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white,
                 new Vector2(0.36f, 0.025f), new Vector2(0.64f, 0.10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => ShowRoster());
+                new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowRoster));
         }
 
-        private void ShowPlayerTraining(PlayerData player)
+        private void ShowPlayerTraining(PlayerData player, Action returnToList = null)
         {
             if (!_session.RosterManagement.Owns(player)) return;
             var dialog = RosterDialog("PlayerTraining");
@@ -87,7 +87,7 @@ namespace BaseballDynasty
                 var button = RuntimeUI.Button(dialog.transform, choices[i],
                     player.TrainingFocus == i ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.19f), new Vector2(x + 0.168f, 0.30f), Vector2.zero, Vector2.zero,
-                    () => { player.TrainingFocus = focus; AutoSaveReport(); ShowPlayerTraining(player); });
+                    () => { player.TrainingFocus = focus; AutoSaveReport(); ShowPlayerTraining(player, returnToList); });
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
             RuntimeUI.Button(dialog.transform, "훈련 강도·이력", _panel2, _white,
@@ -96,12 +96,12 @@ namespace BaseballDynasty
                 new Vector2(0.45f, 0.04f), new Vector2(0.73f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 {
                     string result = _session.RosterManagement.RequestPlayerMove(player, _session.Calendar.CurrentDate);
-                    ShowPlayerTraining(player);
+                    ShowPlayerTraining(player, returnToList);
                     ShowModal("감독 결정", result, "확인");
                 });
             move.GetComponentInChildren<Text>().fontSize = 22;
             RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player));
+                new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
         }
 
         private void ShowRenewalList()
@@ -127,7 +127,7 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, p.RenewalPendingSeason + "년 / 기존 " + p.SalaryLabel, 20, _muted, 0.40f, 0, 0.68f, 1);
                 TradeLabel(row.transform, "희망 " + ExactEok(management.RenewalQuote(p, RosterNegotiation).AskingEok), 20, _white, 0.68f, 0, 0.82f, 1);
                 var button = RuntimeUI.Button(row.transform, "협상", _session.ClubColor, _white,
-                    new Vector2(0.84f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(p));
+                    new Vector2(0.84f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(p, returnToList: RememberModalScroll(ShowRenewalList)));
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
             var auto = RuntimeUI.Button(dialog.transform, "남은 협상 일임", _session.ClubColor, _white,
@@ -136,7 +136,7 @@ namespace BaseballDynasty
                 {
                     int count = management.AutoRenewAll(_session.Calendar.CurrentDate);
                     AutoSaveReport();
-                    ShowRoster();
+                    RefreshPagePreservingScroll(ShowRoster);
                     ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다.", "확인");
                 }));
             auto.interactable = pending.Count > 0;
@@ -146,10 +146,10 @@ namespace BaseballDynasty
                 new Vector2(0.77f, 0.035f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
 
-        private void ShowPlayerRenewal(PlayerData player, string message = null)
+        private void ShowPlayerRenewal(PlayerData player, string message = null, Action returnToList = null)
         {
             var management = _session.RosterManagement;
-            if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { ShowRenewalList(); return; }
+            if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { (returnToList ?? (Action)ShowRenewalList)(); return; }
             var dialog = RosterDialog("PlayerRenewal", 0.17f, 0.10f);
             var quote = management.RenewalQuote(player, RosterNegotiation);
             TradeLabel(dialog.transform, player.Name + " 연봉 협상", 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
@@ -179,20 +179,20 @@ namespace BaseballDynasty
                 new Vector2(0.05f, 0.045f), new Vector2(0.34f, 0.14f), Vector2.zero, Vector2.zero, () =>
                 {
                     if (!float.TryParse(input.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float salary))
-                    { ShowPlayerRenewal(player, "연봉을 숫자로 입력하세요."); return; }
+                    { ShowPlayerRenewal(player, "연봉을 숫자로 입력하세요.", returnToList); return; }
                     ShowConfirmModal("연봉 제안", player.Name + " 선수에게 연봉 " + ExactEok(salary) + "을 제안합니다.", "제안", () =>
                     {
                         string result = management.Renew(player, salary, RosterNegotiation, _session.Calendar.CurrentDate);
                         string saved = AutoSaveReport();
-                        if (result != null) { ShowPlayerRenewal(player, result + saved); return; }
-                        ShowRoster();
+                        if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList); return; }
+                        RefreshPagePreservingScroll(ShowRoster);
                         ShowModal("연봉 재계약 완료", player.Name + " / " + ExactEok(salary) + saved, "확인");
                     });
                 });
             RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player));
+                new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
             RuntimeUI.Button(dialog.transform, "협상 목록", _panel2, _white,
-                new Vector2(0.68f, 0.045f), new Vector2(0.95f, 0.14f), Vector2.zero, Vector2.zero, ShowRenewalList);
+                new Vector2(0.68f, 0.045f), new Vector2(0.95f, 0.14f), Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowRenewalList);
         }
 
         private void ShowSalaryOfferHistory()
@@ -232,7 +232,7 @@ namespace BaseballDynasty
                 "\n※ 프로토타입은 잔여 보장연봉 전액 정산 방식을 사용합니다.", "방출", () =>
                 {
                     string result = management.Release(player, _session.Calendar.CurrentDate);
-                    ShowRoster();
+                    RefreshPagePreservingScroll(ShowRoster);
                     ShowModal(result == null ? "방출 완료" : "방출 실패", result ?? player.Name + " 계약 종료 / " + ExactEok(cost) + " 정산", "확인");
                 });
         }

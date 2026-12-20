@@ -70,7 +70,7 @@ namespace BaseballDynasty
                 for (int i = 0; i < players.Count; i++)
                 {
                     var p = players[i]; var m = ClubhouseData.Profile(p);
-                    var row = LeagueRow(content, i, m.TradeRequest, () => ShowClubhousePlayer(p));
+                    var row = LeagueRow(content, i, m.TradeRequest, () => ShowClubhousePlayer(p, returnToList: RememberModalScroll(ShowClubhouseCenter)));
                     LeagueColumns(row.transform, new[] { "#" + p.JerseyNumber + " " + p.Name, ClubhouseData.PersonalityLabel(p), ClubhouseData.RoleLabel(m.Role),
                         ClubhouseData.MoraleLabel(m.Morale), ClubhouseData.TrustLabel(m.ManagerTrust), ClubhouseData.ConcernLabel(m),
                         m.LastFirstAppearances + "/" + m.LastFarmAppearances }, bounds, false, m.Unrest >= 62f ? new Color(1f, .66f, .43f) : _white);
@@ -96,7 +96,7 @@ namespace BaseballDynasty
                 Vector2.zero, Vector2.zero, CloseModal);
         }
 
-        private void ShowClubhousePlayer(PlayerData player, string notice = "")
+        private void ShowClubhousePlayer(PlayerData player, string notice = "", Action returnToList = null)
         {
             var s = _session; var date = s.Calendar.CurrentDate;
             s.Clubhouse.CaptureRosters(s, date);
@@ -127,7 +127,7 @@ namespace BaseballDynasty
                     new Vector2(x, .32f), new Vector2(x + .22f, .42f), Vector2.zero, Vector2.zero, () =>
                     {
                         string error = s.Clubhouse.Talk(s, player, date, action, out string result);
-                        ShowClubhousePlayer(player, error ?? result);
+                        ShowClubhousePlayer(player, error ?? result, returnToList);
                     });
                 b.interactable = s.Clubhouse.TalkProblem(s, player, date, action) == null;
                 TradeLabel(dialog.transform, details[i], 20, _muted, x, .265f, x + .22f, .32f);
@@ -135,12 +135,12 @@ namespace BaseballDynasty
             string problem = s.Clubhouse.TalkProblem(s, player, date, ClubhouseTalk.Encourage);
             TradeLabel(dialog.transform, notice.Length > 0 ? notice : problem ?? "월 4회 · 동일 선수 30일 재면담 제한. 기용 약속이 아닌 대화와 관계 개선입니다.",
                 21, _muted, .035f, .105f, .965f, .25f);
-            RuntimeUI.Button(dialog.transform, "선수단 분위기", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.28f, .095f),
-                Vector2.zero, Vector2.zero, ShowClubhouseCenter);
+            RuntimeUI.Button(dialog.transform, returnToList == null ? "선수단 분위기" : "목록으로", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.28f, .095f),
+                Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowClubhouseCenter);
             RuntimeUI.Button(dialog.transform, "선수 정보", _panel2, _white, new Vector2(.55f, .025f), new Vector2(.75f, .095f),
-                Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player));
+                Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.77f, .025f), new Vector2(.965f, .095f),
-                Vector2.zero, Vector2.zero, CloseModal);
+                Vector2.zero, Vector2.zero, returnToList ?? (Action)CloseModal);
         }
     }
 }

@@ -92,7 +92,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, manageable ? "부상자 명단 기간이 끝나도 치료가 남으면 출전할 수 없습니다. 복귀 후 1군 편성은 감독이 결정합니다." :
                 "치료가 종료되었거나 소속 선수가 아니므로 재활 방침을 변경할 수 없습니다.", 19, _muted, 0.05f, 0.11f, 0.95f, 0.19f);
             RuntimeUI.Button(dialog.transform, "메디컬 목록", _session.ClubColor, _white,
-                new Vector2(0.74f, 0.025f), new Vector2(0.95f, 0.105f), Vector2.zero, Vector2.zero, ShowInjuryCenter);
+                new Vector2(0.74f, 0.025f), new Vector2(0.95f, 0.105f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowInjuryCenter));
         }
     }
 }

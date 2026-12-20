@@ -3,6 +3,7 @@ using System;
 using BaseballDynasty;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UI;
 
 public static class BaseballDynastyAlphaSmokeTest
 {
@@ -31,7 +32,48 @@ public static class BaseballDynastyAlphaSmokeTest
         var font = Resources.Load<Font>("BaseballDynastyUI");
         Check(font != null && font.HasCharacter('한') && font.HasCharacter('글') && font.HasCharacter('A') &&
             Resources.Load<TextAsset>("BaseballDynastyUI-LICENSE") != null, "Bundled Korean UI font and license");
-        Debug.Log("Baseball Dynasty alpha release, save selection and safe-area checks passed.");
+        CheckScrollRestore();
+        Debug.Log("Baseball Dynasty alpha release, save selection, safe-area and scroll restoration checks passed.");
+    }
+
+    private static void CheckScrollRestore()
+    {
+        var root = new GameObject("ScrollSmokeRoot", typeof(RectTransform));
+        try
+        {
+            var rt = root.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(600, 400);
+            RectTransform Make(float height) => RuntimeUI.ScrollArea(rt, "List",
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, height);
+            var a = Make(2000);
+            var b = Make(1600);
+            a.anchoredPosition = new Vector2(0, 720);
+            b.anchoredPosition = new Vector2(0, 350);
+            var aScroll = a.GetComponentInParent<ScrollRect>();
+            var bScroll = b.GetComponentInParent<ScrollRect>();
+            aScroll.velocity = new Vector2(0, 1000);
+            bScroll.velocity = new Vector2(0, 500);
+            RuntimeUI.StopScrollMovement(rt);
+            Check(aScroll.velocity == Vector2.zero && bScroll.velocity == Vector2.zero, "Popup stops list inertia");
+            Check(Near(a.anchoredPosition.y, 720) && Near(b.anchoredPosition.y, 350), "Popup does not move existing list");
+            var snapshot = RuntimeUI.CaptureScrollPositions(rt);
+            // Match the runtime's deferred-destruction behavior.
+            aScroll.gameObject.SetActive(false);
+            bScroll.gameObject.SetActive(false);
+
+            var newA = Make(3000);
+            var newB = Make(600);
+            RuntimeUI.RestoreScrollPositions(rt, snapshot);
+            Check(Near(newA.anchoredPosition.y, 720), "Preserve absolute offset after rebuilding list");
+            Check(Near(newB.anchoredPosition.y, 200), "Clamp shortened list; independent same-name scrolls");
+            newA.GetComponentInParent<ScrollRect>().gameObject.SetActive(false);
+            newB.GetComponentInParent<ScrollRect>().gameObject.SetActive(false);
+
+            var shortList = Make(100);
+            RuntimeUI.RestoreScrollPositions(rt, snapshot);
+            Check(Near(shortList.anchoredPosition.y, 0), "Short list does not scroll beyond content");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(root); }
     }
 
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
