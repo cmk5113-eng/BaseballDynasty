@@ -121,7 +121,7 @@ namespace BaseballDynasty
                 Player = p, Date = date.Date, Source = target.Source, Depth = depth, Seed = seed, CostEok = cost,
                 Scout = s.Staff.GetByRole(StaffRole.ScoutingDirector)?.Name ?? "대행 스카우트",
                 Analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector)?.Name ?? "분석팀 공석",
-                Current = ScoutingStars.Label(rating.Current), Potential = ScoutingStars.Label(rating.Potential),
+                Current = ScoutingStars.GradeLabel(rating.Current), Potential = ScoutingStars.GradeLabel(rating.Potential),
                 Tools = string.Join("  /  ", labels.Select((label, i) => label + " " + p.GetGrade(estimates[i]))),
                 Traits = depth < 2 ? "추가 관찰 필요" : "내구성: " + Trait(Estimate(p.Durability, seed, 5, error + 4))
                     + " / 성장성: " + Trait(Estimate(p.Growth, seed, 6, error + 4))

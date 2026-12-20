@@ -79,7 +79,7 @@ namespace BaseballDynasty
             var card = RuntimeUI.Panel(parent, "StarCard", _panel2, new Vector2(x1, y1), new Vector2(x2, y2), Vector2.zero, Vector2.zero);
             TradeLabel(card.transform, title, 20, _muted, .045f, .68f, .955f, .98f, true);
             DrawScoutStars(card.transform, tier, .045f, .26f, .74f, .68f);
-            TradeLabel(card.transform, ScoutingStars.Label(tier), 26, _white, .76f, .26f, .98f, .68f, true);
+            TradeLabel(card.transform, ScoutingStars.GradeLabel(tier), 26, _white, .76f, .26f, .98f, .68f, true);
             TradeLabel(card.transform, detail, 17, _muted, .045f, .015f, .96f, .27f);
         }
 

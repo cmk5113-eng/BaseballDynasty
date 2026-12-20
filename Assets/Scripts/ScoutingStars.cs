@@ -17,8 +17,21 @@ namespace BaseballDynasty
 
     public static class ScoutingStars
     {
-        public static int Tier(int estimate) => Math.Max(1, Math.Min(10, (estimate + 9) / 10));
+        // Keep the existing ability grade floors (S 88, A 78, B 68, C 58, D 48).
+        // Split the A–D bands into their lower and upper five-point halves.
+        // The lowest rank combines E and E+ because the scale has ten tiers.
+        private static readonly int[] TierFloors = { 1, 48, 53, 58, 63, 68, 73, 78, 83, 88 };
+        private static readonly string[] Grades = { "E+", "D", "D+", "C", "C+", "B", "B+", "A", "A+", "S" };
+
+        public static int Tier(int estimate)
+        {
+            for (int i = TierFloors.Length - 1; i >= 0; i--)
+                if (estimate >= TierFloors[i]) return i + 1;
+            return 1;
+        }
+
         public static string Label(int tier) => (Math.Max(1, Math.Min(10, tier)) / 2f).ToString("0.0", CultureInfo.InvariantCulture);
+        public static string GradeLabel(int tier) => Grades[Math.Max(1, Math.Min(10, tier)) - 1];
         public static int Seed(PlayerData p) => GameRandom.StableHash(p.Name + "|" + p.PrimaryPosition + "|" + p.DraftEntrySeason + "|" + p.Nationality);
         public static int Error(int quality, int depth) => Math.Max(3, 24 - Math.Max(1, Math.Min(100, quality)) / 5 - (depth - 1) * 4);
         public static int Estimate(int value, int seed, int slot, int error)
@@ -43,23 +56,20 @@ namespace BaseballDynasty
             return new ScoutStarRating(Tier(current), Tier(Math.Max(current, potential)));
         }
 
-        // Previous saves stored S–E strings. Convert their band midpoint, never
-        // infer a historical observation directly from the player's true attributes.
+        // New snapshots store the letter grade, which maps unambiguously to a tier.
+        // Old numeric snapshots used 10-point bands; translate their midpoint to
+        // the new scale rather than reading the player's actual hidden attributes.
         public static int ReadTier(string value)
         {
             if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float stars) &&
                 stars >= .5f && stars <= 5f)
-                return Math.Max(1, Math.Min(10, (int)Math.Round(stars * 2f)));
-            switch (value)
             {
-                case "S": return Tier(94);
-                case "A": return Tier(83);
-                case "B": return Tier(73);
-                case "C": return Tier(63);
-                case "D": return Tier(53);
-                case "E": return Tier(24);
-                default: return 0;
+                int oldTier = Math.Max(1, Math.Min(10, (int)Math.Round(stars * 2f)));
+                return Tier(oldTier * 10 - 5);
             }
+            if (value == "E") return 1;
+            int index = Array.IndexOf(Grades, value);
+            return index < 0 ? 0 : index + 1;
         }
 
         public static ScoutStarRating Get(GameSession session, PlayerData p, int? quality = null)

@@ -22,8 +22,23 @@ public static class BaseballDynastyScoutingSmokeTest
         var again = ScoutingStars.Get(s, p);
         Check(basic.Current == again.Current && basic.Potential == again.Potential, "stable initial estimate");
         Check(ScoutingStars.Error(70, 3) < ScoutingStars.Error(70, 0), "observation reduces uncertainty");
+        int[] floors = { 1, 48, 53, 58, 63, 68, 73, 78, 83, 88 };
+        string[] grades = { "E+", "D", "D+", "C", "C+", "B", "B+", "A", "A+", "S" };
         for (int tier = 1; tier <= 10; tier++)
-            Check(ScoutingStars.Tier(tier * 10) == tier && ScoutingStars.ReadTier(ScoutingStars.Label(tier)) == tier, "ten half-star tiers");
+        {
+            Check(ScoutingStars.Tier(floors[tier - 1]) == tier &&
+                ScoutingStars.GradeLabel(tier) == grades[tier - 1] &&
+                ScoutingStars.ReadTier(grades[tier - 1]) == tier, "grade-aligned half-star tier " + tier);
+            if (tier > 1) Check(ScoutingStars.Tier(floors[tier - 1] - 1) == tier - 1, "boundary below tier " + tier);
+        }
+        Check(ScoutingStars.Tier(100) == 10 && ScoutingStars.Tier(0) == 1, "extreme scores");
+        Check(ScoutingStars.ReadTier("3.0") == 3 && ScoutingStars.ReadTier("3.5") == 5 &&
+            ScoutingStars.ReadTier("4.0") == 7 && ScoutingStars.ReadTier("5.0") == 10 &&
+            ScoutingStars.ReadTier("E") == 1, "legacy numeric midpoint conversion");
+        var ratings = s.League.Clubs.SelectMany(c => c.Roster.FirstTeam.Concat(c.Roster.SecondTeam))
+            .Select(player => ScoutingStars.Get(s, player).Current).ToList();
+        Check(ratings.Count(r => r < 6) * 3 >= ratings.Count, "ordinary players are not all three stars or higher");
+        Check(ratings.Distinct().Count() >= 4, "initial league uses varied rating tiers");
         Check(data.Observe(s, p) == null, "first observation");
         var report = data.Latest(p);
         var rating = ScoutingStars.Get(s, p);
@@ -42,7 +57,7 @@ public static class BaseballDynastyScoutingSmokeTest
         var restoredReport = restored.Scouting.Latest(loaded);
         restoredReport.Current = "C"; restoredReport.Potential = "A";
         var legacy = ScoutingStars.Get(restored, loaded);
-        Check(legacy.Current == 7 && legacy.Potential == 9, "legacy report band conversion");
+        Check(legacy.Current == 4 && legacy.Potential == 8, "legacy report grade conversion");
         Check(RecentPlayerGames.Find(s.League, p, date).Count == 0, "no fabricated appearances");
         var game = s.League.Current.Schedule.First(g => g.Involves(1));
         game.Played = true;

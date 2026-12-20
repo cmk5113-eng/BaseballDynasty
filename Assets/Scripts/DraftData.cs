@@ -236,10 +236,8 @@ namespace BaseballDynasty
             int potential = Math.Max(current, Estimate(c, c.Player.PotentialOverall, evaluation, 1, c.ObservationLevel));
             return new ScoutStarRating(ScoutingStars.Tier(current), ScoutingStars.Tier(potential));
         }
-        public string CurrentGrade(DraftProspect c, int evaluation) => c.Player.GetGrade(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel));
-        public string PotentialGrade(DraftProspect c, int evaluation)
-            => c.Player.GetGrade(Math.Max(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel),
-                Estimate(c, c.Player.PotentialOverall, evaluation, 1, c.ObservationLevel)));
+        public string CurrentGrade(DraftProspect c, int evaluation) => ScoutingStars.GradeLabel(StarRating(c, evaluation).Current);
+        public string PotentialGrade(DraftProspect c, int evaluation) => ScoutingStars.GradeLabel(StarRating(c, evaluation).Potential);
         public string Confidence(DraftProspect c, int evaluation)
         {
             int value = evaluation + c.ObservationLevel * 12;
