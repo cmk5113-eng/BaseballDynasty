@@ -144,7 +144,7 @@ namespace BaseballDynasty
             StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력은 비공개", .05f, .42f, .32f, .57f);
             StarCard(dialog.transform, "잠재력 추정", rating.Potential, "성장 상한의 추정치", .365f, .42f, .635f, .57f);
             AddMetricCard(dialog.transform, "평가 신뢰도", draft.Confidence(c, DraftScoutEvaluation), "관찰 " + c.ObservationLevel + "/2", 0.68f, 0.42f, 0.95f, 0.57f);
-            TradeLabel(dialog.transform, draft.DetailedGrades(c, DraftScoutEvaluation) +
+            TradeLabel(dialog.transform, draft.DetailedGrades(c, DraftScoutEvaluation) + "\n특수능력: " + c.Player.SpecialSkillText +
                 "\n\n추정치는 스카우트 능력과 관찰 횟수에 따라 실제 능력과 차이가 있습니다.", 22, _muted, 0.05f, 0.16f, 0.95f, 0.39f);
             var observe = RuntimeUI.Button(dialog.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억", _panel2, _white,
                 new Vector2(0.05f, 0.045f), new Vector2(0.37f, 0.13f), Vector2.zero, Vector2.zero, () =>

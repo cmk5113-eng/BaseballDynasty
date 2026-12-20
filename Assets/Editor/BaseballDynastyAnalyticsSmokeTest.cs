@@ -14,9 +14,77 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Player Special Skills")]
+    public static void RunSpecialSkills()
+    {
+        var hitter = new PlayerData { Type = PlayerType.Batter, BatSide = "좌", Contact = 75, Power = 80, Athleticism = 75 };
+        var pitcher = new PlayerData { Type = PlayerType.Pitcher, ThrowHand = "좌", PrimaryPosition = "CP", Stuff = 80 };
+        PlayerSkillRules.Boost Bat(int inning = 1, int lead = 0, bool stronger = false, bool rival = false, bool ace = false) =>
+            PlayerSkillRules.Batting(hitter, pitcher, inning, lead, stronger, rival, ace);
+        PlayerSkillRules.Boost Pitch(int inning = 1, int lead = 0, bool stronger = false, bool rival = false, bool closer = false) =>
+            PlayerSkillRules.Pitching(pitcher, hitter, inning, lead, stronger, rival, closer);
+        Check(Bat().Power == 0 && Pitch().Stuff == 0, "no special skill baseline");
+        pitcher.SpecialSkills = PlayerSpecialSkill.LeftBatterKiller;
+        Check(Pitch().Stuff == 5 && Pitch().Command == 5, "left hitter");
+        hitter.BatSide = "양";
+        Check(Pitch().Stuff == 0, "switch hitter bats right against LHP");
+        pitcher.ThrowHand = "우";
+        Check(Pitch().Stuff == 5, "switch hitter bats left against RHP");
+        hitter.BatSide = "우";
+        Check(Pitch().Stuff == 0, "right hitter");
+        hitter.SpecialSkills = PlayerSpecialSkill.LeftPitcherKiller;
+        Check(Bat().Contact == 0, "right pitcher");
+        pitcher.ThrowHand = "좌";
+        Check(Bat().Contact == 5 && Bat().Power == 5 && Bat().Discipline == 5, "left pitcher");
+        hitter.SpecialSkills = pitcher.SpecialSkills = PlayerSpecialSkill.LoneAce;
+        Check(Bat(lead: -1).Power == 4 && Pitch(lead: -1).Stuff == 4 && Bat(lead: 0).Power == 0 && Pitch(lead: 1).Stuff == 0, "trailing only");
+        hitter.SpecialSkills = pitcher.SpecialSkills = PlayerSpecialSkill.GiantKiller;
+        Check(Bat(stronger: true).Contact == 4 && Pitch(stronger: true).Stuff == 4 && Bat().Power == 0, "higher-ranked opponent");
+        hitter.SpecialSkills = PlayerSpecialSkill.AceKiller;
+        Check(Bat(ace: true).Contact == 5 && Bat().Contact == 0, "actual ace starter only");
+        hitter.SpecialSkills = pitcher.SpecialSkills = PlayerSpecialSkill.RivalrySpirit;
+        Check(Bat(rival: true).Power == 4 && Pitch(rival: true).Stuff == 4 && Pitch().Stuff == 0, "rival only");
+        hitter.SpecialSkills = PlayerSpecialSkill.Slugger;
+        Check(Bat().Power == 7 && Bat().Contact == 0, "slugger");
+        hitter.SpecialSkills = pitcher.SpecialSkills = PlayerSpecialSkill.Superstar;
+        Check(Bat(7, -2).Power == 5 && Pitch(9, 2).Stuff == 5 && Bat(6, 0).Power == 0 && Pitch(7, 3).Stuff == 0, "late close superstar");
+        hitter.SpecialSkills = PlayerSpecialSkill.SprayHitter;
+        Check(Bat().Contact == 5 && Bat().Discipline == 2 && Bat().Power == 0, "spray hitter");
+        hitter.SpecialSkills = PlayerSpecialSkill.LaserThrow;
+        Check(Near(PlayerSkillRules.LaserAdvance(hitter, "RF"), .05f) && Near(PlayerSkillRules.LaserSteal(hitter, "C"), .06f)
+            && Near(PlayerSkillRules.LaserDoublePlay(hitter, "SS"), .025f) && PlayerSkillRules.LaserAdvance(hitter, "DH") == 0
+            && PlayerSkillRules.LaserSteal(hitter, "RF") == 0, "laser actual position");
+        pitcher.SpecialSkills = PlayerSpecialSkill.Closer;
+        Check(Pitch(9, 2, closer: true).Stuff == 7 && Pitch(9, 2).Stuff == 0, "actual closer assignment");
+        hitter.SpecialSkills = PlayerSpecialSkill.LoneAce | PlayerSpecialSkill.GiantKiller | PlayerSpecialSkill.RivalrySpirit | PlayerSpecialSkill.Superstar | PlayerSpecialSkill.Slugger;
+        Check(Bat(9, -1, true, true).Power == 12 && Bat(9, -1, true, true).Contact == 12 && hitter.Power == 80 && pitcher.Stuff == 80, "stack cap and immutable ratings");
+
+        var session = new GameSession();
+        var players = session.Roster.FirstTeam.Concat(session.Roster.SecondTeam).ToList();
+        foreach (var player in players)
+        {
+            var traits = player.SpecialSkills;
+            PlayerSkillRules.Assign(player);
+            Check(player.SpecialSkills == traits, "deterministic initial traits");
+            int count = Enum.GetValues(typeof(PlayerSpecialSkill)).Cast<PlayerSpecialSkill>().Count(skill => PlayerSkillRules.Has(player, skill));
+            Check(count <= 3, "max generated traits");
+            if (player.IsPitcher) Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.Slugger | PlayerSpecialSkill.LaserThrow | PlayerSpecialSkill.LeftPitcherKiller | PlayerSpecialSkill.AceKiller | PlayerSpecialSkill.SprayHitter), "pitcher trait eligibility");
+            else Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.LeftBatterKiller | PlayerSpecialSkill.Closer), "hitter trait eligibility");
+        }
+        var first = players[0];
+        var initial = first.SpecialSkills;
+        first.SpecialSkills = PlayerSpecialSkill.Superstar | PlayerSpecialSkill.LoneAce;
+        var saved = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
+        Check(saved.Roster.FirstTeam[0].SpecialSkills == first.SpecialSkills, "v24 save trait roundtrip");
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV23ForTest(session), 23);
+        Check(legacy.Roster.FirstTeam[0].SpecialSkills == initial, "v23 migration generates stable traits");
+        Debug.Log("Player special skill triggers, position effects, eligibility, stacking cap and legacy save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Advanced Analytics")]
     public static void Run()
     {
+        RunSpecialSkills();
         var b = new BattingLine { PA = 115, AB = 100, H = 30, Doubles = 6, Triples = 1, HR = 3, K = 20, BB = 12, HBP = 1, SF = 2 };
         Check(Near(LeagueAnalytics.Iso(b), .17f), "ISO");
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");

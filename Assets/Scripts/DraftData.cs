@@ -171,6 +171,7 @@ namespace BaseballDynasty
                 }
                 p.PositionSkills.Add(p.PrimaryPosition + " A");
                 p.PotentialOverall = Math.Max(ceiling, (int)Math.Ceiling(Ability(p)));
+                PlayerSkillRules.Assign(p);
                 // Amateur results reflect current skills, opposition and small-sample noise,
                 // not the hidden career ceiling.
                 float apparent = Ability(p) + rng.Next(-14, 15) - (isCollege ? 4 : 0);

@@ -375,6 +375,7 @@ namespace BaseballDynasty
             public ManagerPlan Plan;
             public ManagerGameReport Report;
             public float Preparation, Chemistry;
+            public bool AceStarter, HigherRankOpponent, RivalryMatch, ClosingAssignment;
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
@@ -435,6 +436,8 @@ namespace BaseballDynasty
             return available.Distinct().ToList();
         }
         private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
+            => StarterWithRank(club, date, futures, plan, out _, readOnly);
+        private PlayerData StarterWithRank(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, out bool ace, bool readOnly = false)
         {
             var arms = Available(club, true, date, futures);
             var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(p => PitchChoice(p, plan, date, futures, readOnly)).Take(plan.RotationSize).ToList();
@@ -446,8 +449,10 @@ namespace BaseballDynasty
             if (pool.Count == 0)
                 pool = arms.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 55f && p.Stamina >= 56).ToList();
             if (pool.Count == 0) pool = rotation;
-            return pool.OrderByDescending(p => Math.Min(12, Rest(_lastStart, p, date)) * (plan.Rest * 2.2f) +
+            var starter = pool.OrderByDescending(p => Math.Min(12, Rest(_lastStart, p, date)) * (plan.Rest * 2.2f) +
                 PitchChoice(p, plan, date, futures, readOnly) + p.Stamina * .10f - Wear(p, date) * .45f).FirstOrDefault();
+            ace = starter != null && rotation.Take(2).Contains(starter);
+            return starter;
         }
         private float FieldFit(PlayerData p, string position)
         {
@@ -532,6 +537,7 @@ namespace BaseballDynasty
             {
                 float quality = PitchChoice(p, plan, date, futures);
                 float score = quality - Wear(p, date) * (.62f + plan.Rest * .17f) + (p.PrimaryPosition != "SP" ? 7f : -8f);
+                if (closer && PlayerSkillRules.Has(p, PlayerSpecialSkill.Closer)) score += 5f;
                 if (closer && p.PrimaryPosition == "CP") score += 22f;
                 else if (p.PrimaryPosition == "CP") score -= lateClose ? 4f : 13f;
                 if (lateClose && inning < 9 && p.PrimaryPosition == "RP") score += 6f * plan.BullpenAggression;
@@ -544,7 +550,8 @@ namespace BaseballDynasty
             active.ExitLead = lead;
             defense.Active = new PitchingLine { Player = arm, SaveOpportunity = inning >= 6 && lead > 0 && (lead <= 3 || lead <= runnersOn + 2) };
             defense.Pitchers.Add(defense.Active);
-            string reason = closer && arm.PrimaryPosition == "CP" ? "마무리 투입" : tired ? "투구수·피로" : poor ? "실점 증가" : leverage ? "승부처 매치업" : "점수차·불펜 관리";
+            defense.ClosingAssignment = closer;
+            string reason = closer ? "마무리 투입" : tired ? "투구수·피로" : poor ? "실점 증가" : leverage ? "승부처 매치업" : "점수차·불펜 관리";
             defense.Report?.Add(defense.Club.Id, inning, top, outs, lead, "투수 교체", active.Player.Name + " → " + arm.Name + " (" + reason + ")", active.Player, arm);
         }
 
@@ -628,8 +635,8 @@ namespace BaseballDynasty
             var awayPlan = ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
             var homePlan = ManagerTactics.ForClub(game.Home, _staff, game.IsFutures, homePrep);
             game.TacticalReport = new ManagerGameReport { Away = awayPlan, Home = homePlan };
-            var awayStarter = Starter(game.Away, game.Date, game.IsFutures, awayPlan);
-            var homeStarter = Starter(game.Home, game.Date, game.IsFutures, homePlan);
+            var awayStarter = StarterWithRank(game.Away, game.Date, game.IsFutures, awayPlan, out bool awayAce);
+            var homeStarter = StarterWithRank(game.Home, game.Date, game.IsFutures, homePlan, out bool homeAce);
             var away = BuildTeam(game.Away, awayStarter, homeStarter, game, game.AwayBatters, game.AwayPitchers, awayPlan);
             var home = BuildTeam(game.Home, homeStarter, awayStarter, game, game.HomeBatters, game.HomePitchers, homePlan);
             if (away.Order.Count != 9 || home.Order.Count != 9 || away.Active == null || home.Active == null)
@@ -640,6 +647,26 @@ namespace BaseballDynasty
                 game.AwayBatters.Clear(); game.HomeBatters.Clear(); game.AwayPitchers.Clear(); game.HomePitchers.Clear();
                 return;
             }
+            away.AceStarter = awayAce; home.AceStarter = homeAce;
+            // Capture pre-game context once (not per plate appearance). Unplayed standings
+            // cannot manufacture a higher-ranked opponent on opening day.
+            bool TeamHas(TeamGame team, PlayerSpecialSkill skill) =>
+                team.Arms.Any(p => PlayerSkillRules.Has(p, skill)) ||
+                team.Bench.Any(p => PlayerSkillRules.Has(p, skill)) ||
+                team.Order.Any(b => PlayerSkillRules.Has(b.Player, skill));
+            if (TeamHas(away, PlayerSpecialSkill.GiantKiller) || TeamHas(home, PlayerSpecialSkill.GiantKiller))
+            {
+                var ranked = (game.IsFutures ? Futures.Current : Current).Ranked();
+                int a = ranked.FindIndex(x => x.Club.Id == away.Club.Id);
+                int h = ranked.FindIndex(x => x.Club.Id == home.Club.Id);
+                if (a >= 0 && h >= 0 && ranked[a].Games > 0 && ranked[h].Games > 0)
+                {
+                    away.HigherRankOpponent = h < a;
+                    home.HigherRankOpponent = a < h;
+                }
+            }
+            if (TeamHas(away, PlayerSpecialSkill.RivalrySpirit) || TeamHas(home, PlayerSpecialSkill.RivalrySpirit))
+                away.RivalryMatch = home.RivalryMatch = RivalryData.Summary(this, away.Club.Id, home.Club.Id, game.Date).Intensity >= 45;
             for (int inning = 1; inning <= maxInnings; inning++)
             {
                 int a = away.Runs; PlayHalf(away, home, inning, false, game.Date, game.IsFutures); game.AwayInnings.Add(away.Runs - a);
@@ -676,6 +703,10 @@ namespace BaseballDynasty
             var bases = new Runner[3];
             bool top = !home;
             TryDefensiveReplacement(defense, inning, top, defense.Runs - offense.Runs);
+            // Fielding lineup is stable for this defensive half after substitution.
+            float laserAdvance = Math.Min(.12f, defense.Order.Sum(x => PlayerSkillRules.LaserAdvance(x.Player, x.Position)));
+            float laserDoublePlay = Math.Min(.07f, defense.Order.Sum(x => PlayerSkillRules.LaserDoublePlay(x.Player, x.Position)));
+            float laserSteal = defense.Order.Sum(x => PlayerSkillRules.LaserSteal(x.Player, x.Position));
             if (futures && inning >= 10)
             {
                 int count = offense.Order.Count;
@@ -707,7 +738,7 @@ namespace BaseballDynasty
                     random.NextDouble() < ManagerTactics.StealChance(offense.Plan, bases[0].Batter.Player, pitcher, inning, battingLead, outs))
                 {
                     var thief = bases[0].Batter;
-                    if (random.NextDouble() < ManagerTactics.StealSuccess(thief.Player, pitcher))
+                    if (random.NextDouble() < Clamp(ManagerTactics.StealSuccess(thief.Player, pitcher) - laserSteal, .35f, .88f))
                     {
                         thief.SB++; bases[1] = bases[0]; bases[0] = null;
                         offense.Report?.Add(offense.Club.Id, inning, top, outs, battingLead, "도루", thief.Player.Name + " 2루 도루 성공", thief.Player);
@@ -752,17 +783,22 @@ namespace BaseballDynasty
                 float fatigue = Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f;
                 float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry;
                 float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry;
-                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue + pitchMood;
-                float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood;
-                float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f;
-                float command = pitcher.Control + defense.Preparation + pitchMood * .6f;
+                var battingBoost = PlayerSkillRules.Batting(batter, pitcher, inning, battingLead, offense.HigherRankOpponent,
+                    offense.RivalryMatch, defense.AceStarter && p.Starts > 0);
+                var pitchingBoost = PlayerSkillRules.Pitching(pitcher, batter, inning, -battingLead, defense.HigherRankOpponent,
+                    defense.RivalryMatch, defense.ClosingAssignment && p.Starts == 0);
+                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue + pitchMood + pitchingBoost.Stuff;
+                float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood + battingBoost.Contact;
+                float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f + battingBoost.Discipline;
+                float command = pitcher.Control + defense.Preparation + pitchMood * .6f + pitchingBoost.Command;
+                int power = batter.Power + battingBoost.Power;
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
                 float k = Clamp(0.184f + (stuff - contact) * 0.0027f - (discipline - 68) * 0.0007f, 0.075f, 0.35f);
                 float bb = Clamp(0.082f + (discipline - 68) * 0.0014f - (command - fatigue - 68) * 0.0018f, 0.035f, 0.18f);
                 float hp = 0.008f;
-                float hr = Clamp(0.027f + (batter.Power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
+                float hr = Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
-                float dbl = Clamp(0.044f + (batter.Power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
+                float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
                 float fielding = defense.Order.Where(x => x.Position != "DH").Average(x => FieldFit(x.Player, x.Position));
                 // Resolve non-HR hits within the remaining ball-in-play probability, not as independent unconditional rates.
                 var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, fielding,
@@ -803,7 +839,7 @@ namespace BaseballDynasty
                     b.AB++; b.H++; b.Doubles++; p.H++;
                     Run(bases[2], b); Run(bases[1], b);
                     bases[2] = bases[0]; bases[0] = null;
-                    if (bases[2] != null && random.NextDouble() < PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs)) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < Math.Max(0f, PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs) - laserAdvance)) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = runner; continue;
                 }
                 roll -= dbl;
@@ -811,16 +847,16 @@ namespace BaseballDynasty
                 {
                     b.AB++; b.H++; p.H++; Run(bases[2], b);
                     bases[2] = bases[1];
-                    if (bases[2] != null && random.NextDouble() < PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs)) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && random.NextDouble() < Math.Max(0f, PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs) - laserAdvance)) { Run(bases[2], b); bases[2] = null; }
                     bases[1] = bases[0]; bases[0] = runner; continue;
                 }
                 if (outs < 2 && bases[0] != null && random.NextDouble() <
-                    PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, fielding))
+                    Math.Min(1f, PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, fielding) + laserDoublePlay))
                 {
                     b.AB++; b.GIDP++; bases[0] = null; outs += 2; p.Outs += 2; continue;
                 }
                 if (outs < 2 && bases[2] != null && random.NextDouble() <
-                    PlateAppearanceModel.SacrificeFlyChance(batter.Power, bases[2].Batter.Player.Athleticism))
+                    Math.Max(0f, PlateAppearanceModel.SacrificeFlyChance(power, bases[2].Batter.Player.Athleticism) - laserAdvance))
                 {
                     b.SF++; Run(bases[2], b); bases[2] = null;
                 }

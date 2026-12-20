@@ -96,7 +96,7 @@ namespace BaseballDynasty
                 "보고일: " + report.Date.ToString("yyyy.MM.dd") + " / " + report.Source + " / " + report.Scout + " · " + report.Analyst
                 + ((date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "  [갱신 필요]" : "")
                 + "\n" + report.Tools + "\n" + report.Traits;
-            TradeLabel(dialog.transform, body, 23, _white, .035f, .47f, .965f, .69f);
+            TradeLabel(dialog.transform, body + "\n특수능력: " + p.SpecialSkillText, 23, _white, .035f, .47f, .965f, .69f);
             string analysis = "[공개 경기 기록 · 현재 시즌]\n1군: " + ScoutingData.Performance(s.League.Current, p)
                 + "\n2군: " + ScoutingData.Performance(s.League.Futures.ForYear(date.Year), p)
                 + "\n백분위는 해당 리그 내 비교이며 높을수록 우수합니다. 1·2군 성적은 합산하지 않습니다.";

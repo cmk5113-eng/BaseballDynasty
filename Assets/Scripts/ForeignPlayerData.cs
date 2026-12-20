@@ -409,7 +409,7 @@ namespace BaseballDynasty
                     "\n수비 적성  " + p.PositionSkillText;
             }
 
-            return "[스카우팅 평가]\n" + abilities +
+            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText +
                    "\n\n평가 신뢰도: " + GetConfidence(candidate, scoutEvaluation) +
                    "\n멘탈: " + EstimateTrait(candidate, p.Mental, scoutEvaluation, 9) +
                    "\n내구성: " + EstimateTrait(candidate, p.Durability, scoutEvaluation, 10) +
@@ -514,6 +514,7 @@ namespace BaseballDynasty
                 else if (pos == "3B") p.PositionSkills.Add("1B B");
             }
 
+            PlayerSkillRules.Assign(p);
             return p;
         }
 

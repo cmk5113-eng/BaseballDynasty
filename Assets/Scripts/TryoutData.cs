@@ -121,7 +121,7 @@ namespace BaseballDynasty
                     "\n수비 적성  " + p.PositionSkillText;
             }
 
-            return "[스카우팅 평가]\n" + abilities +
+            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText +
                    "\n\n평가 신뢰도: " + confidence +
                    "\n멘탈 추정: " + EstimateMental(candidate, scoutEvaluation) +
                    "\n성장 여지: " + EstimateTrait(candidate, p.Growth, scoutEvaluation, 11) +
@@ -243,6 +243,7 @@ namespace BaseballDynasty
                         p.PositionSkills.Add(secondary[pi] + " " + p.GetGrade(rng.Next(52, 78)));
                 }
 
+                PlayerSkillRules.Assign(p);
                 float ask = (float)Math.Round((0.30 + rng.NextDouble() * (hiddenGem ? 1.20 : 0.70)) * LeagueEconomy.SalaryIndex(year), 2);
 
                 Candidates.Add(new TryoutCandidate

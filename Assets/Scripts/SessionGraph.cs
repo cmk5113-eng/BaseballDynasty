@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 24 && type == typeof(PlayerData) && field.Name == nameof(PlayerData.SpecialSkills)) return false;
             if (version < 23 && type == typeof(GameSession) && field.Name == nameof(GameSession.Tutorial)) return false;
             if (version < 22 && ((type == typeof(PlayerData) &&
                 (field.Name == nameof(PlayerData.AnnualSigningBonusEok) || field.Name == nameof(PlayerData.ForeignRenewals) ||
@@ -305,6 +306,7 @@ namespace BaseballDynasty
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version < 24 && value is PlayerData oldPlayer) PlayerSkillRules.Assign(oldPlayer);
                 if (_version < 23 && value is GameSession oldTutorial) oldTutorial.Tutorial = new TutorialProgress();
                 if (_version < 21 && value is TryoutMarket oldSupply) oldSupply.Supply = new PlayerSupply();
                 if (_version < 20 && value is GameSession oldOwner) oldOwner.Owner = new OwnerProfile();
