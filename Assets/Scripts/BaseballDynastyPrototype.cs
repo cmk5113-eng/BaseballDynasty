@@ -1804,10 +1804,10 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "선수단", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.88f), new Vector2(0.30f, 0.97f), Vector2.zero, Vector2.zero);
 
-            var players = _session.Roster.GetPlayers(_rosterLevel);
+            var players = SortedRoster(_session.Roster.GetPlayers(_rosterLevel));
             string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
 
-            RuntimeUI.Label(main.transform, rosterName + " 등록 선수 " + players.Count + "명  ·  국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68명  ·  계약 협상 " + _session.RosterManagement.PendingCount + "명",
+            RuntimeUI.Label(main.transform, rosterName + " " + players.Count + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68 · 열 제목 클릭 정렬 · 별점은 추정",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.63f, 0.88f), Vector2.zero, Vector2.zero);
 
@@ -1830,21 +1830,13 @@ namespace BaseballDynasty
             var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
                 new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(header.transform, "#", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.00f, 0), new Vector2(0.06f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "선수", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.07f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "POS", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.28f, 0), new Vector2(0.36f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "나이", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.37f, 0), new Vector2(0.44f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "투타", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "연봉", 18, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(header.transform, "스카우트 평가", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
-
+            string[] columns = { "#", "선수", "POS", "나이", "투타", "연봉", "종합", "잠재", "경기" };
+            float[] bounds = { 0, .055f, .23f, .30f, .37f, .45f, .55f, .73f, .91f, 1f };
+            SortColumns(header.transform, columns, bounds, _rosterSort, _rosterDescending, index =>
+            {
+                ChangeSort(ref _rosterSort, ref _rosterDescending, index, index >= 5);
+                ShowRoster();
+            });
             float contentHeight = Mathf.Max(500f, players.Count * 62f);
             var content = RuntimeUI.ScrollArea(main.transform, "RosterScroll",
                 new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.745f), Vector2.zero, Vector2.zero, contentHeight);
@@ -1867,20 +1859,13 @@ namespace BaseballDynasty
             if (blank != null)
                 blank.text = "";
 
-            RuntimeUI.Label(row.transform, player.JerseyNumber.ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.00f, 0), new Vector2(0.06f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, (injury == null ? "" : "[부상] ") + player.Name, 21, injury == null ? _white : new Color(1f, 0.65f, 0.36f), TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.07f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.PrimaryPosition, 19, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.28f, 0), new Vector2(0.36f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.Age.ToString(), 19, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.37f, 0), new Vector2(0.44f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.HandednessLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.45f, 0), new Vector2(0.54f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, player.SalaryLabel, 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.55f, 0), new Vector2(0.64f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, injury == null ? (_rosterLevel == RosterLevel.SecondTeam ? FuturesRosterSummary(player) : player.GetVisibleSummary()) : injury.Diagnosis + " · " + injury.ExpectedReturn.ToString("M/d") + " 복귀 예정", 17, new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+            float[] bounds = { 0, .055f, .23f, .30f, .37f, .45f, .55f, .73f, .91f, 1f };
+            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (injury == null ? "" : "[부상] ") + player.Name,
+                player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, player.SalaryLabel, "", "", RosterGames(player).ToString() }, bounds);
+            var rating = ScoutingStars.Get(_session, player);
+            DrawScoutStars(row.transform, rating.Current, .56f, .14f, .72f, .86f);
+            DrawScoutStars(row.transform, rating.Potential, .74f, .14f, .90f, .86f);
+
         }
 
         private void ShowPlayerDetail(PlayerData player)
@@ -1962,13 +1947,22 @@ namespace BaseballDynasty
                 new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.06f, 0.84f), new Vector2(0.53f, 0.95f), Vector2.zero, Vector2.zero);
+                new Vector2(0.045f, 0.84f), new Vector2(0.39f, 0.95f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(dialog.transform, "심리 / 면담", _panel2, _white,
-                new Vector2(0.54f, 0.855f), new Vector2(0.73f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player));
+                new Vector2(0.40f, 0.855f), new Vector2(0.57f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player));
             RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
-                new Vector2(0.74f, 0.855f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
+                new Vector2(0.58f, 0.855f), new Vector2(0.74f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false));
+            RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
+                new Vector2(.75f, .855f), new Vector2(.955f, .94f), Vector2.zero, Vector2.zero,
+                () => ShowRecentPlayerGames(player, 0, () => ShowPlayerDetail(player)));
+            var rating = ScoutingStars.Get(_session, player);
+            TradeLabel(dialog.transform, "종합 기량", 20, _muted, .06f, .76f, .22f, .83f);
+            DrawScoutStars(dialog.transform, rating.Current, .22f, .76f, .48f, .83f);
+            TradeLabel(dialog.transform, "잠재력", 20, _muted, .51f, .76f, .65f, .83f);
+            DrawScoutStars(dialog.transform, rating.Potential, .65f, .76f, .94f, .83f);
+            TradeLabel(dialog.transform, "스카우터 추정 · 실제 능력과 다를 수 있음", 18, _muted, .06f, .72f, .94f, .76f);
 
-            var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.82f),
+            var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.715f),
                 Vector2.zero, Vector2.zero, Mathf.Max(820f, body.Split('\n').Sum(line => Mathf.Max(1, Mathf.CeilToInt(line.Length / 46f))) * 30f));
             RuntimeUI.Label(report, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);

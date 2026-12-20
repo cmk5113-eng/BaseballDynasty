@@ -18,9 +18,17 @@ public static class BaseballDynastyScoutingSmokeTest
         Check(data.Targets(s, 2).Any(), "draft targets");
         Check(data.ToggleWatch(p) && data.IsWatched(p), "watch");
         float cash = s.Finance.CashEok, cost = data.Price(s, p);
+        var basic = ScoutingStars.Get(s, p);
+        var again = ScoutingStars.Get(s, p);
+        Check(basic.Current == again.Current && basic.Potential == again.Potential, "stable initial estimate");
+        Check(ScoutingStars.Error(70, 3) < ScoutingStars.Error(70, 0), "observation reduces uncertainty");
+        for (int tier = 1; tier <= 10; tier++)
+            Check(ScoutingStars.Tier(tier * 10) == tier && ScoutingStars.ReadTier(ScoutingStars.Label(tier)) == tier, "ten half-star tiers");
         Check(data.Observe(s, p) == null, "first observation");
         var report = data.Latest(p);
-        Check(report.Depth == 1 && report.Current.Length == 1 && report.Potential.Length == 1, "estimated grades");
+        var rating = ScoutingStars.Get(s, p);
+        Check(report.Depth == 1 && rating.Current >= 1 && rating.Potential >= rating.Current && rating.Potential <= 10 &&
+            ScoutingStars.ReadTier(report.Current) == rating.Current && ScoutingStars.ReadTier(report.Potential) == rating.Potential, "estimated half-star ratings");
         Check(Math.Abs(s.Finance.CashEok - cash + cost) < .001f, "cash charged");
         Check(s.Finance.Budget.Payments.Last().Category == BudgetCategory.Recruitment, "budget charged");
         Check(data.Observe(s, p) != null && data.Reports.Count == 1, "cooldown");
@@ -31,7 +39,24 @@ public static class BaseballDynastyScoutingSmokeTest
         var old = GameSaveStore.Decode(GameSaveStore.EncodeV8ForTest(s), 8);
         Check(old.Scouting.Reports.Count == 0 && old.Scouting.Watchlist.Count == 0, "v8 migration");
         Check(ScoutingData.Performance(s.League.Current, p).Contains("없음"), "no fabricated stats");
-        Debug.Log("Baseball Dynasty v0.27 scouting smoke test passed.");
+        var restoredReport = restored.Scouting.Latest(loaded);
+        restoredReport.Current = "C"; restoredReport.Potential = "A";
+        var legacy = ScoutingStars.Get(restored, loaded);
+        Check(legacy.Current == 7 && legacy.Potential == 9, "legacy report band conversion");
+        Check(RecentPlayerGames.Find(s.League, p, date).Count == 0, "no fabricated appearances");
+        var game = s.League.Current.Schedule.First(g => g.Involves(1));
+        game.Played = true;
+        game.HomeRuns = 2; game.AwayRuns = 3;
+        bool home = game.Home.Id == 1;
+        var lines = home ? game.HomePitchers : game.AwayPitchers;
+        lines.Add(new PitchingLine { Player = p, Outs = 3, K = 2, ER = 0 });
+        lines.Add(new PitchingLine { Player = p, Outs = 2, K = 1, ER = 1 });
+        var recent = RecentPlayerGames.Find(s.League, p, game.Date, 1);
+        Check(recent.Count == 1 && recent[0].Club.Id == 1 && recent[0].Pitching.Outs == 5 && recent[0].Pitching.K == 3 &&
+            recent[0].Pitching.ER == 1, "appearance aggregates actual game lines");
+        Check(RecentPlayerGames.Find(s.League, p, game.Date, 2).Count == 0, "futures scope");
+        Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
+        Debug.Log("Baseball Dynasty scouting and recent games smoke test passed.");
     }
     private static void Check(bool ok, string label)
     { if (!ok) throw new InvalidOperationException("Scouting test: " + label); }

@@ -205,7 +205,7 @@ namespace BaseballDynasty
         public string RemainingClassReport(int evaluation)
         {
             if (Prospects.Count == 0) return "잔여 유망주가 없습니다.";
-            var grades = Prospects.GroupBy(c => PotentialGrade(c, evaluation))
+            var grades = Prospects.GroupBy(c => StarRating(c, evaluation).Potential)
                 .ToDictionary(g => g.Key, g => g.Count());
             var positions = Prospects.GroupBy(c => c.Player.PrimaryPosition)
                 .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
@@ -216,8 +216,8 @@ namespace BaseballDynasty
             return "잔여 " + Prospects.Count + "명 / 공개 상위 20위 중 " + top + "명\n" +
                 "투수 " + pitchers + "명 / 야수 " + (Prospects.Count - pitchers) + "명\n" +
                 "고교 " + (Prospects.Count - college) + "명 / 대학 " + college + "명\n\n" +
-                "잠재력 추정 등급\n" + string.Join("  ", new[] { "S", "A", "B", "C", "D", "E" }
-                    .Select(g => g + " " + (grades.TryGetValue(g, out int n) ? n : 0) + "명")) +
+                "잠재력 추정 등급\n" + string.Join("  ", Enumerable.Range(1, 10).Reverse()
+                    .Select(g => ScoutingStars.Label(g) + "별 " + (grades.TryGetValue(g, out int n) ? n : 0) + "명")) +
                 "\n\n포지션별 잔여 인원\n" + string.Join("  ", positions) +
                 "\n\n스카우트 추정치이며 실제 잠재력과 다를 수 있습니다.";
         }
@@ -230,6 +230,12 @@ namespace BaseballDynasty
             return Clamp((int)Math.Round(actual + (rng.NextDouble() * 2 - 1) * error), 35, 99);
         }
 
+        public ScoutStarRating StarRating(DraftProspect c, int evaluation)
+        {
+            int current = Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel);
+            int potential = Math.Max(current, Estimate(c, c.Player.PotentialOverall, evaluation, 1, c.ObservationLevel));
+            return new ScoutStarRating(ScoutingStars.Tier(current), ScoutingStars.Tier(potential));
+        }
         public string CurrentGrade(DraftProspect c, int evaluation) => c.Player.GetGrade(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel));
         public string PotentialGrade(DraftProspect c, int evaluation)
             => c.Player.GetGrade(Math.Max(Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel),

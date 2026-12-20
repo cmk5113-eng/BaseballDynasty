@@ -98,12 +98,7 @@ namespace BaseballDynasty
             if (s.Finance.CashEok + .0001f < Price(s, p)) return "관찰 비용을 지출할 현금이 부족합니다.";
             return null;
         }
-        private static int Estimate(int value, int seed, int slot, int error)
-        {
-            var rng = new GameRandom(unchecked(seed + slot * 7919));
-            double bias = rng.NextDouble() * 2 - 1;
-            return Math.Max(1, Math.Min(100, value + (int)Math.Round(bias * error)));
-        }
+        private static int Estimate(int value, int seed, int slot, int error) => ScoutingStars.Estimate(value, seed, slot, error);
         private static string Trait(int value) => value >= 75 ? "강점 추정" : value < 55 ? "주의 필요" : "보통 추정";
         public string Observe(GameSession s, PlayerData p)
         {
@@ -114,23 +109,19 @@ namespace BaseballDynasty
             var previous = Latest(p);
             int depth = NextDepth(p, date);
             int quality = FieldEvaluation(s);
-            int error = Math.Max(3, 24 - quality / 5 - (depth - 1) * 4);
-            int seed = previous?.Seed ?? GameRandom.StableHash(p.Name + "|" + p.PrimaryPosition + "|" + p.JerseyNumber + "|" + p.Age + "|" + target.Source);
-            int[] values = p.IsPitcher ? new[] { p.Stuff, p.Control, p.Velocity, p.Stamina } : new[] { p.Contact, p.Power, p.Discipline, p.Athleticism };
+            int error = ScoutingStars.Error(quality, depth);
+            int seed = previous?.Seed ?? ScoutingStars.Seed(p);
+            int[] values = ScoutingStars.CoreValues(p);
             string[] labels = p.IsPitcher ? new[] { "구위", "제구", "구속", "체력" } : new[] { "컨택", "파워", "선구", "운동" };
             int[] estimates = values.Select((v, i) => Estimate(v, seed, i, error)).ToArray();
-            int current = (int)Math.Round(estimates.Average());
-            int rawCurrent = (int)Math.Round(values.Average());
-            int ceiling = p.PotentialOverall > 0 ? p.PotentialOverall :
-                rawCurrent + Math.Max(0, 30 - p.Age) * Math.Max(0, p.Growth - 35) / 45;
-            int potential = Math.Max(current, Estimate(Math.Min(100, Math.Max(rawCurrent, ceiling)), seed, 4, error + 4));
+            var rating = ScoutingStars.EstimateRating(p, quality, depth, seed);
             float cost = Price(s, p);
             var report = new ScoutReport
             {
                 Player = p, Date = date.Date, Source = target.Source, Depth = depth, Seed = seed, CostEok = cost,
                 Scout = s.Staff.GetByRole(StaffRole.ScoutingDirector)?.Name ?? "대행 스카우트",
                 Analyst = s.Staff.GetByRole(StaffRole.AnalyticsDirector)?.Name ?? "분석팀 공석",
-                Current = p.GetGrade(current), Potential = p.GetGrade(potential),
+                Current = ScoutingStars.Label(rating.Current), Potential = ScoutingStars.Label(rating.Potential),
                 Tools = string.Join("  /  ", labels.Select((label, i) => label + " " + p.GetGrade(estimates[i]))),
                 Traits = depth < 2 ? "추가 관찰 필요" : "내구성: " + Trait(Estimate(p.Durability, seed, 5, error + 4))
                     + " / 성장성: " + Trait(Estimate(p.Growth, seed, 6, error + 4))

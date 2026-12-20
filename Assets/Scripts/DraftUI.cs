@@ -90,8 +90,9 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, c.PublicRank + "  " + c.Player.Name + "  " + c.Player.PrimaryPosition, 20, _white, 0.025f, 0, 0.28f, 1, true);
                 TradeLabel(row.transform, c.School + " / " + c.Player.Age, 18, _muted, 0.29f, 0, 0.50f, 1);
                 TradeLabel(row.transform, c.AmateurStats, 17, _muted, 0.51f, 0, 0.79f, 1);
-                TradeLabel(row.transform, draft.CurrentGrade(c, DraftScoutEvaluation) + " / " + draft.PotentialGrade(c, DraftScoutEvaluation),
-                    21, _white, 0.80f, 0, 0.98f, 1, true);
+                var rating = draft.StarRating(c, DraftScoutEvaluation);
+                DrawScoutStars(row.transform, rating.Current, .80f, .50f, .98f, .98f);
+                DrawScoutStars(row.transform, rating.Potential, .80f, .02f, .98f, .50f);
             }
 
             var rail = RuntimeUI.Panel(main.transform, "DraftOrder", _panel, new Vector2(0.73f, 0.035f), new Vector2(0.965f, 0.692f), Vector2.zero, Vector2.zero);
@@ -139,8 +140,9 @@ namespace BaseballDynasty
                 c.Player.Age + "세  ·  " + c.Player.HandednessLabel, 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
             TradeLabel(dialog.transform, "아마추어 시즌 성적", 24, _white, 0.05f, 0.70f, 0.95f, 0.79f, true);
             TradeLabel(dialog.transform, c.AmateurStats, 30, _white, 0.05f, 0.60f, 0.95f, 0.70f);
-            AddMetricCard(dialog.transform, "현재 기량 추정", draft.CurrentGrade(c, DraftScoutEvaluation), "정확한 능력은 비공개", 0.05f, 0.42f, 0.32f, 0.57f);
-            AddMetricCard(dialog.transform, "잠재력 추정", draft.PotentialGrade(c, DraftScoutEvaluation), "성장 상한의 추정치", 0.365f, 0.42f, 0.635f, 0.57f);
+            var rating = draft.StarRating(c, DraftScoutEvaluation);
+            StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력은 비공개", .05f, .42f, .32f, .57f);
+            StarCard(dialog.transform, "잠재력 추정", rating.Potential, "성장 상한의 추정치", .365f, .42f, .635f, .57f);
             AddMetricCard(dialog.transform, "평가 신뢰도", draft.Confidence(c, DraftScoutEvaluation), "관찰 " + c.ObservationLevel + "/2", 0.68f, 0.42f, 0.95f, 0.57f);
             TradeLabel(dialog.transform, draft.DetailedGrades(c, DraftScoutEvaluation) +
                 "\n\n추정치는 스카우트 능력과 관찰 횟수에 따라 실제 능력과 차이가 있습니다.", 22, _muted, 0.05f, 0.16f, 0.95f, 0.39f);

@@ -9,10 +9,12 @@ namespace BaseballDynasty
     {
         private int _careerTab, _careerSort;
         private bool _careerOwnOnly = true;
+        private int _careerTableSort = -1;
+        private bool _careerTableDescending = true;
 
         private void OpenCareerCenter()
         {
-            _careerTab = 0; _careerOwnOnly = true; _careerSort = 0;
+            _careerTab = 0; _careerOwnOnly = true; _careerSort = 0; _careerTableSort = -1;
             ShowCareerCenter();
         }
         private string CareerClub(int id) => id >= 0 && id < _session.League.Clubs.Count ? LeagueName(_session.League.Clubs[id]) : "미소속";
@@ -30,7 +32,7 @@ namespace BaseballDynasty
                 float width = .93f / tabs.Length; float x = .035f + i * width;
                 RuntimeUI.Button(dialog.transform, tabs[i], tab == _careerTab ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.77f), new Vector2(x + width - .009f, 0.845f), Vector2.zero, Vector2.zero,
-                    () => { _careerTab = tab; _careerSort = 0; ShowCareerCenter(); });
+                    () => { _careerTab = tab; _careerSort = 0; _careerTableSort = -1; ShowCareerCenter(); });
             }
             if (_careerTab == 0) DrawCareerHistory(dialog.transform);
             else if (_careerTab == 1 || _careerTab == 2) DrawCareerLeaders(dialog.transform, _careerTab == 2);
@@ -41,11 +43,12 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
         }
-        private RectTransform CareerTable(Transform parent, string[] headers, float[] bounds, int count, float top = 0.69f)
+        private RectTransform CareerTable(Transform parent, string[] headers, float[] bounds, int count, float top = 0.69f, Action<int> sort = null, int active = -1, bool descending = true)
         {
             var header = RuntimeUI.Panel(parent, "CareerHeader", _panel2, new Vector2(0.035f, top - 0.055f),
                 new Vector2(0.965f, top), Vector2.zero, Vector2.zero);
-            LeagueColumns(header.transform, headers, bounds, true);
+            if (sort == null) LeagueColumns(header.transform, headers, bounds, true);
+            else SortColumns(header.transform, headers, bounds, active, descending, sort);
             return RuntimeUI.ScrollArea(parent, "CareerRows", new Vector2(0.035f, 0.105f), new Vector2(0.965f, top - 0.065f),
                 Vector2.zero, Vector2.zero, Mathf.Max(380f, count * 59f));
         }
@@ -86,33 +89,57 @@ namespace BaseballDynasty
                 int idx = i; float x = 0.21f + i * 0.13f;
                 RuntimeUI.Button(parent, sort[i], _careerSort == i ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.70f), new Vector2(x + 0.12f, 0.755f), Vector2.zero, Vector2.zero,
-                    () => { _careerSort = idx; ShowCareerCenter(); });
+                    () => { _careerSort = idx; _careerTableSort = -1; ShowCareerCenter(); });
             }
-            TradeLabel(parent, _careerSort == 2 ? (pitching ? "300이닝 이상" : "500타석 이상") : "정규시즌 통산", 20, _muted, 0.605f, 0.70f, 0.965f, 0.755f);
+            TradeLabel(parent, _careerTableSort >= 0 ? "열 제목 클릭 / 역순" : _careerSort == 2 ? (pitching ? "300이닝 이상" : "500타석 이상") : "정규시즌 통산", 20, _muted, 0.605f, 0.70f, 0.965f, 0.755f);
             int? clubId = _careerOwnOnly ? (int?)0 : null;
             var stats = _session.League.Seasons.SelectMany(s => s.Players.Keys).Distinct().Where(p => p.IsPitcher == pitching)
                 .Select(p => CareerData.Totals(_session.League, p, clubId)).Where(t => t.Played);
-            if (_careerSort == 2) stats = pitching ? stats.Where(t => t.Pitching.Outs >= 900) : stats.Where(t => t.Batting.PA >= 500);
+            if (_careerTableSort < 0 && _careerSort == 2) stats = pitching ? stats.Where(t => t.Pitching.Outs >= 900) : stats.Where(t => t.Batting.PA >= 500);
             var ordered = pitching ?
                 (_careerSort == 2 ? stats.OrderBy(t => t.Pitching.ERA) : stats.OrderByDescending(t => _careerSort == 1 ? t.Pitching.Saves : t.Pitching.W)).ToList() :
                 stats.OrderByDescending(t => _careerSort == 2 ? t.Batting.OPS : _careerSort == 1 ? t.Batting.HR : t.Batting.H).ToList();
-            string[] headers = pitching ? new[] { "#", "선수", "시즌", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
+            if (_careerTableSort > 0)
+                ordered = (_careerTableSort == 1 ? ByText(stats, t => t.Player.Name, _careerTableDescending)
+                    : ByNumber(stats, t => CareerSortValue(t, pitching, _careerTableSort), _careerTableDescending)).ToList();
+            string[] headers = pitching ? new[] { "#", "선수", "시즌", "G", "IP", "W", "L", "SV", "K", "ERA", "WHIP" } :
                 new[] { "#", "선수", "시즌", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
-            float[] bounds = { 0,.06f,.24f,.31f,.39f,.50f,.60f,.70f,.80f,.90f,1f };
-            var content = CareerTable(parent, headers, bounds, ordered.Count);
+            float[] bounds = pitching ? new[] { 0, .06f, .23f, .30f, .37f, .46f, .53f, .60f, .68f, .78f, .89f, 1f }
+                : new[] { 0, .06f, .24f, .31f, .39f, .50f, .60f, .70f, .80f, .90f, 1f };
+            var content = CareerTable(parent, headers, bounds, ordered.Count, .69f, next =>
+            {
+                if (next == 0) _careerTableSort = -1;
+                else ChangeSort(ref _careerTableSort, ref _careerTableDescending, next, next > 1 && !(pitching && next >= 9));
+                ShowCareerCenter();
+            }, _careerTableSort, _careerTableDescending);
             for (int i = 0; i < ordered.Count; i++)
             {
                 var record = ordered[i]; var p = record.Player; var b = record.Batting; var a = record.Pitching;
                 string name = p.Name + (p.Retired ? " (은퇴)" : "");
                 var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowCareerPlayer(p, false));
                 LeagueColumns(row.transform, pitching ?
-                    new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
+                    new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W.ToString(), a.L.ToString(),
                         a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
                     new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
                         b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
             }
             if (ordered.Count == 0) TradeLabel(content, "해당하는 통산 기록이 없습니다.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
         }
+        private static double? CareerSortValue(CareerTotals t, bool pitching, int column)
+        {
+            var p = t.Pitching; var b = t.Batting;
+            if (pitching) return column switch
+            {
+                2 => t.Seasons, 3 => t.PitchingGames, 4 => p.Outs, 5 => p.W, 6 => p.L, 7 => p.Saves, 8 => p.K,
+                9 => p.Outs > 0 ? (double?)p.ERA : null, 10 => p.Outs > 0 ? (double?)p.WHIP : null, _ => null
+            };
+            return column switch
+            {
+                2 => t.Seasons, 3 => t.BattingGames, 4 => b.PA, 5 => b.H, 6 => b.HR, 7 => b.RBI,
+                8 => b.AB > 0 ? (double?)b.AVG : null, 9 => b.PA > 0 ? (double?)b.OPS : null, _ => null
+            };
+        }
+
         private void DrawRetirementHistory(Transform parent)
         {
             CareerScope(parent);
@@ -185,7 +212,10 @@ namespace BaseballDynasty
                 new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true));
             TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
                 PlayerAging.BurdenLabel(PlayerAging.Burden(player, league.Injuries, _session.Calendar.CurrentDate)),
-                20, _muted, 0.42f, 0.63f, 0.965f, 0.685f);
+                20, _muted, 0.42f, 0.63f, 0.76f, 0.685f);
+            RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
+                new Vector2(.77f, .63f), new Vector2(.965f, .685f), Vector2.zero, Vector2.zero,
+                () => ShowRecentPlayerGames(player, futures ? 2 : 0, () => ShowCareerPlayer(player, futures)));
             var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
             foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
             {

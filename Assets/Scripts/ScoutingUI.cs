@@ -10,7 +10,7 @@ namespace BaseballDynasty
         private string _scoutingSearch = "";
         private void OpenScoutingCenter()
         {
-            _scoutingMarket = 7; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = "";
+            _scoutingMarket = 7; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = ""; _searchSort = 0; _searchDescending = false;
             ShowScoutingCenter();
         }
         private void ShowScoutingCenter()
@@ -43,25 +43,34 @@ namespace BaseballDynasty
                     new Vector2(x, .69f), new Vector2(x + .098f, .755f), Vector2.zero, Vector2.zero,
                     () => { _scoutingType = type; _scoutingPage = 0; ShowScoutingCenter(); });
             }
-            var targets = (_scoutingMarket == 7 ? ScoutingData.ActiveTargets(s).GroupBy(t => t.Player).Select(g => g.First()) : data.Targets(s, _scoutingMarket))
+            var candidates = (_scoutingMarket == 7 ? ScoutingData.ActiveTargets(s).GroupBy(t => t.Player).Select(g => g.First()) : data.Targets(s, _scoutingMarket))
                 .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) &&
                     (string.IsNullOrEmpty(_scoutingSearch) || (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source).IndexOf(_scoutingSearch, StringComparison.OrdinalIgnoreCase) >= 0))
-                .OrderByDescending(t => data.IsWatched(t.Player)).ThenBy(t => t.Player.Name).ToList();
+                ;
+            var targets = SortedScoutTargets(candidates);
             const int pageSize = 20;
             int pages = Math.Max(1, (targets.Count + pageSize - 1) / pageSize);
             _scoutingPage = Math.Max(0, Math.Min(_scoutingPage, pages - 1));
             TradeLabel(dialog.transform, targets.Count + "명 / " + (_scoutingPage + 1) + " / " + pages + "쪽", 20, _muted, .80f, .69f, .965f, .755f);
             var visible = targets.Skip(_scoutingPage * pageSize).Take(pageSize).ToList();
-            float[] bounds = { 0, .19f, .41f, .51f, .61f, .75f, .88f, 1f };
-            var content = CareerTable(dialog.transform, new[] { "선수", "소속 / 출처", "나이", "포지션", "기량 / 잠재", "관찰", "신뢰도" }, bounds, visible.Count, .67f);
+            float[] bounds = { 0, .16f, .33f, .39f, .47f, .65f, .83f, .91f, 1f };
+            var content = CareerTable(dialog.transform, new[] { "선수", "소속", "나이", "POS", "종합", "잠재", "관찰", "신뢰도" },
+                bounds, visible.Count, .67f, index =>
+                {
+                    ChangeSort(ref _searchSort, ref _searchDescending, index, index >= 4);
+                    _scoutingPage = 0; ShowScoutingCenter();
+                }, _searchSort, _searchDescending);
             for (int i = 0; i < visible.Count; i++)
             {
                 var target = visible[i]; var p = target.Player; var report = data.Latest(p);
                 var row = LeagueRow(content, i, data.IsWatched(p), () => ShowScoutingDetail(target));
                 LeagueColumns(row.transform, new[] { p.Name + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
-                    report == null ? "미평가" : report.Current + " / " + report.Potential,
+                    "", "",
                     report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
-                    report?.Confidence ?? "-" }, bounds);
+                    report?.Confidence ?? "기초" }, bounds);
+                var rating = ScoutingStars.Get(s, p);
+                DrawScoutStars(row.transform, rating.Current, .48f, .14f, .64f, .86f);
+                DrawScoutStars(row.transform, rating.Potential, .66f, .14f, .82f, .86f);
             }
             if (visible.Count == 0) TradeLabel(content, "조건에 맞는 선수가 없습니다.", 23, _muted, .02f, .82f, .98f, .98f);
             var prev = RuntimeUI.Button(dialog.transform, "이전", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.18f, .09f), Vector2.zero, Vector2.zero,
@@ -79,10 +88,11 @@ namespace BaseballDynasty
             var dialog = RosterDialog("ScoutDetail", .10f, .065f);
             TradeLabel(dialog.transform, p.Name + "  ·  " + p.PrimaryPosition + "  ·  " + p.Age + "세", 36, _white, .035f, .91f, .965f, .985f, true);
             TradeLabel(dialog.transform, target.Source + " / " + p.HandednessLabel + "  ·  통합 보고서는 기존 시장 평가와 별도의 관찰 기록입니다.", 21, _muted, .035f, .85f, .965f, .91f);
-            AddMetricCard(dialog.transform, "현재 기량 추정", report?.Current ?? "-", "정확한 능력치 비공개", .035f, .70f, .32f, .84f);
-            AddMetricCard(dialog.transform, "성장 상한 추정", report?.Potential ?? "-", "미래 성적 보장 아님", .355f, .70f, .64f, .84f);
+            var rating = ScoutingStars.Get(s, p);
+            StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력치 비공개", .035f, .70f, .32f, .84f);
+            StarCard(dialog.transform, "잠재력 추정", rating.Potential, "미래 성적 보장 아님", .355f, .70f, .64f, .84f);
             AddMetricCard(dialog.transform, "평가 신뢰도", report?.Confidence ?? "미평가", report == null ? "관찰 필요" : "관찰 " + report.Depth + "/3", .675f, .70f, .965f, .84f);
-            string body = report == null ? "아직 통합 관찰 보고서가 없습니다." :
+            string body = report == null ? "기초 추정치입니다. 추가 관찰로 신뢰도를 높일 수 있습니다." :
                 "보고일: " + report.Date.ToString("yyyy.MM.dd") + " / " + report.Source + " / " + report.Scout + " · " + report.Analyst
                 + ((date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "  [갱신 필요]" : "")
                 + "\n" + report.Tools + "\n" + report.Traits;
@@ -106,6 +116,8 @@ namespace BaseballDynasty
                     bool ok = data.ToggleWatch(p);
                     ShowScoutingDetail(target, ok ? "관심 목록 갱신" + AutoSaveReport() : "관심 목록은 최대 50명입니다.");
                 });
+            RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white, new Vector2(.56f, .025f), new Vector2(.74f, .105f), Vector2.zero, Vector2.zero,
+                () => ShowRecentPlayerGames(p, 0, () => ShowScoutingDetail(target)));
             RuntimeUI.Button(dialog.transform, "목록으로", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .105f), Vector2.zero, Vector2.zero, ShowScoutingCenter);
         }
     }
