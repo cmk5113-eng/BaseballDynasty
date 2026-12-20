@@ -8,6 +8,33 @@ public static class BaseballDynastyEconomySmokeTest
     [MenuItem("Baseball Dynasty/Tests/Economy Smoke Test")]
     public static void Run()
     {
+        var roster = new RosterData();
+        for (int i = 1; i <= 45; i++)
+        {
+            var p = new PlayerData { Name = "Domestic " + i, SalaryEok = i, ContractYears = 1 };
+            if (i <= 24) roster.FirstTeam.Add(p); else roster.SecondTeam.Add(p);
+        }
+        roster.SecondTeam[20].AnnualSigningBonusEok = 2f;
+        roster.SecondTeam[20].FAAnnualOptionEok = 3f;
+        roster.SecondTeam.Add(new PlayerData { SalaryEok = 1000, DraftEntrySeason = 2027, ContractYears = 1 });
+        var regular = new PlayerData { IsForeignPlayer = true, SalaryEok = 1000, ContractYears = 1,
+            ForeignContractTotalUsd = 900000, ForeignRenewals = 2 };
+        var asian = new PlayerData { IsForeignPlayer = true, IsAsianQuota = true, ContractYears = 1,
+            ForeignContractTotalUsd = 180000 };
+        roster.FirstTeam.Add(regular); roster.SecondTeam.Add(asian);
+        var capFinance = new FinanceData();
+        Check(Math.Abs(capFinance.GetDomesticCapPayroll(roster, 2027) - 1022f) < .001f, "top 40 across both teams; foreign and rookie excluded");
+        Check(Math.Abs(capFinance.GetDomesticCapPayroll(roster, 2027, true) - 1025f) < .001f, "option projection");
+        Check(capFinance.GetDomesticCapPayroll(roster, 2028) > 1900f, "rookie becomes eligible next season");
+        Check(ForeignPlayerMarket.UsedUsd(roster, 2027, false) == 900000 &&
+            ForeignPlayerMarket.LimitUsd(roster, 2027, false) == 4200000, "regular separate cap and renewals");
+        Check(ForeignPlayerMarket.UsedUsd(roster, 2027, true) == 180000 &&
+            ForeignPlayerMarket.LimitUsd(roster, 2027, true) == 200000, "Asian separate cap");
+        Check(Math.Abs(ForeignPlayerMarket.UsdToEok(4000000) - 56f) < .001f, "USD conversion overflow");
+        ForeignPlayerMarket.RecordRelease(roster, regular, new DateTime(2027, 7, 1));
+        roster.FirstTeam.Remove(regular);
+        Check(ForeignPlayerMarket.UsedUsd(roster, 2027, false) == 900000 &&
+            ForeignPlayerMarket.UsedUsd(roster, 2028, false) == 0, "release does not erase season commitment");
         var s = new GameSession();
         Check(LeagueEconomy.CostIndex(2027) == 1f && LeagueEconomy.SalaryIndex(2027) == 1f, "base indices");
         Check(Math.Abs(LeagueEconomy.CostIndex(2028) - 1.025f) < .0001f, "annual cost");
@@ -29,7 +56,18 @@ public static class BaseballDynastyEconomySmokeTest
         Check(f.SettleBetween(start, start.AddMonths(1), s.Roster, s.Staff) == 0, "no double settlement");
         var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
         Check(Math.Abs(restored.Finance.GetAnnualPlayerPayroll(restored.Roster) - s.Finance.GetAnnualPlayerPayroll(s.Roster)) < .001f, "save compatibility");
-        Debug.Log("Baseball Dynasty v0.46 economy smoke test passed.");
+        var sample = s.Roster.FirstTeam[0];
+        sample.AnnualSigningBonusEok = 1.25f;
+        s.Roster.ForeignReleasedSeason = 2027;
+        s.Roster.ForeignReleasedRegularUsd = 200000;
+        var current = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(current.Roster.FirstTeam[0].AnnualSigningBonusEok == 1.25f &&
+            current.Roster.ForeignReleasedRegularUsd == 200000, "cap state survives save");
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV21ForTest(s), 21);
+        Check(legacy.Roster.FirstTeam[0].AnnualSigningBonusEok == 0 &&
+            legacy.Roster.ForeignReleasedRegularUsd == 0, "v21 save migration");
+        Check(Math.Abs(LeagueEconomy.PayrollThreshold(2028) - 158.7294f) < .0001f, "published 2028 cap");
+        Debug.Log("Baseball Dynasty economy and salary cap smoke test passed.");
     }
     private static void Check(bool ok, string label)
     { if (!ok) throw new InvalidOperationException("Economy test: " + label); }

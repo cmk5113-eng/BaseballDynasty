@@ -13,7 +13,14 @@ namespace BaseballDynasty
         public static float CostIndex(int year) => Index(year, AnnualCostGrowth);
         public static float RevenueIndex(int year) => Index(year, AnnualRevenueGrowth);
         public static float SalaryIndex(int year) => Index(year, AnnualSalaryGrowth);
-        public static float PayrollThreshold(int year) => FinanceData.CompetitiveBalanceThresholdEok * SalaryIndex(year);
+        public static float PayrollThreshold(int year)
+        {
+            if (year <= 2025) return 137.1165f;
+            if (year == 2026) return 143.9723f;
+            if (year == 2027) return FinanceData.CompetitiveBalanceThresholdEok;
+            // Published through 2028; extrapolate the game economy thereafter.
+            return 158.7294f * (float)Math.Pow(1d + AnnualSalaryGrowth, Math.Max(0, Math.Min(100, year - 2028)));
+        }
         public static float PayrollFloor(int year) => FinanceData.CompetitiveBalanceFloorEok * SalaryIndex(year);
     }
 }

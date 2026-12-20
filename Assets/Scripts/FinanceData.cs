@@ -71,6 +71,33 @@ namespace BaseballDynasty
             return total;
         }
 
+        // The full wage bill above is still used for cash/operating budgets.
+        // Competitive balance is a separate top-40 domestic calculation.
+        public static bool DomesticCapEligible(PlayerData p, int year) =>
+            !p.Retired && !p.IsForeignPlayer && p.ContractYears > 0 &&
+            (p.DraftEntrySeason == 0 || p.DraftEntrySeason < year);
+
+        public static float DomesticCapAmount(PlayerData p, int year, bool includePotentialOptions = false) =>
+            (p.SalaryEffectiveSeason > year ? p.PriorSeasonSalaryEok : p.SalaryEok) +
+            Math.Max(0f, p.AnnualSigningBonusEok) +
+            (includePotentialOptions ? Math.Max(0f, p.FAAnnualOptionEok) : 0f);
+
+        public float GetDomesticCapPayroll(RosterData roster, int year, bool includePotentialOptions = false,
+            PlayerData outgoing = null, float incomingAnnualCost = 0f)
+        {
+            if (!includePotentialOptions && outgoing == null && incomingAnnualCost == 0f && roster.DomesticCapSettledSeason == year)
+                return roster.DomesticCapSettledEok;
+            var costs = new List<float>();
+            foreach (var player in RosterManagement.Players(roster))
+                if (player != outgoing && DomesticCapEligible(player, year))
+                    costs.Add(DomesticCapAmount(player, year, includePotentialOptions));
+            if (incomingAnnualCost > 0f) costs.Add(incomingAnnualCost);
+            costs.Sort((a, b) => b.CompareTo(a));
+            float total = 0f;
+            for (int i = 0; i < Math.Min(40, costs.Count); i++) total += costs[i];
+            return total;
+        }
+
         private float GetPlayerPayrollForYear(RosterData roster, int year)
         {
             float total = 0f;

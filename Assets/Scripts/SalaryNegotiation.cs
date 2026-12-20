@@ -59,6 +59,7 @@ namespace BaseballDynasty
             if (p.IsForeignPlayer) adjustment = 1f;
             else adjustment *= PlayerAgent.RenewalPremium(p);
             float asking = Up(Clip(Math.Max(p.SalaryEok * 0.75f, baseline * adjustment), RosterManagement.MinimumSalaryEok, 1000f));
+            if (p.IsForeignPlayer && p.IsAsianQuota) asking = Math.Min(asking, ForeignPlayerMarket.AsianRenewalMaxEok(p));
             int rejects = Rejections(p);
             float discount = 0.05f + Math.Max(0, Math.Min(100, negotiation) - 50) * 0.001f;
             if (!p.IsForeignPlayer) discount = Clip(discount + PlayerAgent.RenewalDiscount(p), 0.015f, 0.15f);

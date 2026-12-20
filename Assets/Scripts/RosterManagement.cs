@@ -336,14 +336,29 @@ namespace BaseballDynasty
                 p.LastSeasonRegistrationDays > 60 ? 0.95f : 0.82f;
             // 실제 연봉조정·감액 규칙 전까지 기존 연봉 75%를 하한으로 두는 모형이다.
             float ask = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * 0.75f, p.SalaryEok * 0.62f + market * 0.38f * use));
-            return (float)(Math.Ceiling(ask * 100d - 0.0001d) / 100d);
+            float rounded = (float)(Math.Ceiling(ask * 100d - 0.0001d) / 100d);
+            return p.IsForeignPlayer && p.IsAsianQuota ? Math.Min(rounded, ForeignPlayerMarket.AsianRenewalMaxEok(p)) : rounded;
         }
 
         public static void CloseExpiredContract(PlayerData p, bool user, int season)
         {
             p.ContractYears = 1;
             if (user) p.RenewalPendingSeason = season;
-            else { p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season; p.SalaryEok = AskingSalary(p, season); p.RenewalPendingSeason = 0; }
+            else
+            {
+                float next = AskingSalary(p, season);
+                ApplyForeignRenewal(p, next);
+                p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
+                p.SalaryEok = next; p.RenewalPendingSeason = 0; p.AnnualSigningBonusEok = 0f;
+            }
+        }
+
+        private static void ApplyForeignRenewal(PlayerData p, float salary)
+        {
+            if (!p.IsForeignPlayer) return;
+            if (p.IsAsianQuota) p.ForeignAsianRenewalLimitUsd = ForeignPlayerMarket.AsianRenewalLimit(p);
+            p.ForeignRenewals++;
+            p.ForeignContractTotalUsd = ForeignPlayerMarket.EokToUsd(salary);
         }
 
         public SalaryQuote RenewalQuote(PlayerData p, int negotiation) => SalaryNegotiations.Quote(p, RenewalLeague, negotiation);
@@ -356,6 +371,8 @@ namespace BaseballDynasty
             if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < MinimumSalaryEok || salary > 1000f)
                 return "연봉은 0.33억 이상 1000억 이하로 입력하세요.";
             if (Math.Abs(salary - RoundMoney(salary)) > 0.0001f) return "연봉은 소수 둘째 자리까지 입력하세요.";
+            if (p.IsForeignPlayer && p.IsAsianQuota && salary > ForeignPlayerMarket.AsianRenewalMaxEok(p) + .0001f)
+                return "아시아쿼터 재계약 연봉 상한을 초과합니다. 최대 " + ForeignPlayerMarket.AsianRenewalMaxEok(p).ToString("0.00") + "억";
             return null;
         }
 
@@ -372,12 +389,13 @@ namespace BaseballDynasty
         private void FinishRenewal(PlayerData p, float salary, DateTime date)
         {
             float before = p.SalaryEok;
+            ApplyForeignRenewal(p, salary);
+            p.AnnualSigningBonusEok = 0f;
             if (p.RenewalPendingSeason > date.Year) { p.PriorSeasonSalaryEok = before; p.SalaryEffectiveSeason = p.RenewalPendingSeason; }
             else p.SalaryEffectiveSeason = date.Year;
             p.SalaryEok = salary;
             p.ContractYears = 1;
             p.RenewalPendingSeason = 0;
-            if (p.IsForeignPlayer) p.ForeignContractTotalUsd = (int)Math.Min(int.MaxValue, Math.Round(salary * 100000000d / 1400d));
             History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 연봉 재계약",
                 Detail = before.ToString("0.00") + "억 → " + salary.ToString("0.00") + "억 / 1년" });
         }
@@ -438,11 +456,13 @@ namespace BaseballDynasty
             float lastSalary = p.SalaryEok;
             _finance.CashEok -= cost;
             _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, cost, "선수 방출 보상금 · " + p.Name);
+            ForeignPlayerMarket.RecordRelease(_own, p, date);
             _own.FirstTeam.Remove(p);
             _own.SecondTeam.Remove(p);
             p.ContractYears = 0;
             p.RenewalPendingSeason = 0;
             p.FAAnnualOptionEok = 0f;
+            p.AnnualSigningBonusEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 구단 방출";
             if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary);
             History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 방출",

@@ -674,14 +674,15 @@ namespace BaseballDynasty
             RuntimeUI.Label(rosterCard.transform, "선수단 / 경쟁균형세", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f), Vector2.zero, Vector2.zero);
 
-            float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
-            float capRate = payroll / LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year) * 100f;
+            int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
+            float capPayroll = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear);
+            float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
 
             AddInfoLine(rosterCard.transform, "1군 등록", _session.Roster.FirstTeam.Count + "명", 0.62f);
             AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.SecondTeam.Count + "명", 0.49f);
-            AddInfoLine(rosterCard.transform, "선수단 총연봉", FormatMoney(payroll), 0.36f);
+            AddInfoLine(rosterCard.transform, "국내 상위 40명 샐러리캡", FormatMoney(capPayroll), 0.36f);
             AddInfoLine(rosterCard.transform, "상한 기준 사용률", capRate.ToString("0.0") + "%", 0.23f);
-            AddInfoLine(rosterCard.transform, _session.Calendar.CurrentDate.Year + " 상한 기준", FormatMoney(LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year)), 0.10f);
+            AddInfoLine(rosterCard.transform, capYear + " 상한 기준", FormatMoney(LeagueEconomy.PayrollThreshold(capYear)), 0.10f);
 
             var ownerCard = RuntimeUI.Panel(main.transform, "OwnerSummary", _panel,
                 new Vector2(0.63f, 0.39f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
@@ -796,14 +797,15 @@ namespace BaseballDynasty
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
                 new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
-            float capRate = payroll / LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year) * 100f;
-            RuntimeUI.Label(capCard.transform, "경쟁균형세 기준", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
+            float capPayroll = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear);
+            float capMax = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear, true);
+            float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
+            RuntimeUI.Label(capCard.transform, "국내 샐러리캡", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(capCard.transform,
-                "현재 총연봉 " + FormatMoney(payroll) +
-                "   /   상한 기준 " + FormatMoney(LeagueEconomy.PayrollThreshold(_session.Calendar.CurrentDate.Year)) +
-                "   /   사용률 " + capRate.ToString("0.0") + "%" +
-                "   /   하한 기준 " + FormatMoney(LeagueEconomy.PayrollFloor(_session.Calendar.CurrentDate.Year)),
+                "상위 40명 " + FormatMoney(capPayroll) + " / 상한 " + FormatMoney(LeagueEconomy.PayrollThreshold(capYear)) +
+                " / " + capRate.ToString("0.0") + "%\n외국인·신인 제외 · 연평균 계약금 포함 · 옵션 전액 지급 시 " + FormatMoney(capMax),
                 23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.28f, 0.20f), new Vector2(0.96f, 0.88f), Vector2.zero, Vector2.zero);
         }
@@ -1128,7 +1130,7 @@ namespace BaseballDynasty
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             int scoutEval = ScoutingData.FieldEvaluation(_session);
             RuntimeUI.Label(main.transform,
-                "일반 외국인 3명(투수 최대 2명) + 아시아쿼터 1명  ·  관찰 비용 0.3억",
+                "일반 3명 · 신규 $1,000,000 / 아시아 1명 · 신규 $200,000 / 관찰 0.3억",
                 20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.70f, 0.88f), Vector2.zero, Vector2.zero);
 
@@ -1136,25 +1138,38 @@ namespace BaseballDynasty
             RuntimeUI.Button(main.transform, "후보 풀 갱신  ·  0.8억", _panel2, _white,
                 new Vector2(0.73f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshForeignMarket);
 
-            AddMetricCard(main.transform, "일반 외국인",
-                _session.Roster.GetRegularForeignCount() + " / 3",
-                "투수 " + _session.Roster.GetRegularForeignPitcherCount() + " / 2",
-                0.035f, 0.715f, 0.255f, 0.81f);
-            AddMetricCard(main.transform, "아시아쿼터",
-                _session.Roster.GetAsianQuotaCount() + " / 1",
-                "포지션 제한 없음",
-                0.275f, 0.715f, 0.495f, 0.81f);
-            AddMetricCard(main.transform, "스카우팅",
-                _session.ForeignMarket.GetScoutQualityLabel(scoutEval),
-                scout == null ? "팀장 공석" : scout.Name,
-                0.515f, 0.715f, 0.735f, 0.81f);
-            AddMetricCard(main.transform, "보유 현금",
-                FormatMoney(_session.Finance.CashEok),
-                "계약금 즉시 지출",
-                0.755f, 0.715f, 0.965f, 0.81f);
+            int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
+            var roster = _session.Roster;
+            int regularUsed = ForeignPlayerMarket.UsedUsd(roster, capYear, false);
+            int regularLimit = ForeignPlayerMarket.LimitUsd(roster, capYear, false);
+            int asianUsed = ForeignPlayerMarket.UsedUsd(roster, capYear, true);
+            int asianLimit = ForeignPlayerMarket.LimitUsd(roster, capYear, true);
+            AddMetricCard(main.transform, capYear + " 일반 외국인 샐러리캡",
+                FormatUsd(regularUsed) + " / " + FormatUsd(regularLimit),
+                "잔여 " + FormatUsd(Math.Max(0, regularLimit - regularUsed)) +
+                (regularUsed > regularLimit ? " · 초과 " + FormatUsd(regularUsed - regularLimit) : ""),
+                0.035f, 0.715f, 0.49f, 0.81f);
+            AddMetricCard(main.transform, capYear + " 아시아쿼터 계약 한도",
+                FormatUsd(asianUsed) + " / " + FormatUsd(asianLimit),
+                "잔여 " + FormatUsd(Math.Max(0, asianLimit - asianUsed)),
+                0.51f, 0.715f, 0.965f, 0.81f);
+
+            var regularSlots = RosterManagement.Players(roster).Where(p => p.IsForeignPlayer && !p.IsAsianQuota).ToList();
+            var asianSlots = RosterManagement.Players(roster).Where(p => p.IsForeignPlayer && p.IsAsianQuota).ToList();
+            for (int slot = 0; slot < 4; slot++)
+            {
+                float x = 0.035f + slot * 0.235f;
+                var p = slot < 3 ? (slot < regularSlots.Count ? regularSlots[slot] : null) : asianSlots.FirstOrDefault();
+                var slotPanel = RuntimeUI.Panel(main.transform, "ForeignSlot" + slot, _panel,
+                    new Vector2(x, 0.595f), new Vector2(x + 0.225f, 0.705f), Vector2.zero, Vector2.zero);
+                TradeLabel(slotPanel.transform, slot < 3 ? "일반 외국인 " + (slot + 1) : "아시아쿼터", 17, _muted, 0.04f, 0.68f, 0.96f, 0.98f);
+                TradeLabel(slotPanel.transform, p == null ? "빈 슬롯" : p.Name + " · " + p.PrimaryPosition, 20, p == null ? _muted : _white, 0.04f, 0.31f, 0.96f, 0.69f, true);
+                TradeLabel(slotPanel.transform, p == null ? "영입 가능" : FormatUsd(ForeignPlayerMarket.ContractUsd(p, capYear)) +
+                    (p.RenewalPendingSeason == capYear ? " · 협상 예정" : ""), 16, _muted, 0.04f, 0.04f, 0.96f, 0.32f);
+            }
 
             var header = RuntimeUI.Panel(main.transform, "ForeignHeader", _panel2,
-                new Vector2(0.035f, 0.635f), new Vector2(0.965f, 0.69f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.53f), new Vector2(0.965f, 0.585f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(header.transform, "구분", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.01f, 0), new Vector2(0.11f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(header.transform, "선수", 18, _muted, TextAnchor.MiddleLeft, FontStyle.Bold,
@@ -1170,7 +1185,7 @@ namespace BaseballDynasty
 
             float contentHeight = Mathf.Max(580f, _session.ForeignMarket.Candidates.Count * 64f);
             var content = RuntimeUI.ScrollArea(main.transform, "ForeignScroll",
-                new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.625f), Vector2.zero, Vector2.zero, contentHeight);
+                new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.52f), Vector2.zero, Vector2.zero, contentHeight);
 
             for (int i = 0; i < _session.ForeignMarket.Candidates.Count; i++)
                 AddForeignCandidateRow(content, _session.ForeignMarket.Candidates[i], i, scoutEval);
@@ -1220,7 +1235,8 @@ namespace BaseballDynasty
             float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
 
             string eligibility;
-            bool canSign = _session.ForeignMarket.CanSign(candidate, _session.Roster, out eligibility);
+            bool canSign = _session.ForeignMarket.CanSign(candidate, _session.Roster,
+                ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate), negotiatedTotalUsd, out eligibility);
 
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;

@@ -20,6 +20,7 @@ namespace BaseballDynasty
         public TradeClub Origin; // null = 사용자 구단
         public string Grade;
         public float PreviousSalaryEok;
+        public DateTime PreviousContractEnd;
         public FAOffer Asking;
         public string Preference;
         public bool IsOwn => Origin == null;
@@ -97,6 +98,9 @@ namespace BaseballDynasty
         private static float Ability(PlayerData p) => p.IsPitcher
             ? (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f
             : (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
+        private static float PaidOption(PlayerData p, int year) =>
+            p.FAAnnualOptionEok > 0f && p.RegistrationSeason == year &&
+            p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
         private static float Round(float x) => (float)Math.Round(x, 1);
         private static float RankingSalary(PlayerData p) => p.FARankingSalaryHistory.Count == 0 ? p.SalaryEok : p.FARankingSalaryHistory.Average();
         private static bool IsRanked(PlayerData p) => !p.IsForeignPlayer && p.FAContractsSigned == 0;
@@ -104,7 +108,7 @@ namespace BaseballDynasty
         public static string OfferText(FAOffer offer) => offer.Years + "년 / 연봉 " + offer.SalaryEok.ToString("0.0") +
             "억 / 계약금 " + offer.BonusEok.ToString("0.0") + "억 / 연간 옵션 " + offer.OptionEok.ToString("0.0") + "억";
 
-        private void Declare(List<(PlayerData Player, TradeClub Club)> selected)
+        private void Declare(List<(PlayerData Player, TradeClub Club)> selected, DateTime? expiration = null)
         {
             var leagueRanks = Teams().SelectMany(c => Players(Roster(c))).Where(IsRanked)
                 .OrderByDescending(RankingSalary).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
@@ -136,7 +140,7 @@ namespace BaseballDynasty
                 var preferences = new[] { "보장액 우선", "장기 계약", "원소속 선호", "즉시전력 대우" };
                 int style = (p.Teamwork + p.Age + p.Professionalism) % preferences.Length;
                 Candidates.Add(new FACandidate { Player = p, Origin = item.Club, Grade = grade, PreviousSalaryEok = p.SalaryEok,
-                    Asking = offer, Preference = preferences[style] });
+                    Asking = offer, Preference = preferences[style], PreviousContractEnd = expiration ?? new DateTime(WindowYear - 1, 12, 1) });
                 // 승인 FA는 계약 대기 상태로 분리하여 이중 소속과 미계약 연봉 지출을 막는다.
                 var roster = Roster(item.Club);
                 roster.FirstTeam.Remove(p);
@@ -294,7 +298,9 @@ namespace BaseballDynasty
             p.RegistrationDays = 0;
             p.RenewalPendingSeason = 0;
             p.ContractYears = offer.Years;
-            p.SalaryEffectiveSeason = date.Year;
+            p.SalaryEffectiveSeason = WindowYear;
+            p.PriorSeasonSalaryEok = 0f;
+            p.AnnualSigningBonusEok = offer.BonusEok / offer.Years;
             p.SalaryEok = offer.SalaryEok;
             p.FAAnnualOptionEok = offer.OptionEok;
             p.FAProtectionExemptSeason = WindowYear;
@@ -322,6 +328,21 @@ namespace BaseballDynasty
                 foreach (var club in Teams())
                 {
                     var roster = Roster(club);
+                    // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
+                    roster.DomesticCapSettledSeason = date.Year;
+                    roster.DomesticCapSettledEok = Players(roster).Where(p => FinanceData.DomesticCapEligible(p, date.Year))
+                        .Select(p => FinanceData.DomesticCapAmount(p, date.Year) + PaidOption(p, date.Year))
+                        .OrderByDescending(amount => amount).Take(40).Sum();
+                    // First, second and subsequent consecutive foreign soft-cap violations.
+                    int excess = Math.Max(0, ForeignPlayerMarket.UsedUsd(roster, date.Year, false) -
+                        ForeignPlayerMarket.LimitUsd(roster, date.Year, false));
+                    roster.ForeignCapViolationStreak = excess > 0 ? roster.ForeignCapViolationStreak + 1 : 0;
+                    if (excess > 0)
+                    {
+                        float fine = ForeignPlayerMarket.UsdToEok(excess) * Math.Min(3, roster.ForeignCapViolationStreak) * .5f;
+                        ChangeCash(club, -fine);
+                        if (club == null) _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, fine, "외국인 샐러리캡 초과 제재금");
+                    }
                     int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
                     foreach (var p in Players(roster).ToList())
                     {
@@ -338,8 +359,7 @@ namespace BaseballDynasty
                             }
                             continue;
                         }
-                        bool registeredSeason = p.RegistrationSeason == date.Year && p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason;
-                        float paid = p.FAAnnualOptionEok > 0f && registeredSeason && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
+                        float paid = PaidOption(p, date.Year);
                         ChangeCash(club, -paid);
                         if (club == null)
                         {
@@ -353,6 +373,7 @@ namespace BaseballDynasty
                         p.ContractYears = Math.Max(0, p.ContractYears - 1);
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
+                        p.AnnualSigningBonusEok = 0f;
                         if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
                         if (Eligible(p)) newlyEligible.Add((p, club));
                         else if (operations == null || league == null || !operations.TryNonRenewal(p, club, clubId, league, date, tryouts))
@@ -365,7 +386,7 @@ namespace BaseballDynasty
                     int originId = c.Origin == null ? 0 : (league?.Clubs.FirstOrDefault(team => team.Rival == c.Origin)?.Id ?? -1);
                     if (career != null && league != null && career.TryRetireUnattached(c.Player, originId, c.Player.JerseyNumber, league, date)) Candidates.Remove(c);
                 }
-                Declare(newlyEligible);
+                Declare(newlyEligible, date);
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억";

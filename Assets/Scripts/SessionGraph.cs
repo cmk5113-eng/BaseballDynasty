@@ -45,6 +45,14 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 22 && ((type == typeof(PlayerData) &&
+                (field.Name == nameof(PlayerData.AnnualSigningBonusEok) || field.Name == nameof(PlayerData.ForeignRenewals) ||
+                 field.Name == nameof(PlayerData.ForeignAsianRenewalLimitUsd))) ||
+                (type == typeof(FACandidate) && field.Name == nameof(FACandidate.PreviousContractEnd)) ||
+                (type == typeof(RosterData) && (field.Name == nameof(RosterData.ForeignReleasedSeason) ||
+                 field.Name == nameof(RosterData.ForeignReleasedRegularUsd) || field.Name == nameof(RosterData.ForeignReleasedRegularAllowanceUsd) ||
+                 field.Name == nameof(RosterData.ForeignReleasedAsianUsd) || field.Name == nameof(RosterData.ForeignCapViolationStreak) ||
+                 field.Name == nameof(RosterData.DomesticCapSettledSeason) || field.Name == nameof(RosterData.DomesticCapSettledEok))))) return false;
             if (version < 21 && type == typeof(TryoutMarket) && field.Name == nameof(TryoutMarket.Supply)) return false;
             if (version < 20 && type == typeof(GameSession) && field.Name == nameof(GameSession.Owner)) return false;
             if (version < 19 && type == typeof(GameSession) && field.Name == nameof(GameSession.International)) return false;

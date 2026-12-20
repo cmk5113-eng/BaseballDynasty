@@ -50,8 +50,11 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "공시 선수", market.DeclaredCount + "명", "미계약 " + market.Candidates.Count + "명", 0.035f, 0.70f, 0.255f, 0.81f);
             AddMetricCard(main.transform, "외부 영입", market.OwnAcquisitions + " / " + market.ExternalLimit, "내부 FA는 별도", 0.272f, 0.70f, 0.492f, 0.81f);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok), "계약금·보상금 재원", 0.509f, 0.70f, 0.729f, 0.81f);
-            AddMetricCard(main.transform, "선수단 연봉", FormatMoney(_session.Finance.GetAnnualPlayerPayroll(_session.Roster)),
-                "보장 연봉 기준", 0.746f, 0.70f, 0.965f, 0.81f);
+            float cap = _session.Finance.GetDomesticCapPayroll(_session.Roster, market.WindowYear);
+            float limit = LeagueEconomy.PayrollThreshold(market.WindowYear);
+            AddMetricCard(main.transform, "국내 샐러리캡", FormatMoney(cap) + " / " + FormatMoney(limit),
+                (cap > limit ? "초과 " + FormatMoney(cap - limit) : "잔여 " + FormatMoney(limit - cap)) + " · 상위 40명",
+                0.746f, 0.70f, 0.965f, 0.81f);
 
             string[] tabs = { "전체", "내부 FA", "외부 FA" };
             for (int i = 0; i < tabs.Length; i++)
@@ -65,10 +68,11 @@ namespace BaseballDynasty
             TradeLabel(main.transform, "A: 20명 보호 / B: 25명 보호 / C: 금전 보상", 19, _muted, 0.53f, 0.625f, 0.965f, 0.685f);
             var header = RuntimeUI.Panel(main.transform, "FAHeader", _panel2, new Vector2(0.035f, 0.56f), new Vector2(0.965f, 0.615f), Vector2.zero, Vector2.zero);
             TradeLabel(header.transform, "선수 / 포지션", 19, _muted, 0.025f, 0, 0.21f, 1, true);
-            TradeLabel(header.transform, "원소속", 19, _muted, 0.23f, 0, 0.42f, 1, true);
-            TradeLabel(header.transform, "등급", 19, _muted, 0.43f, 0, 0.50f, 1, true);
-            TradeLabel(header.transform, "나이 / 인정연수", 19, _muted, 0.51f, 0, 0.66f, 1, true);
-            TradeLabel(header.transform, "희망 계약", 19, _muted, 0.68f, 0, 0.95f, 1, true);
+            TradeLabel(header.transform, "원소속", 19, _muted, 0.23f, 0, 0.37f, 1, true);
+            TradeLabel(header.transform, "등급", 19, _muted, 0.38f, 0, 0.44f, 1, true);
+            TradeLabel(header.transform, "나이 / 연수", 19, _muted, 0.45f, 0, 0.57f, 1, true);
+            TradeLabel(header.transform, "계약 만료일", 19, _muted, 0.58f, 0, 0.73f, 1, true);
+            TradeLabel(header.transform, "희망 계약", 19, _muted, 0.74f, 0, 0.95f, 1, true);
             var rows = market.Candidates.FindAll(c => _faFilter == 0 || (_faFilter == 1 ? c.IsOwn : !c.IsOwn));
             var content = RuntimeUI.ScrollArea(main.transform, "FARows", new Vector2(0.035f, 0.055f), new Vector2(0.965f, 0.55f),
                 Vector2.zero, Vector2.zero, Mathf.Max(430f, rows.Count * 64f));
@@ -82,14 +86,18 @@ namespace BaseballDynasty
                 var row = RuntimeUI.Button(content, "", i % 2 == 0 ? _panel : _panel2, _white,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y), () => BeginFANegotiation(c));
                 TradeLabel(row.transform, (_session.Injuries.IsUnavailable(c.Player, _session.Calendar.CurrentDate) ? "[부상] " : "") + c.Player.Name + "  " + c.Player.PrimaryPosition, 22, _white, 0.025f, 0, 0.22f, 1, true);
-                TradeLabel(row.transform, market.OriginName(c, _session.ClubName), 20, _muted, 0.23f, 0, 0.42f, 1);
+                TradeLabel(row.transform, market.OriginName(c, _session.ClubName), 18, _muted, 0.23f, 0, 0.37f, 1);
                 TradeLabel(row.transform, c.Grade, 23, c.Grade == "A" ? new Color(1f, 0.79f, 0.35f) : c.Grade == "B" ? new Color(0.48f, 0.68f, 1f) : _muted,
-                    0.43f, 0, 0.50f, 1, true);
-                TradeLabel(row.transform, c.Player.Age + "세 / " + c.Player.ServiceSeasons + "년", 19, _muted, 0.51f, 0, 0.66f, 1);
-                TradeLabel(row.transform, c.Asking.Years + "년 / 최대 " + FormatMoney(c.Asking.Maximum), 20, _white, 0.68f, 0, 0.89f, 1);
+                    0.38f, 0, 0.44f, 1, true);
+                TradeLabel(row.transform, c.Player.Age + "세 / " + c.Player.ServiceSeasons + "년", 18, _muted, 0.45f, 0, 0.57f, 1);
+                TradeLabel(row.transform, FAExpiry(c, market), 18, _muted, 0.58f, 0, 0.73f, 1);
+                TradeLabel(row.transform, c.Asking.Years + "년 / " + FormatMoney(c.Asking.Maximum), 18, _white, 0.74f, 0, 0.90f, 1);
                 TradeLabel(row.transform, "협상 ▶", 19, _green, 0.90f, 0, 0.98f, 1);
             }
         }
+
+        private static string FAExpiry(FACandidate c, FAMarket market) =>
+            (c.PreviousContractEnd == DateTime.MinValue ? new DateTime(market.WindowYear - 1, 12, 1) : c.PreviousContractEnd).ToString("yyyy-MM-dd");
 
         private void BeginFANegotiation(FACandidate c)
         {
@@ -123,7 +131,7 @@ namespace BaseballDynasty
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             string eval = c.IsOwn ? c.Player.GetVisibleSummary() : TradeMarket.ScoutSummary(c.Player, ScoutingData.FieldEvaluation(_session));
             TradeLabel(dialog.transform, market.OriginName(c, _session.ClubName) + "  ·  " + c.Player.PrimaryPosition + "  ·  " +
-                c.Player.Age + "세  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + (injury == null ? eval : injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("M/d")),
+                c.Player.Age + "세  ·  만료일 " + FAExpiry(c, market) + "  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + (injury == null ? eval : injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("M/d")),
                 22, _muted, 0.045f, 0.84f, 0.95f, 0.90f);
             TradeLabel(dialog.transform, "선호: " + c.Preference + "  /  희망 " + FAMarket.OfferText(c.Asking) +
                 "  /  최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
@@ -177,11 +185,16 @@ namespace BaseballDynasty
         {
             if (!ReadFAOffer()) return;
             var comp = _session.FreeAgents.Compensation(_faCandidate, null, _faProtected);
+            int year = _session.FreeAgents.WindowYear;
+            float max = _session.Finance.GetDomesticCapPayroll(_session.Roster, year, true, comp.Player,
+                _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.OptionEok);
+            float limit = LeagueEconomy.PayrollThreshold(year);
             _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) +
                 "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
                 "  (계약금 " + FormatMoney(_faDraft.BonusEok) + " + 예상 보상금 " + FormatMoney(comp.CashEok) + ")" +
                 "\n예상 보상선수: " + (comp.Player == null ? "없음" : comp.Player.Name + " / " + comp.Player.PrimaryPosition) +
-                "  ·  보상 방식은 원소속 단장이 결정";
+                "  ·  보상 방식은 원소속 단장이 결정" + "\n영입 후 샐러리캡(옵션 전액) " + FormatMoney(max) + " / " + FormatMoney(limit) +
+                (max > limit ? " · 초과 " + FormatMoney(max - limit) : " · 잔여 " + FormatMoney(limit - max));
         }
 
         private void ReviewFAOffer()

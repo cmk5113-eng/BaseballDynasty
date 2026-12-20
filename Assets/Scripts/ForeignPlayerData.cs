@@ -30,6 +30,8 @@ namespace BaseballDynasty
     public sealed class ForeignPlayerMarket
     {
         public const int RegularNewContractCapUsd = 1000000;
+        public const int RegularTeamCapUsd = 4000000;
+        public const int RenewalIncreaseUsd = 100000;
         public const int AsianQuotaNewContractCapUsd = 200000;
         public const int PrototypeExchangeRateKrwPerUsd = 1400;
 
@@ -81,7 +83,7 @@ namespace BaseballDynasty
 
         public static float UsdToEok(int usd)
         {
-            return usd * PrototypeExchangeRateKrwPerUsd / 100000000f;
+            return (float)(usd * (double)PrototypeExchangeRateKrwPerUsd / 100000000d);
         }
 
         public void Refresh()
@@ -145,7 +147,56 @@ namespace BaseballDynasty
             return value;
         }
 
-        public bool CanSign(ForeignPlayerCandidate candidate, RosterData roster, out string message)
+        // The market switches to next season once the December contracts expire.
+        public static int ContractSeason(DateTime date) => date.Month == 12 ? date.Year + 1 : date.Year;
+        public static int EokToUsd(float amount) => (int)Math.Min(int.MaxValue, Math.Max(0d,
+            Math.Round(amount * 100000000d / PrototypeExchangeRateKrwPerUsd)));
+        public static int ContractUsd(PlayerData p, int year)
+        {
+            if (p.SalaryEffectiveSeason > year)
+                return EokToUsd(p.PriorSeasonSalaryEok);
+            if (p.RenewalPendingSeason == year)
+                return EokToUsd(RosterManagement.AskingSalary(p, year));
+            return p.ForeignContractTotalUsd > 0 ? p.ForeignContractTotalUsd : EokToUsd(p.SalaryEok);
+        }
+        public static int AsianRenewalLimit(PlayerData p) => EokToUsd(p.SalaryEok) + RenewalIncreaseUsd;
+        public static float AsianRenewalMaxEok(PlayerData p) =>
+            (float)(Math.Floor(UsdToEok(AsianRenewalLimit(p)) * 100d + .0001d) / 100d);
+        private static IEnumerable<PlayerData> ForeignPlayers(RosterData roster, bool asian) =>
+            RosterManagement.Players(roster).Where(p => p.IsForeignPlayer && p.IsAsianQuota == asian && !p.Retired);
+        private static int RegularAllowance(PlayerData p, int year) =>
+            RenewalIncreaseUsd * (p.ForeignRenewals + (p.RenewalPendingSeason == year ? 1 : 0));
+        public static int UsedUsd(RosterData roster, int year, bool asian) =>
+            ForeignPlayers(roster, asian).Sum(p => ContractUsd(p, year)) +
+            (roster.ForeignReleasedSeason == year ? (asian ? roster.ForeignReleasedAsianUsd : roster.ForeignReleasedRegularUsd) : 0);
+        public static int LimitUsd(RosterData roster, int year, bool asian)
+        {
+            if (asian) return Math.Max(AsianQuotaNewContractCapUsd, ForeignPlayers(roster, true)
+                .Select(p => p.RenewalPendingSeason == year ? AsianRenewalLimit(p) : p.ForeignAsianRenewalLimitUsd).DefaultIfEmpty(0).Max());
+            return RegularTeamCapUsd + ForeignPlayers(roster, false).Sum(p => RegularAllowance(p, year)) +
+                (roster.ForeignReleasedSeason == year ? roster.ForeignReleasedRegularAllowanceUsd : 0);
+        }
+        public static void RecordRelease(RosterData roster, PlayerData p, DateTime date)
+        {
+            if (!p.IsForeignPlayer || p.RenewalPendingSeason > 0) return;
+            int year = ContractSeason(date);
+            if (roster.ForeignReleasedSeason != year)
+            {
+                roster.ForeignReleasedSeason = year;
+                roster.ForeignReleasedRegularUsd = roster.ForeignReleasedRegularAllowanceUsd = roster.ForeignReleasedAsianUsd = 0;
+            }
+            if (p.IsAsianQuota) roster.ForeignReleasedAsianUsd += ContractUsd(p, year);
+            else
+            {
+                roster.ForeignReleasedRegularUsd += ContractUsd(p, year);
+                roster.ForeignReleasedRegularAllowanceUsd += RegularAllowance(p, year);
+            }
+        }
+
+        public bool CanSign(ForeignPlayerCandidate candidate, RosterData roster, out string message) =>
+            CanSign(candidate, roster, LeagueEconomy.BaseYear, candidate?.AskingTotalUsd ?? 0, out message);
+
+        public bool CanSign(ForeignPlayerCandidate candidate, RosterData roster, int year, int totalUsd, out string message)
         {
             if (candidate == null || !Candidates.Contains(candidate) || candidate.Player.Retired)
             { message = "시장에 없는 선수입니다."; return false; }
@@ -157,12 +208,14 @@ namespace BaseballDynasty
                     return false;
                 }
 
-                if (candidate.AskingTotalUsd > AsianQuotaNewContractCapUsd)
+                if (totalUsd <= 0 || totalUsd > AsianQuotaNewContractCapUsd)
                 {
                     message = "아시아쿼터 신규 계약 총액 상한을 초과합니다.";
                     return false;
                 }
 
+                if (UsedUsd(roster, year, true) + totalUsd > LimitUsd(roster, year, true))
+                { message = "아시아쿼터 계약비용 잔여 한도가 부족합니다."; return false; }
                 message = "아시아쿼터 등록 가능";
                 return true;
             }
@@ -179,13 +232,14 @@ namespace BaseballDynasty
                 return false;
             }
 
-            if (candidate.AskingTotalUsd > RegularNewContractCapUsd)
+            if (totalUsd <= 0 || totalUsd > RegularNewContractCapUsd)
             {
                 message = "신규 일반 외국인 선수 계약 총액 상한을 초과합니다.";
                 return false;
             }
 
-            message = "일반 외국인 슬롯 등록 가능";
+            int excess = UsedUsd(roster, year, false) + totalUsd - LimitUsd(roster, year, false);
+            message = excess > 0 ? "등록 가능 · 샐러리캡 $" + excess.ToString("N0") + " 초과 (제재금 발생)" : "일반 외국인 슬롯 등록 가능";
             return true;
         }
 

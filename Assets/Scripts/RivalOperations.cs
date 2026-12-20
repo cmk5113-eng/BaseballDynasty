@@ -128,7 +128,11 @@ namespace BaseballDynasty
             float projectedCash = club.CashEok + Math.Min(0f, recentMonthlyNet) * 3f;
             if (projectedCash < 30f) target -= Clamp(30f - projectedCash, 0f, 30f);
             if (club.CashEok < Reserve) target = Math.Min(target, 65f);
-            return Math.Max(Payroll(club), Clamp(target, LeagueEconomy.PayrollFloor(year), LeagueEconomy.PayrollThreshold(year)));
+            float fullPayroll = Payroll(club);
+            float capPayroll = new FinanceData().GetDomesticCapPayroll(club.Roster, year, true);
+            // The AI's operational budget covers all players, so add wages outside the domestic cap.
+            float outsideCap = Math.Max(0f, fullPayroll - capPayroll);
+            return Math.Max(fullPayroll, Clamp(target, LeagueEconomy.PayrollFloor(year), LeagueEconomy.PayrollThreshold(year) + outsideCap));
         }
 
         private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
@@ -246,7 +250,7 @@ namespace BaseballDynasty
             if (!poorValue || (!p.IsForeignPlayer && RoleCount(club, Role(p)) <= MinRole(Role(p)))) return false;
             if (!p.IsForeignPlayer && tryouts == null) return false;
             club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p);
-            p.ContractYears = 0; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
+            p.ContractYears = 0; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f; p.AnnualSigningBonusEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 재계약 포기";
             if (!p.IsForeignPlayer) tryouts.RegisterReleased(p, p.SalaryEok);
             Record(date, clubId, "재계약 포기", p.Name + " · " + p.PrimaryPosition + (p.IsForeignPlayer ? " / 외국인 계약 종료" : " / 트라이아웃"), p);
@@ -292,6 +296,7 @@ namespace BaseballDynasty
             club.CashEok -= c.Salary * .2f;
             p.SalaryEok = c.Salary; p.PriorSeasonSalaryEok = 0f; p.SalaryEffectiveSeason = date.Year;
             p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
+            p.AnnualSigningBonusEok = c.Salary * .2f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트라이아웃 영입";
             club.Roster.AddToSecondTeam(p); s.Tryouts.Supply.MarkSigned(p, date); s.Tryouts.Remove(c.Candidate);
             Record(date, team.Id, "트라이아웃 영입", p.Name + " · " + p.PrimaryPosition + " / 연봉 " + c.Salary.ToString("0.00") + "억", p);
@@ -304,8 +309,9 @@ namespace BaseballDynasty
             if (club.Roster.GetRegularForeignCount() >= 3 && club.Roster.GetAsianQuotaCount() >= 1) return false;
             var market = s.ForeignMarket;
             int regular = market.Candidates.Count(x => !x.IsAsianQuota), asian = market.Candidates.Count(x => x.IsAsianQuota);
-            var c = market.Candidates.Where(x => !x.Player.Retired && (x.IsAsianQuota ? asian > 2 : regular > 3) && market.CanSign(x, club.Roster, out _))
+            var c = market.Candidates.Where(x => !x.Player.Retired && (x.IsAsianQuota ? asian > 2 : regular > 3) )
                 .Select(x => new { Candidate = x, Total = market.GetNegotiatedTotalUsd(x, club.Negotiation) })
+                .Where(x => market.CanSign(x.Candidate, club.Roster, ForeignPlayerMarket.ContractSeason(date), x.Total, out _))
                 .Select(x => new { x.Candidate, x.Total, Bonus = (int)Math.Round(x.Total * .20) })
                 .Where(x => CanAfford(club, ForeignPlayerMarket.UsdToEok(x.Total - x.Bonus), ForeignPlayerMarket.UsdToEok(x.Bonus)))
                 .OrderByDescending(x => Fit(x.Candidate.Player, club) - ForeignPlayerMarket.UsdToEok(x.Total) * .75f).FirstOrDefault();
@@ -316,6 +322,8 @@ namespace BaseballDynasty
             p.SalaryEffectiveSeason = date.Year; p.PriorSeasonSalaryEok = 0f;
             p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
             p.IsForeignPlayer = true; p.IsAsianQuota = c.Candidate.IsAsianQuota; p.ForeignContractTotalUsd = c.Total;
+            p.ForeignRenewals = 0; p.ForeignAsianRenewalLimitUsd = 0; p.AnnualSigningBonusEok = 0f;
+            p.SalaryEffectiveSeason = ForeignPlayerMarket.ContractSeason(date);
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 외국인 계약";
             club.Roster.AddToFirstTeam(p); market.Remove(c.Candidate);
             Record(date, team.Id, "외국인 계약", p.Name + " · " + c.Candidate.QuotaLabel + " / 총액 $" + c.Total.ToString("N0"), p);

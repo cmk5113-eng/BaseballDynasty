@@ -33,6 +33,8 @@ namespace BaseballDynasty
         public bool IsForeignPlayer;
         public bool IsAsianQuota;
         public int ForeignContractTotalUsd;
+        public int ForeignRenewals;
+        public int ForeignAsianRenewalLimitUsd;
 
         // 신인 지명·계약 및 히든 성장 상한 (0은 기존 선수의 미설정 값)
         public int PotentialOverall;
@@ -47,6 +49,7 @@ namespace BaseballDynasty
         public int FAContractsSigned;
         public string FirstFAGrade = "";
         public float FAAnnualOptionEok;
+        public float AnnualSigningBonusEok;
         public int FAProtectionExemptSeason;
         public DateTime TradeBlockedUntil = DateTime.MinValue;
         public readonly List<float> FARankingSalaryHistory = new();
@@ -185,6 +188,10 @@ namespace BaseballDynasty
         public readonly List<PlayerData> FirstTeam = new();
         public readonly List<PlayerData> SecondTeam = new();
         public List<int> RetiredNumbers = new();
+        public int ForeignReleasedSeason, ForeignReleasedRegularUsd, ForeignReleasedRegularAllowanceUsd, ForeignReleasedAsianUsd;
+        public int ForeignCapViolationStreak;
+        public int DomesticCapSettledSeason;
+        public float DomesticCapSettledEok;
 
         public IReadOnlyList<PlayerData> GetPlayers(RosterLevel level)
         {
