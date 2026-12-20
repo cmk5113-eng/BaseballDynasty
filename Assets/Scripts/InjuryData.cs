@@ -206,7 +206,8 @@ namespace BaseballDynasty
                 .Select(e => CurrentClubId(e.Player)).Where(id => id >= 0));
             foreach (var club in _clubs)
             {
-                if (returnees.Contains(club.Id) || club.Roster.FirstTeam.Any(p => IsUnavailable(p, day)) ||
+                if (returnees.Contains(club.Id) || club.Roster.FirstTeam.Any(p => IsUnavailable(p, day) || MilitaryRules.IsServing(p, day)) ||
+                    club.Roster.SecondTeam.Any(p => p.MilitaryReturn != default && p.MilitaryReturn.Date == day) ||
                     club.Roster.FirstTeam.Count > RosterManagement.FirstTeamLimit(day) ||
                     (day.Month == 8 && day.Day == 25))
                     _roster.ReviewMedicalRoster(club, day);
@@ -219,6 +220,7 @@ namespace BaseballDynasty
                 bool rosterChanged = false;
                 foreach (var player in players)
                 {
+                    if (MilitaryRules.IsServing(player, day)) continue;
                     bool firstTeam = first.Contains(player);
                     float baseline = (firstTeam ? 0.00052f : 0.00072f) * seasonLoad * policyLoad;
                     var item = MaybeInjure(player, club, day, InjuryOrigin.Training, firstTeam, baseline);
@@ -252,7 +254,7 @@ namespace BaseballDynasty
                 if (club.Roster.FirstTeam.Contains(item.Player) || club.Roster.SecondTeam.Contains(item.Player)) players.Add(item.Player);
             foreach (var p in players)
             {
-                if (p.IsForeignPlayer || p.DraftEntrySeason > day.Year || p.ContractYears <= 0) continue;
+                if (p.IsForeignPlayer || MilitaryRules.IsServing(p, day) || p.DraftEntrySeason > day.Year || p.ContractYears <= 0) continue;
                 if (p.RegistrationSeason != day.Year) { p.RegistrationSeason = day.Year; p.RegistrationDays = 0; }
                 p.RegistrationDays++;
             }

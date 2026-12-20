@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 24;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == FormatVersion;
+        public const int FormatVersion = 25;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -43,7 +43,7 @@ namespace BaseballDynasty
             if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
                 session.Finance.Budget == null || session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
                 session.Business == null || session.Facilities == null || session.RosterManagement == null || session.RosterManagement.Development == null || session.RosterManagement.SalaryNegotiations == null ||
-                session.Draft == null || session.FreeAgents == null || session.Tryouts == null || session.Tryouts.Supply == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null || session.Scouting == null || session.Delegation == null || session.International == null || session.Owner == null || !session.Owner.IsValid() || session.Tutorial == null || !session.Tutorial.IsValid() ||
+                session.Draft == null || session.FreeAgents == null || session.FreeAgents.PendingCompensations == null || session.Tryouts == null || session.Tryouts.Supply == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null || session.Scouting == null || session.Delegation == null || session.International == null || session.Owner == null || !session.Owner.IsValid() || session.Tutorial == null || !session.Tutorial.IsValid() ||
                 string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
@@ -111,6 +111,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV21ForTest(GameSession session) => EncodeVersion(session, 21);
         public static byte[] EncodeV22ForTest(GameSession session) => EncodeVersion(session, 22);
         public static byte[] EncodeV23ForTest(GameSession session) => EncodeVersion(session, 23);
+        public static byte[] EncodeV24ForTest(GameSession session) => EncodeVersion(session, 24);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {
@@ -152,6 +153,11 @@ namespace BaseballDynasty
             if (version < 22)
                 foreach (var candidate in session.FreeAgents.Candidates)
                     candidate.PreviousContractEnd = new DateTime(session.FreeAgents.WindowYear - 1, 12, 1);
+            if (version < 25)
+            {
+                foreach (var club in session.League.Clubs) foreach (var p in RosterManagement.Players(club.Roster)) MilitaryRules.Initialize(p);
+                foreach (var c in session.FreeAgents.Candidates) MilitaryRules.Initialize(c.Player);
+            }
             ValidateSession(session);
             return session;
         }

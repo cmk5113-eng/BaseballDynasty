@@ -14,6 +14,62 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Military and FA Compensation")]
+    public static void RunMilitaryAndCompensation()
+    {
+        var date = new DateTime(2027, 1, 1);
+        var p = new PlayerData { Name = "군역 테스트", Age = 20, ContractYears = 2, MilitaryState = MilitaryDuty.Waiting, MilitaryNoticeDate = date };
+        Check(!MilitaryRules.IssueNotice(p,date), "no notice at age 20");
+        p.Age=21;
+        Check(MilitaryRules.IssueNotice(p,date) && MilitaryRules.CanDecide(p), "notice after 20");
+        Check(MilitaryRules.DeferChance(p)==80,"first delay chance");
+        p.MilitaryDeferrals=1; Check(MilitaryRules.DeferChance(p)==50,"second delay");
+        p.MilitaryDeferrals=2; Check(MilitaryRules.DeferChance(p)==25,"third delay");
+        p.MilitaryDeferrals=3; Check(MilitaryRules.DeferChance(p)==0,"no fourth delay");
+        var roster=new RosterData(); roster.FirstTeam.Add(p);
+        Check(MilitaryRules.Decide(p,roster,date,MilitaryDecision.Defer).Contains("최대"),"over-limit rejection");
+        MilitaryRules.Decide(p,roster,date,MilitaryDecision.Enlist);
+        Check(!roster.FirstTeam.Contains(p) && roster.SecondTeam.Contains(p) && MilitaryRules.IsServing(p,date), "service removes first-team player");
+        Check(MilitaryRules.TrainingDays(p,date,date.AddDays(10),10)==0,"regular service no training");
+        p.MilitarySangmu=true;
+        Check(MilitaryRules.TrainingDays(p,date,date.AddDays(20),20)==13,"Sangmu development");
+        Check(!MilitaryRules.Finish(p,date.AddMonths(17)) && MilitaryRules.Finish(p,date.AddMonths(18)) && !MilitaryRules.IsServing(p,date.AddMonths(18)), "18 month return");
+        var medal=new PlayerData { Name="대표 테스트", Age=21, MilitaryState=MilitaryDuty.Notice };
+        Check(!MilitaryRules.GrantMedalExemption(medal,4,date) && MilitaryRules.GrantMedalExemption(medal,3,date) && medal.MilitaryState==MilitaryDuty.Exempt, "top-three exemption");
+        Check(FAMarket.FirstGrade(2,70)=="B" && FAMarket.FirstGrade(12,10)=="B" && FAMarket.FirstGrade(1,5)=="A" && FAMarket.FirstGrade(5,70)=="C", "FA rank mismatch rule");
+
+        var session=new GameSession(); var market=session.FreeAgents; var buyer=session.Trades.Clubs[0];
+        var active=session.Roster.FirstTeam.First(x=>!x.IsForeignPlayer);
+        active.MilitaryState=MilitaryDuty.Notice;
+        MilitaryRules.Decide(active,session.Roster,date,MilitaryDecision.Enlist);
+        Check(!market.ProtectionPool().Contains(active),"military excluded from protection pool");
+        var candidate=new FACandidate { Player=new PlayerData {Name="보상 계약 테스트",Age=30,PrimaryPosition="1B"},
+            Grade="B", PreviousSalaryEok=5f, Origin=null, Asking=new FAOffer {Years=3,SalaryEok=5f,BonusEok=1f} };
+        market.Candidates.Add(candidate);
+        var protection=market.RecommendedProtection(candidate,buyer);
+        var available=market.ProtectionPool(buyer).Where(x=>!protection.Contains(x)).ToList();
+        Check(available.Count>0,"unprotected candidates available");
+        float buyerCash=buyer.CashEok, ownCash=session.Finance.CashEok;
+        var complete=typeof(FAMarket).GetMethod("Complete",BindingFlags.Instance|BindingFlags.NonPublic);
+        complete.Invoke(market,new object[]{date,session.ClubName,candidate,buyer,candidate.Asking,protection});
+        Check(market.PendingCompensations.Count==1 && Near(buyer.CashEok,buyerCash-11f) && Near(session.Finance.CashEok,ownCash),"manual compensation escrow");
+        Check(market.PendingCompensations[0].EligiblePlayers.All(x=>x.FACompensationReserved) &&
+            protection.All(x=>!x.FACompensationReserved),"only unprotected players reserved");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(session),GameSaveStore.FormatVersion);
+        var restoredMarket=restored.FreeAgents; var pending=restoredMarket.PendingCompensations.Single();
+        var chosen=pending.EligiblePlayers.First();
+        Check(pending.Buyer.Roster.FirstTeam.Contains(chosen)||pending.Buyer.Roster.SecondTeam.Contains(chosen),"pending candidate shared reference");
+        Check(restored.Roster.SecondTeam.Any(x=>x.Name==active.Name&&MilitaryRules.IsServing(x,date)),"military state roundtrip");
+        Check(restoredMarket.ResolveCompensation(pending,chosen,date)==null &&
+            restoredMarket.PendingCompensations.Count==0 && !chosen.FACompensationReserved &&
+            RosterManagement.Players(restored.Roster).Contains(chosen) && Near(restored.Finance.CashEok,ownCash+5f) &&
+            Near(pending.Buyer.CashEok,buyerCash-6f),"manual player compensation and escrow refund");
+        Check(restoredMarket.ResolveCompensation(pending,null,date)!=null,"no duplicate compensation");
+        var old=GameSaveStore.Decode(GameSaveStore.EncodeV24ForTest(new GameSession()),24);
+        Check(old.FreeAgents.PendingCompensations.Count==0&&RosterManagement.Players(old.Roster).All(x=>x.MilitaryState!=MilitaryDuty.Unassigned),"v24 migration");
+        Debug.Log("Military service, medal exemptions, FA grades, protection, compensation and save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Player Special Skills")]
     public static void RunSpecialSkills()
     {
@@ -85,6 +141,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
     public static void Run()
     {
         RunSpecialSkills();
+        RunMilitaryAndCompensation();
         var b = new BattingLine { PA = 115, AB = 100, H = 30, Doubles = 6, Triples = 1, HR = 3, K = 20, BB = 12, HBP = 1, SF = 2 };
         Check(Near(LeagueAnalytics.Iso(b), .17f), "ISO");
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");

@@ -18,7 +18,7 @@ namespace BaseballDynasty
             foreach(var game in t.Matches)
             {var row=LeagueRow(rows,index++,game.Home==0||game.Away==0);TradeLabel(row.transform,InternationalData.Nations[game.Home]+" "+game.HomeRuns+" : "+game.AwayRuns+" "+InternationalData.Nations[game.Away],22,_white,.02f,0,.98f,1);}
             foreach(var p in t.Roster)
-            {var row=LeagueRow(rows,index++,p.ClubId==0);TradeLabel(row.transform,p.Name+" / "+p.Position+" / "+LeagueName(_session.League.Clubs[p.ClubId]),22,_white,.02f,0,.98f,1);}
+            {var row=LeagueRow(rows,index++,p.ClubId==0);TradeLabel(row.transform,p.Name+" / "+p.Position+" / "+LeagueName(_session.League.Clubs[p.ClubId])+" / "+MilitaryRules.Label(p.Player),22,_white,.02f,0,.98f,1);}
         }
     }
 }

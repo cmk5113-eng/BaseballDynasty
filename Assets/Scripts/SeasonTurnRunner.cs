@@ -33,6 +33,9 @@ namespace BaseballDynasty
             if (s == null) throw new ArgumentNullException(nameof(s));
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
+            string militarySummary = MilitaryRules.Advance(s, previousDate, true);
+            string compensationSummary = s.FreeAgents.ResolveDue(s.Calendar.GetNextTurn().Date);
+            if (!string.IsNullOrEmpty(militarySummary) || !string.IsNullOrEmpty(compensationSummary)) s.RosterManagement.ReviewAll(previousDate);
             s.Newsroom.Synchronize(s, previousDate);
             s.Board.Ensure(s, previousDate);
             s.Clubhouse.CaptureRosters(s, previousDate);
@@ -47,7 +50,9 @@ namespace BaseballDynasty
             s.Rivals.SettleBetween(s, previousDate, milestone.Date);
             string clubhouseSummary = s.Clubhouse.Advance(s, previousDate, milestone.Date);
             string rosterSummary = s.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
-            string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts);
+            string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
+            militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
+            string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
             string draftSummary = s.Draft.Advance(milestone.Date, s.Tryouts);
             var completedSeason = s.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)
@@ -59,7 +64,6 @@ namespace BaseballDynasty
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date);
             string delegationSummary = s.Delegation.Advance(s);
-            string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
             var result = new SeasonTurnResult
             {
                 PreviousDate = previousDate,
@@ -76,7 +80,7 @@ namespace BaseballDynasty
                 NewsSummary = newsSummary,
                 BoardSummary = boardSummary,
                 DelegationSummary = delegationSummary,
-                InternationalSummary = internationalSummary
+                InternationalSummary = internationalSummary + militarySummary
             };
             TutorialTrigger.AfterTurn(s, result);
             return result;

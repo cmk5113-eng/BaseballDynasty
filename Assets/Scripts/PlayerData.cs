@@ -148,6 +148,141 @@ namespace BaseballDynasty
             Has(p, PlayerSpecialSkill.LaserThrow) && position == "C" ? .06f : 0f;
     }
 
+    public enum MilitaryDuty { Unassigned, Waiting, Notice, Deferred, Serving, Completed, Exempt, NotApplicable }
+    public enum MilitaryDecision { Defer, SangmuExam, Enlist }
+
+    // Game-specific military model. No extra league or per-game military simulation is required.
+    public static class MilitaryRules
+    {
+        public const int MaxDeferrals = 3;
+        public const int ServiceMonths = 18;
+        public static bool IsServing(PlayerData p, DateTime date) => p != null &&
+            p.MilitaryStart != default && date.Date >= p.MilitaryStart.Date && date.Date < p.MilitaryReturn.Date;
+        public static bool IsServing(PlayerData p) => p != null && p.MilitaryState == MilitaryDuty.Serving;
+        public static int ServiceDays(PlayerData p, DateTime from, DateTime to)
+        {
+            if (p.MilitaryStart == default) return 0;
+            var start = from > p.MilitaryStart ? from : p.MilitaryStart;
+            var end = to < p.MilitaryReturn ? to : p.MilitaryReturn;
+            return Math.Max(0, (end.Date - start.Date).Days);
+        }
+        public static int TrainingDays(PlayerData p, DateTime from, DateTime to, int healthy)
+        {
+            int service = ServiceDays(p, from, to);
+            return Math.Min(healthy, Math.Max(0, healthy - service) + (p.MilitarySangmu ? (int)Math.Round(service * .65f) : 0));
+        }
+        private static int Seed(PlayerData p, DateTime date, int salt) => unchecked(GameRandom.StableHash(p.Name ?? "") * 31 + p.Growth * 17 + p.Clutch * 101 + date.Year * 997 + date.DayOfYear * 53 + salt);
+        public static void Initialize(PlayerData p)
+        {
+            if (p.MilitaryState != MilitaryDuty.Unassigned) return;
+            if (p.IsForeignPlayer) { p.MilitaryState = MilitaryDuty.NotApplicable; return; }
+            // Existing veteran rosters start with plausible past service rather than a mass call-up.
+            int historical = new GameRandom(Seed(p, new DateTime(2027, 1, 1), 883)).Next(100);
+            p.MilitaryState = p.DraftEntrySeason == 0 && (p.Age >= 28 || (p.Age >= 24 && historical < 65) || (p.Age >= 21 && historical < 25))
+                ? MilitaryDuty.Completed : MilitaryDuty.Waiting;
+        }
+        public static int DeferChance(PlayerData p) => p.MilitaryDeferrals == 0 ? 80 : p.MilitaryDeferrals == 1 ? 50 : p.MilitaryDeferrals == 2 ? 25 : 0;
+        public static int ExamChance(PlayerData p)
+        {
+            float ability = p.IsPitcher ? (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f :
+                (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
+            return Math.Max(20, Math.Min(90, (int)Math.Round(45f + (ability - 65f) * 1.8f + (p.Professionalism - 65f) * .35f)));
+        }
+        public static bool CanDecide(PlayerData p) => p != null && !p.IsForeignPlayer && !p.Retired && p.MilitaryState == MilitaryDuty.Notice && !p.FACompensationReserved;
+        public static string Label(PlayerData p)
+        {
+            if (p.IsForeignPlayer || p.MilitaryState == MilitaryDuty.NotApplicable) return "병역 대상 아님";
+            switch (p.MilitaryState)
+            {
+                case MilitaryDuty.Completed: return "군필";
+                case MilitaryDuty.Exempt: return "국제대회 병역 혜택";
+                case MilitaryDuty.Notice: return "입영통지 · 연기 " + p.MilitaryDeferrals + "/3";
+                case MilitaryDuty.Deferred: return "입영 연기 · " + p.MilitaryNoticeDate.ToString("yyyy.MM.dd") + "까지 (" + p.MilitaryDeferrals + "/3)";
+                case MilitaryDuty.Serving: return (p.MilitarySangmu ? "상무 복무" : "일반 복무") + " · 전역 " + p.MilitaryReturn.ToString("yyyy.MM.dd");
+                default: return p.Age <= 20 ? "미필 · 21세부터 입영 대상" : "미필 · 입영 대기" + (p.MilitaryNoticeDate != default ? " · " + p.MilitaryNoticeDate.ToString("yyyy.MM.dd") : "");
+            }
+        }
+        public static bool GrantMedalExemption(PlayerData p, int rank, DateTime date)
+        {
+            if (rank < 1 || rank > 3 || p.IsForeignPlayer || p.Retired || IsServing(p, date)) return false;
+            Initialize(p);
+            if (p.MilitaryState == MilitaryDuty.Completed || p.MilitaryState == MilitaryDuty.Exempt) return false;
+            p.MilitaryState = MilitaryDuty.Exempt; p.MilitaryNoticeDate = default;
+            p.LastRosterMovement = date.ToString("M/d") + " 국가대표 병역 혜택";
+            return true;
+        }
+        public static bool IssueNotice(PlayerData p, DateTime date)
+        {
+            Initialize(p);
+            if (p.IsForeignPlayer || p.Retired || p.Age <= 20 || p.DraftEntrySeason > date.Year || p.ContractYears <= 0 || p.FACompensationReserved) return false;
+            if (p.MilitaryState != MilitaryDuty.Waiting && !(p.MilitaryState == MilitaryDuty.Deferred && date >= p.MilitaryNoticeDate)) return false;
+            // Spread first notices over the year to avoid an entire age cohort leaving on one day.
+            if (p.MilitaryState == MilitaryDuty.Waiting && p.MilitaryNoticeDate == default)
+                p.MilitaryNoticeDate = date.Date.AddMonths(new GameRandom(Seed(p, date, 209)).Next(0, 12));
+            if (date.Date < p.MilitaryNoticeDate.Date) return false;
+            p.MilitaryState = MilitaryDuty.Notice; p.MilitaryNoticeDate = date.Date;
+            return true;
+        }
+        public static string Decide(PlayerData p, RosterData roster, DateTime date, MilitaryDecision decision)
+        {
+            if (!CanDecide(p) || (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return "입영 결정 대상 선수가 아닙니다.";
+            if (decision == MilitaryDecision.Defer && DeferChance(p) == 0) return "이미 최대 3회 연기했습니다.";
+            var rng = new GameRandom(Seed(p, date.Date, 4001 + p.MilitaryDeferrals * 31 + (int)decision * 109));
+            if (decision == MilitaryDecision.Defer)
+            {
+                p.MilitaryDeferrals++;
+                if (rng.Next(100) < (p.MilitaryDeferrals == 1 ? 80 : p.MilitaryDeferrals == 2 ? 50 : 25))
+                {
+                    p.MilitaryState = MilitaryDuty.Deferred; p.MilitaryNoticeDate = date.Date.AddYears(1);
+                    return p.Name + " 입영 1년 연기 성공 (" + p.MilitaryDeferrals + "/3)";
+                }
+            }
+            bool sangmu = decision == MilitaryDecision.SangmuExam && rng.Next(100) < ExamChance(p);
+            p.MilitaryState = MilitaryDuty.Serving; p.MilitarySangmu = sangmu; p.MilitaryStart = date.Date;
+            p.MilitaryReturn = date.Date.AddMonths(ServiceMonths);
+            if (roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p)) roster.SecondTeam.Add(p);
+            p.LastRosterMovement = date.ToString("M/d") + (sangmu ? " 상무 입대" : " 일반 입대");
+            p.LatestTrainingReport = sangmu ? "상무 복무 중 · 별도 육성" : "일반 복무 중";
+            return p.Name + (decision == MilitaryDecision.Defer ? " 연기 실패 · " : decision == MilitaryDecision.SangmuExam && !sangmu ? " 상무 시험 불합격 · " : " ") +
+                (sangmu ? "상무 입대" : "일반 입대") + " / 전역 예정 " + p.MilitaryReturn.ToString("yyyy.MM.dd");
+        }
+        public static bool Finish(PlayerData p, DateTime date)
+        {
+            if (p.MilitaryState != MilitaryDuty.Serving || date.Date < p.MilitaryReturn.Date) return false;
+            p.MilitaryState = MilitaryDuty.Completed; p.MilitaryNoticeDate = default;
+            p.TrainingFatigue = Math.Min(p.TrainingFatigue, 30f);
+            p.LastRosterMovement = date.ToString("M/d") + " 전역 · 원소속 복귀";
+            return true;
+        }
+        public static string Advance(GameSession s, DateTime date, bool resolveOwnNotices)
+        {
+            var ownEvents = new List<string>();
+            foreach (var club in s.League.Clubs)
+            {
+                var players = RosterManagement.Players(club.Roster).ToList();
+                foreach (var p in players)
+                {
+                    if (Finish(p, date) && club.Id == 0) ownEvents.Add(p.Name + " 전역 · 복귀");
+                    if (resolveOwnNotices)
+                    {
+                        if (club.Id == 0 && CanDecide(p)) ownEvents.Add(Decide(p, club.Roster, date, MilitaryDecision.SangmuExam));
+                        continue;
+                    }
+                    bool issued = IssueNotice(p, date);
+                    if (club.Id == 0 && issued) ownEvents.Add(p.Name + " 입영통지 · 병역 관리에서 결정");
+                    else if (club.Id != 0 && CanDecide(p))
+                        Decide(p, club.Roster, date, p.MilitaryDeferrals < MaxDeferrals && p.Age <= 24 && ExamChance(p) < 65 ? MilitaryDecision.Defer : MilitaryDecision.SangmuExam);
+                }
+            }
+            if (ownEvents.Count > 0)
+            {
+                foreach (string message in ownEvents) s.RosterManagement.History.Add(new RosterActionRecord { Date = date, Title = "병역", Detail = message });
+                return "\n\n병역: " + string.Join(" / ", ownEvents);
+            }
+            return "";
+        }
+    }
+
     [Serializable]
     public sealed class PlayerData
     {
@@ -158,6 +293,11 @@ namespace BaseballDynasty
         public int Age;
         public PlayerType Type;
         public PlayerSpecialSkill SpecialSkills;
+        public MilitaryDuty MilitaryState;
+        public int MilitaryDeferrals;
+        public bool MilitarySangmu;
+        public DateTime MilitaryNoticeDate, MilitaryStart, MilitaryReturn;
+        public bool FACompensationReserved;
         public string SpecialSkillText => PlayerSkillRules.Text(this);
         public string SpecialSkillDescription => PlayerSkillRules.Text(this, true);
         public string PrimaryPosition;

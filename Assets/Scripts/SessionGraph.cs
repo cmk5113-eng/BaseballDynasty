@@ -45,6 +45,8 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 25 && ((type == typeof(PlayerData) && (field.Name.StartsWith("Military", StringComparison.Ordinal) || field.Name == nameof(PlayerData.FACompensationReserved))) ||
+                (type == typeof(FAMarket) && field.Name == nameof(FAMarket.PendingCompensations)))) return false;
             if (version < 24 && type == typeof(PlayerData) && field.Name == nameof(PlayerData.SpecialSkills)) return false;
             if (version < 23 && type == typeof(GameSession) && field.Name == nameof(GameSession.Tutorial)) return false;
             if (version < 22 && ((type == typeof(PlayerData) &&
@@ -306,6 +308,7 @@ namespace BaseballDynasty
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                if (_version < 25 && value is FAMarket oldFA) oldFA.PendingCompensations = new List<PendingFACompensation>();
                 if (_version < 24 && value is PlayerData oldPlayer) PlayerSkillRules.Assign(oldPlayer);
                 if (_version < 23 && value is GameSession oldTutorial) oldTutorial.Tutorial = new TutorialProgress();
                 if (_version < 21 && value is TryoutMarket oldSupply) oldSupply.Supply = new PlayerSupply();

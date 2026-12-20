@@ -52,7 +52,7 @@ namespace BaseballDynasty
             if(year%2!=0 || from>=date || to<date || History.Any(x=>x.Year==year)) return "";
             var season=s.League.Seasons.FirstOrDefault(x=>x.Year==year && x.Complete);
             if(season==null)return "";
-            var eligible=s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster).Where(p=>!p.IsForeignPlayer&&!p.Retired&&p.ContractYears>0&&!s.Injuries.IsUnavailable(p,to))
+            var eligible=s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster).Where(p=>!p.IsForeignPlayer&&!p.Retired&&p.ContractYears>0&&!MilitaryRules.IsServing(p,date)&&!s.Injuries.IsUnavailable(p,date))
                 .Select(p=>new NationalSelection {Player=p,ClubId=c.Id,Name=p.Name,Position=p.PrimaryPosition})).OrderByDescending(x=>Merit(x.Player,season)).ToList();
             var t=new InternationalTournament {Year=year,Date=date};
             t.Roster.AddRange(eligible.Where(x=>x.Player.IsPitcher).Take(13));
@@ -75,14 +75,17 @@ namespace BaseballDynasty
             }
             t.Rank=Array.IndexOf(Enumerable.Range(0,4).OrderByDescending(i=>t.Wins[i]).ThenByDescending(i=>t.RunDiff[i]).ThenBy(i=>i).ToArray(),0)+1;
             History.Add(t);
+            int exemptions = 0, ownExemptions = 0;
             foreach(var selected in t.Roster)
             {
-                var p=selected.Player;p.TrainingFatigue=Math.Min(100f,p.TrainingFatigue+12f);
+                var p=selected.Player;
+                if (MilitaryRules.GrantMedalExemption(p,t.Rank,date)) { exemptions++; if (selected.ClubId==0) ownExemptions++; }
+                p.TrainingFatigue=Math.Min(100f,p.TrainingFatigue+12f);
                 var mood=ClubhouseData.Profile(p);mood.Morale=Math.Min(100f,mood.Morale+(t.Rank==1?6f:2f));
             }
             int own=t.Roster.Count(x=>x.ClubId==0);
             if(own>0)s.Business.TryPublicReaction(to,0f,own*.3f,t.Rank==1?1f:.2f,own*150f,out _);
-            return "\n국제 초청대회: 대한민국 "+t.Rank+"위 / 우리 구단 대표 "+own+"명";
+            return "\n국제 초청대회: 대한민국 "+t.Rank+"위 / 우리 구단 대표 "+own+"명" + (exemptions > 0 ? " / 병역 혜택 "+exemptions+"명 (우리 "+ownExemptions+"명)" : "");
         }
     }
 }

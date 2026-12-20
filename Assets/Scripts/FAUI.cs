@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -66,7 +67,10 @@ namespace BaseballDynasty
                     new Vector2(x, 0.625f), new Vector2(x + 0.15f, 0.685f), Vector2.zero, Vector2.zero,
                     () => { _faFilter = filter; ShowFAMarket(); });
             }
-            TradeLabel(main.transform, "A: 20명 보호 / B: 25명 보호 / C: 금전 보상", 19, _muted, 0.53f, 0.625f, 0.965f, 0.685f);
+            if (market.PendingCompensations.Count > 0)
+                RuntimeUI.Button(main.transform, "보상 선택 대기 (" + market.PendingCompensations.Count + ")", _session.ClubColor, _white,
+                    new Vector2(.53f,.625f),new Vector2(.965f,.685f),Vector2.zero,Vector2.zero,()=>ShowPendingFACompensation());
+            else TradeLabel(main.transform, "A: 20명 보호 / B: 25명 보호 / C: 금전 보상", 19, _muted, 0.53f, 0.625f, 0.965f, 0.685f);
             var header = RuntimeUI.Panel(main.transform, "FAHeader", _panel2, new Vector2(0.035f, 0.56f), new Vector2(0.965f, 0.615f), Vector2.zero, Vector2.zero);
             TradeLabel(header.transform, "선수 / 포지션", 19, _muted, 0.025f, 0, 0.21f, 1, true);
             TradeLabel(header.transform, "원소속", 19, _muted, 0.23f, 0, 0.37f, 1, true);
@@ -267,6 +271,46 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "명단 확정", _session.ClubColor, _white,
                 new Vector2(0.73f, 0.035f), new Vector2(0.95f, 0.115f), Vector2.zero, Vector2.zero,
                 () => { if (_faProtected.Count == limit) ShowFANegotiation(); else _faProtectionCount.text = limit + "명을 선택해야 합니다."; });
+        }
+
+        private void ShowPendingFACompensation(int index = 0)
+        {
+            var market = _session.FreeAgents;
+            if (market.PendingCompensations.Count == 0) { ShowFAMarket(); return; }
+            index = Math.Max(0, Math.Min(index, market.PendingCompensations.Count - 1));
+            var pending = market.PendingCompensations[index];
+            var dialog = RosterDialog("PendingFACompensation",.10f,.065f);
+            TradeLabel(dialog.transform, pending.Entry.Player.Name + " FA 보상 선택", 36,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,pending.Buyer.Name+" / "+pending.Entry.Grade+"등급 / 선택 기한 "+pending.Deadline.ToString("yyyy.MM.dd")+" · "+(index+1)+"/"+market.PendingCompensations.Count,22,_muted,.035f,.84f,.965f,.91f);
+            TradeLabel(dialog.transform,"보상선수 1명 + "+FormatMoney(pending.PlayerCash)+" 또는 현금 "+FormatMoney(pending.CashOnly)+"\n미결정 시 기한 만료 후 단장이 결정 · 국내 정원 "+RosterManagement.DomesticCount(_session.Roster)+"/68",22,_white,.035f,.72f,.965f,.835f);
+            void Select(PlayerData player)
+            {
+                var message=player == null ? "현금 "+FormatMoney(pending.CashOnly) : player.Name+" + "+FormatMoney(pending.PlayerCash);
+                ShowConfirmModal("FA 보상 확정", message+"으로 결정하시겠습니까?","확정",()=>
+                {
+                    string error=market.ResolveCompensation(pending,player,_session.Calendar.CurrentDate);
+                    if(error==null)
+                    {
+                        _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
+                        ShowFAMarket(); ShowModal("보상 완료",message+AutoSaveReport(),"확인");
+                    }
+                    else ShowModal("보상 불가",error,"확인");
+                });
+            }
+            var content=RuntimeUI.ScrollArea(dialog.transform,"CompensationCandidates",new Vector2(.035f,.16f),new Vector2(.965f,.71f),Vector2.zero,Vector2.zero,Mathf.Max(500f,pending.EligiblePlayers.Count*58f));
+            int i=0;
+            foreach(var p in pending.EligiblePlayers)
+            {
+                bool allowed=market.CanSelectCompensation(pending,p);
+                var row=LeagueRow(content,i++,false,()=> { if(allowed) Select(p); else ShowModal("선택 불가","국내 선수 정원 또는 선수 상태를 확인하세요.","확인"); });
+                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,p.Age+"세",p.SalaryLabel,TradeMarket.ScoutSummary(p,ScoutingData.FieldEvaluation(_session)),allowed?"선택 ▶":"선택 불가"},new[]{0f,.18f,.25f,.33f,.43f,.83f,1f});
+            }
+            var prev=RuntimeUI.Button(dialog.transform,"이전",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.15f,.14f),Vector2.zero,Vector2.zero,()=>ShowPendingFACompensation(index-1));
+            prev.interactable=index>0;
+            var next=RuntimeUI.Button(dialog.transform,"다음",_panel2,_white,new Vector2(.17f,.025f),new Vector2(.285f,.14f),Vector2.zero,Vector2.zero,()=>ShowPendingFACompensation(index+1));
+            next.interactable=index+1<market.PendingCompensations.Count;
+            RuntimeUI.Button(dialog.transform,"현금 보상 선택",_session.ClubColor,_white,new Vector2(.31f,.025f),new Vector2(.65f,.14f),Vector2.zero,Vector2.zero,()=>Select(null));
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.67f,.025f),new Vector2(.965f,.14f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
         private void ShowFAHistory()

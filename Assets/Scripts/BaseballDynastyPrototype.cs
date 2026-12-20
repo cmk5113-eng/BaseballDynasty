@@ -164,6 +164,8 @@ namespace BaseballDynasty
             RosterManagement.Futures = League.Futures;
             RosterManagement.RenewalLeague = League;
             Clubhouse.Initialize(this, Calendar.CurrentDate);
+            foreach (var club in League.Clubs) foreach (var p in RosterManagement.Players(club.Roster)) MilitaryRules.Initialize(p);
+            foreach (var c in FreeAgents.Candidates) MilitaryRules.Initialize(c.Player);
         }
 
         public void UpgradeLegacyCareer()
@@ -1921,7 +1923,9 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(main.transform, rosterName + " " + players.Count + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68 · 열 제목 클릭 정렬 · 별점은 추정",
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.035f, 0.82f), new Vector2(0.63f, 0.88f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.82f), new Vector2(0.53f, 0.88f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "병역 관리 (" + RosterManagement.Players(_session.Roster).Count(MilitaryRules.CanDecide) + ")", _panel2, _white,
+                new Vector2(.53f,.82f), new Vector2(.71f,.88f), Vector2.zero, Vector2.zero, ShowMilitaryCenter);
 
             RuntimeUI.Button(main.transform, "메디컬 (" + _session.Injuries.OwnActive(_session.Calendar.CurrentDate).Count() + ")", _panel2, _white,
                 new Vector2(0.31f, 0.89f), new Vector2(0.49f, 0.96f), Vector2.zero, Vector2.zero, () => ShowInjuryCenter());
@@ -1938,7 +1942,7 @@ namespace BaseballDynasty
 
             if (_rosterLevel == RosterLevel.SecondTeam)
                 RuntimeUI.Button(main.transform, "퓨처스리그 / 유망주", _panel2, _white,
-                    new Vector2(0.65f, 0.82f), new Vector2(0.955f, 0.855f), Vector2.zero, Vector2.zero, OpenFutures);
+                    new Vector2(0.72f, 0.82f), new Vector2(0.955f, 0.855f), Vector2.zero, Vector2.zero, OpenFutures);
             var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
                 new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
 
@@ -1973,12 +1977,58 @@ namespace BaseballDynasty
                 blank.text = "";
 
             float[] bounds = { 0, .055f, .23f, .30f, .37f, .45f, .55f, .73f, .91f, 1f };
-            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (injury == null ? "" : "[부상] ") + player.Name,
+            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + player.Name,
                 player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, player.SalaryLabel, "", "", RosterGames(player).ToString() }, bounds);
             var rating = ScoutingStars.Get(_session, player);
             DrawScoutStars(row.transform, rating.Current, .56f, .14f, .72f, .86f);
             DrawScoutStars(row.transform, rating.Potential, .74f, .14f, .90f, .86f);
 
+        }
+
+        private void ShowMilitaryCenter()
+        {
+            var dialog = RosterDialog("MilitaryCenter", .12f, .07f);
+            var players = RosterManagement.Players(_session.Roster).Where(p => !p.IsForeignPlayer)
+                .OrderBy(p => p.MilitaryState == MilitaryDuty.Notice ? 0 : MilitaryRules.IsServing(p) ? 1 : p.MilitaryState == MilitaryDuty.Deferred ? 2 : 3)
+                .ThenBy(p => p.Age).ToList();
+            TradeLabel(dialog.transform, "병역 관리", 36, _white, .035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform, "입영 결정 " + players.Count(MilitaryRules.CanDecide) + "명 · 복무 " + players.Count(p => MilitaryRules.IsServing(p)) +
+                "명 · 미결정 영장은 다음 진행 시 단장이 상무 시험을 신청합니다.", 21,_muted,.035f,.82f,.965f,.90f);
+            var content = RuntimeUI.ScrollArea(dialog.transform,"MilitaryRows",new Vector2(.035f,.13f),new Vector2(.965f,.81f),Vector2.zero,Vector2.zero,Mathf.Max(500f,players.Count*56f));
+            for (int i=0;i<players.Count;i++)
+            {
+                var p=players[i]; var row=LeagueRow(content,i,MilitaryRules.CanDecide(p),()=>ShowMilitaryPlayer(p));
+                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,p.Age+"세",MilitaryRules.Label(p)},new[]{0f,.20f,.30f,.42f,1f});
+            }
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.025f),new Vector2(.965f,.105f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+        private void ShowMilitaryPlayer(PlayerData p)
+        {
+            var dialog=RosterDialog("MilitaryPlayer",.18f,.13f);
+            TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.84f,.96f,.97f,true);
+            TradeLabel(dialog.transform,MilitaryRules.Label(p),28,_white,.04f,.71f,.96f,.83f,true);
+            TradeLabel(dialog.transform,"21세부터 입영 대상 · 연기 최대 3회 (80% → 50% → 25%)\n상무 시험 합격 시 18개월 복무하며 평소의 65% 훈련일수로 육성됩니다.\n불합격 또는 연기 실패 시 일반 복무 18개월. 입대 중 원소속 경기·FA 보상 제외.",22,_muted,.04f,.35f,.96f,.70f);
+            bool can=_session.RosterManagement.Owns(p)&&MilitaryRules.CanDecide(p);
+            void Choose(MilitaryDecision decision, string title)
+            {
+                ShowConfirmModal(title,p.Name+"의 병역 결정을 확정하시겠습니까? 실패 시 일반 복무가 시작됩니다.","확정",()=>
+                {
+                    if (!_session.RosterManagement.Owns(p)) { ShowModal("결정 불가","소속 선수만 결정할 수 있습니다.","확인"); return; }
+                    string message=MilitaryRules.Decide(p,_session.Roster,_session.Calendar.CurrentDate,decision);
+                    _session.RosterManagement.History.Add(new RosterActionRecord { Date=_session.Calendar.CurrentDate,Title="병역 결정",Detail=message });
+                    _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
+                    RefreshPagePreservingScroll(ShowRoster);
+                    ShowModal("병역 결정",message+AutoSaveReport(),"확인");
+                });
+            }
+            var defer=RuntimeUI.Button(dialog.transform,"1년 연기 "+MilitaryRules.DeferChance(p)+"%",_panel2,_white,new Vector2(.04f,.22f),new Vector2(.33f,.33f),Vector2.zero,Vector2.zero,()=>Choose(MilitaryDecision.Defer,"입영 연기"));
+            defer.interactable=can&&MilitaryRules.DeferChance(p)>0;
+            var exam=RuntimeUI.Button(dialog.transform,"상무 시험 "+MilitaryRules.ExamChance(p)+"%",_session.ClubColor,_white,new Vector2(.35f,.22f),new Vector2(.65f,.33f),Vector2.zero,Vector2.zero,()=>Choose(MilitaryDecision.SangmuExam,"상무 시험"));
+            exam.interactable=can;
+            var enlist=RuntimeUI.Button(dialog.transform,"일반 입대",_panel2,_white,new Vector2(.67f,.22f),new Vector2(.96f,.33f),Vector2.zero,Vector2.zero,()=>Choose(MilitaryDecision.Enlist,"일반 입대"));
+            enlist.interactable=can;
+            RuntimeUI.Button(dialog.transform,"병역 목록",_panel2,_white,new Vector2(.04f,.045f),new Vector2(.40f,.15f),Vector2.zero,Vector2.zero,ShowMilitaryCenter);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.045f),new Vector2(.96f,.15f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
         private void ShowPlayerDetail(PlayerData player, Action returnToList = null)
@@ -2012,6 +2062,7 @@ namespace BaseballDynasty
             string body =
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
+                "\n병역: " + MilitaryRules.Label(player) +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +
                 "\n\n[현재 능력]\n" + abilityText +
@@ -2083,8 +2134,12 @@ namespace BaseballDynasty
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
-            RuntimeUI.Button(dialog.transform, injury == null ? "육성 / 이동" : "재활 관리", _panel2, _white,
-                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () => { if (injury == null) ShowPlayerTraining(player, returnToList); else ShowInjuryDetail(injury); });
+            RuntimeUI.Button(dialog.transform, MilitaryRules.CanDecide(player) || MilitaryRules.IsServing(player) ? "병역 관리" : injury == null ? "육성 / 이동" : "재활 관리", _panel2, _white,
+                new Vector2(0.06f, 0.04f), new Vector2(0.28f, 0.12f), Vector2.zero, Vector2.zero, () =>
+                {
+                    if (MilitaryRules.CanDecide(player) || MilitaryRules.IsServing(player)) ShowMilitaryPlayer(player);
+                    else if (injury == null) ShowPlayerTraining(player, returnToList); else ShowInjuryDetail(injury);
+                });
             var renew = RuntimeUI.Button(dialog.transform, "재계약", _panel2, _white,
                 new Vector2(0.30f, 0.04f), new Vector2(0.50f, 0.12f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(player, returnToList: returnToList));
             renew.interactable = player.RenewalPendingSeason > 0;
