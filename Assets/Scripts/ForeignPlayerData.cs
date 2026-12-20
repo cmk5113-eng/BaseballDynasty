@@ -45,40 +45,123 @@ namespace BaseballDynasty
         };
         public static float MissionCost(OverseasRegion region) => region == OverseasRegion.EastAsia ? .6f : .9f;
 
-        public string Dispatch(GameSession s, OverseasRegion region)
+        private const int MarketCapacity = 40;
+
+        // Nationality controls the name pool and eligible source leagues, not ability.
+        private sealed class Origin
         {
-            var date=s.Calendar.CurrentDate;
-            if(!Enum.IsDefined(typeof(OverseasRegion),region)) return "잘못된 지역입니다.";
-            if(s.Staff.GetByRole(StaffRole.ScoutingDirector)==null) return "스카우트팀장 공석입니다.";
-            if(Missions.Any(m=>m.Date.Year==date.Year && m.Date.Month==date.Month && m.Region==region)) return "이번 달 해당 지역 파견 완료";
-            if(Candidates.Count>=40) return "후보 풀 최대 40명";
-            float cost=MissionCost(region);
-            if(!s.Finance.TrySpend(cost,date,BudgetCategory.Recruitment,"해외 스카우트 파견: "+RegionLabel(region))) return "파견비 부족";
-            int seed=unchecked(20270401+date.Year*97+date.Month*113+(int)region*199);
-            var rng=new Random(seed);
-            bool asian=region==OverseasRegion.EastAsia || region==OverseasRegion.Oceania;
-            string[][] first={new[]{"Aiden","Mason","Carter","Logan"},new[]{"Mateo","Rafael","Joaquin","Emilio"},new[]{"Haruki","Ren","Wei","Yu"},new[]{"Lachlan","Angus","Callum","Finn"}};
-            string[][] last={new[]{"Hale","Mercer","Bishop","West"},new[]{"Vega","Mora","Solis","Reyes"},new[]{"Akiyama","Mori","Lin","Tsai"},new[]{"Hughes","Fletcher","Reed","Baxter"}};
-            var names=new HashSet<string>(Candidates.Select(c=>c.Player.Name).Concat(s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster)).Select(p=>p.Name)));
-            int found=0;
-            for(int i=0;i<4 && Candidates.Count<40;i++)
+            public readonly string Nation;
+            public readonly OverseasRegion Region;
+            public readonly bool Asian;
+            public readonly int Weight;
+            public readonly string[] First, Last, Leagues;
+            public Origin(string nation, OverseasRegion region, bool asian, int weight, string first, string last, string leagues)
             {
-                int k=(int)region;
-                string name=first[k][i]+" "+last[k][(i+date.Month+date.Year)%4];
-                if(!names.Add(name)) continue;
-                string nation=region==OverseasRegion.NorthAmerica?"미국":region==OverseasRegion.LatinAmerica?(i%2==0?"도미니카공화국":"베네수엘라"):region==OverseasRegion.EastAsia?(i<2?"일본":"대만"):"호주";
-                string league=region==OverseasRegion.NorthAmerica?(i<2?"AAA":"AA"):region==OverseasRegion.LatinAmerica?"중남미 윈터리그":region==OverseasRegion.EastAsia?(i<2?"NPB 2군":"CPBL"):"ABL";
-                var player=CreateForeignPlayer(rng,name,nation,i%2==0,asian,i+30);
-                Candidates.Add(new ForeignPlayerCandidate {Player=player,SourceLeague=league,IsAsianQuota=asian,AskingTotalUsd=rng.Next(asian?100:500,asian?201:1001)*1000,ObservationLevel=1,ScoutSeed=seed+i*431});
-                found++;
+                Nation = nation; Region = region; Asian = asian; Weight = weight;
+                First = first.Split('|'); Last = last.Split('|'); Leagues = leagues.Split('|');
             }
-            Missions.Add(new OverseasMission {Date=date,Region=region,Found=found,CostEok=cost});
-            return null;
         }
 
-        public ForeignPlayerMarket()
+        private static readonly Origin[] Origins =
         {
-            Generate(20270401);
+            new Origin("미국", OverseasRegion.NorthAmerica, false, 45,
+                "Ethan|Mason|Carter|Logan|James|Cole|Luke|Dylan|Adrian|Owen|Miles|Nathan|Cody|Bryce|Derek|Wes|Aiden|Tyler|Jordan|Ryan|Noah|Caleb|Isaac|Austin|Blake|Evan|Chase|Garrett|Hunter|Cameron",
+                "Miller|Brooks|Hayes|Walker|Bennett|Price|Hale|Mercer|Bishop|West|Parker|Reed|Foster|Wells|Hughes|Gray|Sullivan|Harrison|Morgan|Coleman|Mitchell|Barnes|Fletcher|Dawson|Holland|Reynolds|Warren|Grant|Snyder|Baxter", "AAA|AAA|AA|독립리그|멕시칸리그"),
+            new Origin("캐나다", OverseasRegion.NorthAmerica, false, 5,
+                "Liam|Owen|Evan|Nathan|Logan|Noah|Jacob|Mason|Joel|Daniel|William|Adam|Lucas|Benjamin|Samuel|Gabriel|Alex|Felix|Thomas|Dylan",
+                "Wilson|Campbell|Martin|Clarke|Thompson|Brown|Roy|Gagnon|Bouchard|Tremblay|Lavoie|Anderson|Scott|Young|Fournier|MacDonald|Fraser|Murray|Russell|Baker", "AAA|AA|독립리그"),
+            new Origin("도미니카공화국", OverseasRegion.LatinAmerica, false, 22,
+                "Mateo|Rafael|Joaquin|Emilio|Miguel|Javier|Andres|Jose|Cristian|Daniel|Pablo|Jorge|Felix|Luis|Marco|Carlos|Victor|Manuel|Eduardo|Esteban|Angel|Pedro|Samuel|Julian|Gabriel",
+                "Rivera|Castillo|Mendez|Ramirez|Cruz|Vega|Mora|Solis|Reyes|Rosario|Polanco|Paredes|Cabrera|Nunez|Morales|Soto|Guzman|Santana|De Leon|Medina|Vargas|Rojas|Valdez|Leon|Pena", "AAA|AAA|AA|중남미 윈터리그|멕시칸리그"),
+            new Origin("베네수엘라", OverseasRegion.LatinAmerica, false, 17,
+                "Diego|Victor|Miguel|Luis|Rafael|Andres|Carlos|Javier|Mateo|Manuel|Jose|Emilio|Gabriel|Pablo|Santiago|Alejandro|Ramon|Enrique|Hector|Adrian|David|Mauricio|Julio|Ernesto|Ruben",
+                "Santos|Ramirez|Soto|Cabrera|Sanchez|Pereira|Rojas|Vargas|Montilla|Arias|Mejia|Alvarez|Mendoza|Salazar|Acosta|Silva|Herrera|Pinto|Leon|Figueroa|Castillo|Torres|Rivas|Gomez|Reyes", "AAA|AA|멕시칸리그|중남미 윈터리그"),
+            new Origin("쿠바", OverseasRegion.LatinAmerica, false, 7,
+                "Mateo|Rafael|Adrian|Julio|Hector|Yadier|Yuniel|Yordan|Yosiel|Rogelio|Omar|Manuel|Ramon|Emilio|Ernesto|Dario|Daniel|Alberto|Eduardo|Jorge",
+                "Cruz|Despaigne|Guerra|Martinez|Diaz|Lopez|Valdes|Iglesias|Soler|Nunez|Acosta|Mesa|Ponce|Alonso|Gonzalez|Ramos|Vera|Perez|Garcia|Reyes", "AAA|AA|중남미 윈터리그|독립리그"),
+            new Origin("멕시코", OverseasRegion.LatinAmerica, false, 5,
+                "Santiago|Mateo|Diego|Emiliano|Luis|Carlos|Jorge|Miguel|Jose|Rafael|David|Fernando|Eduardo|Hector|Alejandro|Ricardo|Esteban|Martin|Antonio|Javier",
+                "Hernandez|Garcia|Martinez|Lopez|Gonzalez|Rodriguez|Perez|Sanchez|Ramirez|Torres|Flores|Vega|Mendoza|Rios|Moreno|Navarro|Aguilar|Ortiz|Vazquez|Luna", "멕시칸리그|멕시칸리그|AAA|AA|중남미 윈터리그"),
+            new Origin("푸에르토리코", OverseasRegion.LatinAmerica, false, 4,
+                "Gabriel|Christian|Luis|Javier|Carlos|Jose|Miguel|Angel|Rafael|Daniel|Julian|Adrian|Victor|Ruben|Diego|Manuel|Elias|Felix|Pedro|Jorge",
+                "Rivera|Santiago|Rodriguez|Torres|Ortiz|Cruz|Colon|Vazquez|Morales|Burgos|Figueroa|Ramos|Rosario|Aponte|Nieves|Maldonado|Castro|Santos|Ruiz|Diaz", "AAA|AA|중남미 윈터리그|독립리그"),
+            new Origin("일본", OverseasRegion.EastAsia, true, 45,
+                "Haruto|Riku|Yuto|Daiki|Kenta|Sho|Takumi|Sora|Yuki|Hiro|Ren|Ryo|Sota|Kaito|Haruki|Ryota|Shun|Taichi|Kazuki|Tatsuya|Yuma|Keita|Shota|Naoki|Hayato|Koki|Takuya|Kohei|Masato|Itsuki",
+                "Nakamura|Ishikawa|Takahashi|Akiyama|Mori|Sato|Suzuki|Tanaka|Watanabe|Ito|Yamamoto|Kobayashi|Kato|Yoshida|Yamada|Sasaki|Yamaguchi|Matsumoto|Inoue|Kimura|Shimizu|Hayashi|Saito|Matsuda|Fujita|Ishii|Okada|Fukuda|Ogawa|Kaneko", "NPB|NPB 2군|NPB 2군|일본 독립리그"),
+            new Origin("대만", OverseasRegion.EastAsia, true, 30,
+                "Yu-Ting|Chih-Hao|Wei-Lun|Cheng-Han|Chun-Wei|Po-Yu|Tzu-Chieh|Chia-Hao|Kuan-Yu|Cheng-Yu|Hung-Yu|Yu-Hsuan|Wei-Chen|Yu-Hao|Chih-Wei|Chien-Ming|Chun-Hao|Hao-Yu|Wei-Chieh|Chia-Wei|Ting-Yu|Yen-Hao|Yu-Sheng|Chun-Ming|Jia-Hong|Hsin-Yu|Chih-Yu|Cheng-Wei|Ming-Hao|Tzu-Hao",
+                "Lin|Chen|Tsai|Wang|Chang|Huang|Liu|Wu|Yang|Hsu|Chou|Kuo|Lee|Cheng|Hsieh|Lu|Hung|Liao|Ho|Lai|Su|Yeh|Chiu|Chiang|Tseng|Lo|Chung|Pan", "CPBL|CPBL|CPBL 2군|AA"),
+            new Origin("호주", OverseasRegion.Oceania, true, 25,
+                "Lachlan|Angus|Callum|Finn|Jack|Oliver|Noah|Liam|Hugh|Henry|Archie|Lucas|Thomas|Charlie|Isaac|Owen|Sam|Joel|Aiden|Ben|Riley|Ethan|Harry|Oscar|Leo|Jacob|Nate|Toby|Mason|Will",
+                "Hughes|Fletcher|Reed|Baxter|Wilson|Anderson|Murray|Scott|Taylor|Martin|Campbell|Walker|Harris|Davis|Clarke|Wright|Roberts|Kelly|Gibson|Bennett|Wells|Parker|King|Morris|Foster|Carter|Lewis|White|McKenzie|Gray", "ABL|ABL|ABL|독립리그"),
+        };
+
+        // Keep the existing serialized integer field. New games start at a random
+        // seed, while an existing save continues its stored stream (including old
+        // saves that stored a small generation counter). No save schema change.
+        public ForeignPlayerMarket() : this(Guid.NewGuid().GetHashCode()) { }
+
+        public ForeignPlayerMarket(int seed)
+        {
+            _generation = seed;
+            var rng = NextGeneration();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            FillQuota(rng, names, false, 12);
+            FillQuota(rng, names, true, 6);
+        }
+
+        private GameRandom NextGeneration()
+        {
+            _generation = unchecked(_generation + 1);
+            return new GameRandom(unchecked(20270401 + _generation * 113));
+        }
+
+        public static HashSet<string> UnavailableNames(GameSession s)
+        {
+            var known = s.League.Clubs.SelectMany(c => RosterManagement.Players(c.Roster))
+                .Concat(CareerData.KnownPlayers(s.League))
+                .Concat(s.FreeAgents.Candidates.Select(c => c.Player))
+                .Concat(s.Tryouts.Candidates.Select(c => c.Player))
+                .Concat(s.Career.Retirements.Select(r => r.Player))
+                .Concat(s.Scouting.Watchlist)
+                .Concat(s.Scouting.Reports.Select(r => r.Player))
+                .Concat(s.Rivals.Moves.SelectMany(m => new[] { m.Player, m.OtherPlayer }))
+                .Concat(s.Newsroom.Articles.Select(a => a.Player));
+            return new HashSet<string>(known.Where(p => p != null && !string.IsNullOrEmpty(p.Name)).Select(p => p.Name), StringComparer.Ordinal);
+        }
+
+        private HashSet<string> CandidateNames(ISet<string> unavailableNames)
+        {
+            var names = unavailableNames == null ? new HashSet<string>(StringComparer.Ordinal) :
+                new HashSet<string>(unavailableNames, StringComparer.Ordinal);
+            names.UnionWith(Candidates.Select(c => c.Player.Name));
+            return names;
+        }
+
+        public string Dispatch(GameSession s, OverseasRegion region)
+        {
+            var date = s.Calendar.CurrentDate;
+            if (!Enum.IsDefined(typeof(OverseasRegion), region)) return "잘못된 지역입니다.";
+            if (s.Staff.GetByRole(StaffRole.ScoutingDirector) == null) return "스카우트팀장 공석입니다.";
+            if (Missions.Any(m => m.Date.Year == date.Year && m.Date.Month == date.Month && m.Region == region)) return "이번 달 해당 지역 파견 완료";
+            if (Candidates.Count >= MarketCapacity) return "후보 풀 최대 40명";
+            float cost = MissionCost(region);
+            if (!s.Finance.TrySpend(cost, date, BudgetCategory.Recruitment, "해외 스카우트 파견: " + RegionLabel(region))) return "파견비 부족";
+            var rng = NextGeneration();
+            bool asian = region == OverseasRegion.EastAsia || region == OverseasRegion.Oceania;
+            var names = CandidateNames(UnavailableNames(s));
+            int limit = Math.Min(4, MarketCapacity - Candidates.Count), pitchersLeft = (limit + 1) / 2, found = 0;
+            for (int i = 0; i < limit; i++)
+            {
+                bool pitcher = rng.Next(limit - i) < pitchersLeft;
+                var candidate = GenerateCandidate(rng, names, asian, pitcher, region, true);
+                if (candidate == null) break;
+                Candidates.Add(candidate);
+                if (pitcher) pitchersLeft--;
+                found++;
+            }
+            Missions.Add(new OverseasMission { Date = date, Region = region, Found = found, CostEok = cost });
+            return null;
         }
 
         public static float UsdToEok(int usd)
@@ -86,39 +169,81 @@ namespace BaseballDynasty
             return (float)(usd * (double)PrototypeExchangeRateKrwPerUsd / 100000000d);
         }
 
-        public void Refresh()
+        public void Refresh(ISet<string> unavailableNames = null)
         {
-            _generation++;
+            // Do not immediately regenerate the same names or duplicate an active,
+            // retired or previously scouted player. Signed players are not touched.
+            var names = CandidateNames(unavailableNames);
             Candidates.Clear();
-            Generate(20270401 + _generation * 113);
+            var rng = NextGeneration();
+            FillQuota(rng, names, false, 12);
+            FillQuota(rng, names, true, 6);
         }
 
-        // Keep previously scouted players and create new fictional names for fresh candidates.
+        // AI restocking never changes existing candidates or their scouting reports.
         public void Restock(ISet<string> unavailableNames)
         {
-            var names = new HashSet<string>(unavailableNames.Concat(Candidates.Select(c => c.Player.Name)));
-            int count = Candidates.Count;
-            _generation++;
-            Generate(20270401 + _generation * 113);
-            string[] western = { "James", "Cole", "Luke", "Dylan", "Adrian", "Owen", "Miles", "Nathan", "Cody", "Bryce", "Derek", "Wes" };
-            string[] latin = { "Miguel", "Rafael", "Javier", "Alex", "Andres", "Emilio", "Jose", "Cristian", "Daniel", "Pablo", "Jorge", "Felix" };
-            string[] japan = { "Haruto", "Riku", "Yuto", "Daiki", "Kenta", "Sho", "Takumi", "Sora", "Yuki", "Hiro", "Ren", "Ryo" };
-            string[] taiwan = { "Yu-Ting", "Chih-Hao", "Wei-Lun", "Cheng-Han", "Chun-Wei", "Po-Yu", "Tzu-Chieh", "Chia-Hao", "Kuan-Yu", "Cheng-Yu", "Hung-Yu", "Yu-Hsuan" };
-            for (int i = count; i < Candidates.Count;)
+            var names = CandidateNames(unavailableNames);
+            var rng = NextGeneration();
+            FillQuota(rng, names, false, Math.Min(20, Candidates.Count(c => !c.IsAsianQuota) + 12));
+            FillQuota(rng, names, true, Math.Min(10, Candidates.Count(c => c.IsAsianQuota) + 6));
+        }
+
+        private void FillQuota(GameRandom rng, HashSet<string> names, bool asian, int target)
+        {
+            int total = Candidates.Count(c => c.IsAsianQuota == asian);
+            int pitchers = Candidates.Count(c => c.IsAsianQuota == asian && c.Player.IsPitcher);
+            int pitcherTarget = asian ? (target * 2 + 2) / 3 : target / 2;
+            while (total < target && Candidates.Count < MarketCapacity)
             {
-                var p = Candidates[i].Player;
-                string surname = p.Name.Substring(p.Name.IndexOf(' ') + 1);
-                var first = p.Nationality == "일본" ? japan : p.Nationality == "대만" ? taiwan :
-                    p.Nationality == "미국" || p.Nationality == "호주" ? western : latin;
-                bool unique = false;
-                for (int k = 0; k < first.Length; k++)
-                {
-                    string suggestion = first[(_generation * 3 + i + k) % first.Length] + " " + surname;
-                    if (!names.Add(suggestion)) continue;
-                    p.Name = suggestion; unique = true; break;
-                }
-                if (!unique || Candidates.Take(i).Count(x => x.IsAsianQuota == Candidates[i].IsAsianQuota) >= (Candidates[i].IsAsianQuota ? 10 : 20)) Candidates.RemoveAt(i); else i++;
+                // Keep both player types available without a fixed candidate order.
+                int remaining = target - total;
+                int pitchersNeeded = Math.Min(remaining, Math.Max(0, pitcherTarget - pitchers));
+                bool pitcher = rng.Next(remaining) < pitchersNeeded;
+                var candidate = GenerateCandidate(rng, names, asian, pitcher, null, false);
+                if (candidate == null) break;
+                Candidates.Add(candidate);
+                if (pitcher) pitchers++;
+                total++;
             }
+        }
+
+        private ForeignPlayerCandidate GenerateCandidate(GameRandom rng, HashSet<string> names,
+            bool asian, bool pitcher, OverseasRegion? region, bool observed)
+        {
+            var choices = Origins.Where(o => o.Asian == asian && (!region.HasValue || o.Region == region.Value)).ToList();
+            while (choices.Count > 0)
+            {
+                int roll = rng.Next(choices.Sum(o => o.Weight));
+                Origin origin = choices[0];
+                foreach (var item in choices)
+                {
+                    origin = item;
+                    if (roll < item.Weight) break;
+                    roll -= item.Weight;
+                }
+                // A randomized start and complete bounded scan guarantees progress
+                // even when many names in one pool are already taken.
+                int combinations = origin.First.Length * origin.Last.Length;
+                int start = rng.Next(combinations);
+                for (int i = 0; i < combinations; i++)
+                {
+                    int index = (start + i) % combinations;
+                    string name = origin.First[index / origin.Last.Length] + " " + origin.Last[index % origin.Last.Length];
+                    if (!names.Add(name)) continue;
+                    return new ForeignPlayerCandidate
+                    {
+                        Player = CreateForeignPlayer(rng, name, origin.Nation, pitcher, asian),
+                        SourceLeague = origin.Leagues[rng.Next(origin.Leagues.Length)],
+                        IsAsianQuota = asian,
+                        AskingTotalUsd = rng.Next(asian ? (observed ? 100 : 120) : (observed ? 500 : 650), asian ? 201 : 1001) * 1000,
+                        ObservationLevel = observed ? 1 : 0,
+                        ScoutSeed = rng.Next(1, int.MaxValue - 10000)
+                    };
+                }
+                choices.Remove(origin);
+            }
+            return null;
         }
 
         public void Remove(ForeignPlayerCandidate candidate)
@@ -330,68 +455,7 @@ namespace BaseballDynasty
             return estimate;
         }
 
-        private void Generate(int seed)
-        {
-            var rng = new Random(seed);
-
-            string[] regularNames =
-            {
-                "Ethan Miller", "Marco Rivera", "Tyler Brooks", "Luis Castillo",
-                "Jordan Hayes", "Carlos Mendez", "Ryan Walker", "Diego Santos",
-                "Noah Bennett", "Victor Ramirez", "Logan Price", "Mateo Cruz"
-            };
-            string[] regularNations =
-            {
-                "미국", "도미니카공화국", "미국", "베네수엘라",
-                "미국", "도미니카공화국", "미국", "베네수엘라",
-                "미국", "도미니카공화국", "미국", "쿠바"
-            };
-            string[] regularLeagues = { "AAA", "AAA", "AA", "멕시칸리그", "AAA", "AAA", "AA", "멕시칸리그", "AAA", "AAA", "AA", "독립리그" };
-
-            for (int i = 0; i < 12; i++)
-            {
-                bool pitcher = i < 6;
-                var p = CreateForeignPlayer(rng, regularNames[i], regularNations[i], pitcher, false, i);
-                int asking = rng.Next(650, 1001) * 1000;
-
-                Candidates.Add(new ForeignPlayerCandidate
-                {
-                    Player = p,
-                    SourceLeague = regularLeagues[i],
-                    IsAsianQuota = false,
-                    AskingTotalUsd = asking,
-                    ObservationLevel = 0,
-                    ScoutSeed = seed + i * 431
-                });
-            }
-
-            string[] asiaNames =
-            {
-                "Sota Nakamura", "Kaito Ishikawa", "Ren Takahashi",
-                "Wei-Chen Lin", "Yu-Hao Chen", "Jack Wilson"
-            };
-            string[] asiaNations = { "일본", "일본", "일본", "대만", "대만", "호주" };
-            string[] asiaLeagues = { "NPB", "NPB 2군", "일본 독립리그", "CPBL", "CPBL", "ABL" };
-
-            for (int i = 0; i < 6; i++)
-            {
-                bool pitcher = i < 3 || i == 5;
-                var p = CreateForeignPlayer(rng, asiaNames[i], asiaNations[i], pitcher, true, i + 20);
-                int asking = rng.Next(120, 201) * 1000;
-
-                Candidates.Add(new ForeignPlayerCandidate
-                {
-                    Player = p,
-                    SourceLeague = asiaLeagues[i],
-                    IsAsianQuota = true,
-                    AskingTotalUsd = asking,
-                    ObservationLevel = 0,
-                    ScoutSeed = seed + 7000 + i * 503
-                });
-            }
-        }
-
-        private PlayerData CreateForeignPlayer(Random rng, string name, string nationality, bool pitcher, bool asian, int index)
+        private PlayerData CreateForeignPlayer(GameRandom rng, string name, string nationality, bool pitcher, bool asian)
         {
             int min = asian ? 60 : 68;
             int max = asian ? 86 : 94;
@@ -422,19 +486,21 @@ namespace BaseballDynasty
 
             if (pitcher)
             {
-                p.PrimaryPosition = index % 4 == 0 ? "RP" : "SP";
+                p.PrimaryPosition = rng.Next(4) == 0 ? "RP" : "SP";
                 p.Stuff = rng.Next(min, max + 1);
                 p.Control = rng.Next(min - 5, max);
                 p.Velocity = rng.Next(min - 3, max + 1);
                 p.Stamina = p.PrimaryPosition == "SP" ? rng.Next(min, max + 1) : rng.Next(min - 8, max - 1);
                 p.PitchSkills.Add("포심 " + p.GetGrade(Clamp(p.Stuff + rng.Next(-3, 8))));
-                p.PitchSkills.Add(pitches[index % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-7, 7))));
-                p.PitchSkills.Add(pitches[(index + 2) % pitches.Length] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-10, 5))));
+                int firstPitch = rng.Next(pitches.Length), secondPitch = rng.Next(pitches.Length - 1);
+                if (secondPitch >= firstPitch) secondPitch++;
+                p.PitchSkills.Add(pitches[firstPitch] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-7, 7))));
+                p.PitchSkills.Add(pitches[secondPitch] + " " + p.GetGrade(Clamp(p.Stuff + rng.Next(-10, 5))));
                 p.PositionSkills.Add(p.PrimaryPosition + " A");
             }
             else
             {
-                string pos = hitterPos[index % hitterPos.Length];
+                string pos = hitterPos[rng.Next(hitterPos.Length)];
                 p.PrimaryPosition = pos;
                 p.Contact = rng.Next(min, max + 1);
                 p.Power = rng.Next(min - 4, max + 1);

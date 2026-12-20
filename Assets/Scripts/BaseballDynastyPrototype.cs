@@ -1400,7 +1400,7 @@ namespace BaseballDynasty
                 return;
             }
 
-            _session.ForeignMarket.Refresh();
+            _session.ForeignMarket.Refresh(ForeignPlayerMarket.UnavailableNames(_session));
             ShowForeignPlayerMarket();
             ShowModal("해외 후보 풀 갱신",
                 "해외 스카우트망에서 새로운 후보 명단을 확보했습니다.\n비용: 0.8억",

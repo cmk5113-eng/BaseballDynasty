@@ -376,7 +376,7 @@ namespace BaseballDynasty
                     .Concat(session.FreeAgents.Candidates.Select(c => c.Player.Name)).Concat(session.Career.Retirements.Select(r => r.Player.Name)));
                 if (session.Tryouts.Candidates.Count < 10) session.Tryouts.Restock(usedNames, date.Year);
                 if ((date.Month <= 3 || date.Month == 7) && (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4))
-                    session.ForeignMarket.Restock(usedNames);
+                    session.ForeignMarket.Restock(ForeignPlayerMarket.UnavailableNames(session));
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();
                 foreach (var team in teams)
                 {
