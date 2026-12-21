@@ -472,7 +472,7 @@ namespace BaseballDynasty
 
         public IReadOnlyList<PlayerData> GetPlayers(RosterLevel level)
         {
-            return level == RosterLevel.FirstTeam ? FirstTeam : SecondTeam;
+            return (level == RosterLevel.FirstTeam ? FirstTeam : SecondTeam).Where(p => p.ContractYears > 0).ToList();
         }
 
         public void AddToSecondTeam(PlayerData player)

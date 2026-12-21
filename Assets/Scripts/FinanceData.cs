@@ -63,10 +63,10 @@ namespace BaseballDynasty
             float total = 0f;
 
             foreach (var player in roster.FirstTeam)
-                total += player.SalaryEok;
+                if (player.ContractYears > 0) total += player.SalaryEok;
 
             foreach (var player in roster.SecondTeam)
-                total += player.SalaryEok;
+                if (player.ContractYears > 0) total += player.SalaryEok;
 
             return total;
         }
@@ -98,13 +98,21 @@ namespace BaseballDynasty
             return total;
         }
 
+        public static float SalaryForSeason(PlayerData p, int year)
+        {
+            if (p.Retired || p.DraftEntrySeason > year) return 0f;
+            // Prior-season obligations survive December expiry; no new-season wage until signed.
+            if (p.SalaryEffectiveSeason > year) return p.PriorSeasonSalaryEok;
+            return p.ContractYears > 0 ? p.SalaryEok : 0f;
+        }
+
         private float GetPlayerPayrollForYear(RosterData roster, int year)
         {
             float total = 0f;
             foreach (var player in roster.FirstTeam)
-                if (player.DraftEntrySeason <= year) total += player.SalaryEffectiveSeason > year ? player.PriorSeasonSalaryEok : player.SalaryEok;
+                total += SalaryForSeason(player, year);
             foreach (var player in roster.SecondTeam)
-                if (player.DraftEntrySeason <= year) total += player.SalaryEffectiveSeason > year ? player.PriorSeasonSalaryEok : player.SalaryEok;
+                total += SalaryForSeason(player, year);
             return total;
         }
 

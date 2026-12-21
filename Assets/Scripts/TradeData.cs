@@ -174,13 +174,13 @@ namespace BaseballDynasty
         {
             var distinct = new HashSet<PlayerData>();
             foreach (var p in players)
-                if (p == null || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || date < p.TradeBlockedUntil || !distinct.Add(p) ||
+                if (p == null || p.ContractYears <= 0 || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || date < p.TradeBlockedUntil || !distinct.Add(p) ||
                     (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return false;
             return true;
         }
 
         private static IEnumerable<PlayerData> AllPlayers(RosterData roster) => roster.FirstTeam.Concat(roster.SecondTeam);
-        private static float Payroll(RosterData roster) => AllPlayers(roster).Sum(p => p.SalaryEok);
+        private static float Payroll(RosterData roster) => AllPlayers(roster).Where(p => p.ContractYears > 0).Sum(p => p.SalaryEok);
         private static bool HasDepthAfter(RosterData roster, IReadOnlyList<PlayerData> outgoing, IReadOnlyList<PlayerData> incoming)
         {
             var after = AllPlayers(roster).Except(outgoing).Concat(incoming).ToList();

@@ -129,7 +129,7 @@ namespace BaseballDynasty
             var row = RuntimeUI.Panel(content, "TradePlayer_" + player.Name,
                 selection.Contains(player) ? selected : normal,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, top - 68f), new Vector2(0, top));
-            bool tradeLocked = _session.Calendar.CurrentDate < player.TradeBlockedUntil;
+            bool tradeLocked = _session.Calendar.CurrentDate < player.TradeBlockedUntil || player.ContractYears <= 0;
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             var action = RuntimeUI.Button(row.transform, player.IsForeignPlayer || tradeLocked || injury != null ? "제외" : selection.Contains(player) ? "해제" : "선택",
                 _session.ClubColor, _white, new Vector2(0.83f, 0.06f), new Vector2(0.99f, 0.94f), Vector2.zero, Vector2.zero, null);
@@ -156,7 +156,7 @@ namespace BaseballDynasty
             string desc = (firstTeam ? "1군" : "2군") + "  " + player.Name + "  " + player.PrimaryPosition +
                 "  " + player.Age + "세  ·  " + player.SalaryLabel + " / " + player.ContractYears + "년";
             TradeLabel(row.transform, desc, 19, _white, 0.025f, 0.50f, 0.82f, 0.99f, true);
-            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : tradeLocked ? "FA 이적 후 1년간 트레이드 제한" :
+            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "FA 이적 후 1년간 트레이드 제한" :
                 rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
             TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);
         }

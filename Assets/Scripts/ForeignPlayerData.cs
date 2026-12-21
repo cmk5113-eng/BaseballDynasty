@@ -280,8 +280,7 @@ namespace BaseballDynasty
         {
             if (p.SalaryEffectiveSeason > year)
                 return EokToUsd(p.PriorSeasonSalaryEok);
-            if (p.RenewalPendingSeason == year)
-                return EokToUsd(RosterManagement.AskingSalary(p, year));
+            if (p.ContractYears <= 0 || p.RenewalPendingSeason > 0) return 0;
             return p.ForeignContractTotalUsd > 0 ? p.ForeignContractTotalUsd : EokToUsd(p.SalaryEok);
         }
         public static int AsianRenewalLimit(PlayerData p) => EokToUsd(p.SalaryEok) + RenewalIncreaseUsd;
@@ -290,20 +289,20 @@ namespace BaseballDynasty
         private static IEnumerable<PlayerData> ForeignPlayers(RosterData roster, bool asian) =>
             RosterManagement.Players(roster).Where(p => p.IsForeignPlayer && p.IsAsianQuota == asian && !p.Retired);
         private static int RegularAllowance(PlayerData p, int year) =>
-            RenewalIncreaseUsd * (p.ForeignRenewals + (p.RenewalPendingSeason == year ? 1 : 0));
+            ContractUsd(p, year) > 0 ? RenewalIncreaseUsd * p.ForeignRenewals : 0;
         public static int UsedUsd(RosterData roster, int year, bool asian) =>
             ForeignPlayers(roster, asian).Sum(p => ContractUsd(p, year)) +
             (roster.ForeignReleasedSeason == year ? (asian ? roster.ForeignReleasedAsianUsd : roster.ForeignReleasedRegularUsd) : 0);
         public static int LimitUsd(RosterData roster, int year, bool asian)
         {
             if (asian) return Math.Max(AsianQuotaNewContractCapUsd, ForeignPlayers(roster, true)
-                .Select(p => p.RenewalPendingSeason == year ? AsianRenewalLimit(p) : p.ForeignAsianRenewalLimitUsd).DefaultIfEmpty(0).Max());
+                .Where(p => ContractUsd(p, year) > 0).Select(p => p.ForeignAsianRenewalLimitUsd).DefaultIfEmpty(0).Max());
             return RegularTeamCapUsd + ForeignPlayers(roster, false).Sum(p => RegularAllowance(p, year)) +
                 (roster.ForeignReleasedSeason == year ? roster.ForeignReleasedRegularAllowanceUsd : 0);
         }
         public static void RecordRelease(RosterData roster, PlayerData p, DateTime date)
         {
-            if (!p.IsForeignPlayer || p.RenewalPendingSeason > 0) return;
+            if (!p.IsForeignPlayer || p.ContractYears <= 0 || p.RenewalPendingSeason > 0) return;
             int year = ContractSeason(date);
             if (roster.ForeignReleasedSeason != year)
             {

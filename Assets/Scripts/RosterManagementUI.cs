@@ -109,7 +109,7 @@ namespace BaseballDynasty
             var dialog = RosterDialog("RenewalList", 0.14f, 0.09f);
             if (_session.RosterManagement.PendingCount > 0 && _session.Tutorial.Queue(TutorialTip.Renewal)) SaveTutorialProgress();
             TradeLabel(dialog.transform, "비FA 연봉 협상", 36, _white, 0.045f, 0.89f, 0.95f, 0.97f, true);
-            TradeLabel(dialog.transform, "1년 계약 갱신 · 직전 시즌 성적 반영 · 3회 거절 후 희망 연봉만 수락 · 개막 시 자동 갱신",
+            TradeLabel(dialog.transform, "국내 미협상은 개막 시 단장 갱신 · 외국인은 직접 재계약하지 않으면 개막일 계약 종료",
                 22, _muted, 0.045f, 0.82f, 0.95f, 0.89f);
             var management = _session.RosterManagement;
             var pending = RosterManagement.Players(_session.Roster).Where(p => p.RenewalPendingSeason > 0).OrderByDescending(p => p.SalaryEok).ToList();
@@ -123,23 +123,23 @@ namespace BaseballDynasty
                 float y = -i * 64f;
                 var row = RuntimeUI.Panel(content, "RenewalRow", i % 2 == 0 ? _panel2 : _bg,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y));
-                TradeLabel(row.transform, p.Name + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
-                TradeLabel(row.transform, p.RenewalPendingSeason + "년 / 기존 " + p.SalaryLabel, 20, _muted, 0.40f, 0, 0.68f, 1);
+                TradeLabel(row.transform, (p.IsForeignPlayer ? "[외국인] " : "") + p.Name + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
+                TradeLabel(row.transform, p.RenewalPendingSeason + "년 / " + (p.ContractYears <= 0 ? "미계약" : "연봉 협상"), 20, _muted, 0.40f, 0, 0.68f, 1);
                 TradeLabel(row.transform, "희망 " + ExactEok(management.RenewalQuote(p, RosterNegotiation).AskingEok), 20, _white, 0.68f, 0, 0.82f, 1);
                 var button = RuntimeUI.Button(row.transform, "협상", _session.ClubColor, _white,
                     new Vector2(0.84f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(p, returnToList: RememberModalScroll(ShowRenewalList)));
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
-            var auto = RuntimeUI.Button(dialog.transform, "남은 협상 일임", _session.ClubColor, _white,
+            var auto = RuntimeUI.Button(dialog.transform, "국내 협상 일임", _session.ClubColor, _white,
                 new Vector2(0.045f, 0.035f), new Vector2(0.30f, 0.12f), Vector2.zero, Vector2.zero,
-                () => ShowConfirmModal("일괄 연봉 갱신", "단장이 미협상 선수의 희망 연봉으로 1년 계약을 갱신합니다.", "일임", () =>
+                () => ShowConfirmModal("일괄 연봉 갱신", "단장이 국내 미협상 선수의 희망 연봉으로 1년 계약을 갱신합니다. 외국인은 각 선수와 직접 재계약해야 합니다.", "일임", () =>
                 {
                     int count = management.AutoRenewAll(_session.Calendar.CurrentDate);
                     AutoSaveReport();
                     RefreshPagePreservingScroll(ShowRoster);
                     ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다.", "확인");
                 }));
-            auto.interactable = pending.Count > 0;
+            auto.interactable = pending.Any(p => !p.IsForeignPlayer);
             RuntimeUI.Button(dialog.transform, "협상 이력", _panel2, _white,
                 new Vector2(0.34f, 0.035f), new Vector2(0.59f, 0.12f), Vector2.zero, Vector2.zero, ShowSalaryOfferHistory);
             RuntimeUI.Button(dialog.transform, "운영 메뉴", _panel2, _white,
@@ -152,7 +152,7 @@ namespace BaseballDynasty
             if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { (returnToList ?? (Action)ShowRenewalList)(); return; }
             var dialog = RosterDialog("PlayerRenewal", 0.17f, 0.10f);
             var quote = management.RenewalQuote(player, RosterNegotiation);
-            TradeLabel(dialog.transform, player.Name + " 연봉 협상", 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
+            TradeLabel(dialog.transform, player.Name + (player.IsForeignPlayer ? " 외국인 재계약" : " 연봉 협상"), 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
             TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · 기존 " + player.SalaryLabel +
                 " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일",
                 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
@@ -168,12 +168,12 @@ namespace BaseballDynasty
                 if (!float.TryParse(input.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float amount) ||
                     float.IsNaN(amount) || float.IsInfinity(amount) || amount < RosterManagement.MinimumSalaryEok || amount > 1000f)
                 { preview.text = "유효한 연봉을 입력하세요."; return; }
-                float total = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) - player.SalaryEok + amount;
+                float total = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) - (player.ContractYears > 0 ? player.SalaryEok : 0f) + amount;
                 preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n선수단 연봉 예상 " + ExactEok(total);
             };
             input.onValueChanged.AddListener(_ => update());
             update();
-            TradeLabel(dialog.transform, message ?? "실제 제안 시 협상 이력이 남으며 반복 거절은 선수 사기에 영향을 줍니다.", 22, _muted,
+            TradeLabel(dialog.transform, message ?? (player.IsForeignPlayer ? "3월 24일까지 재계약하지 않으면 계약 종료 및 슬롯 해제. 포기 시 추가 정산 없음." : "실제 제안 시 협상 이력이 남으며 반복 거절은 선수 사기에 영향을 줍니다."), 22, _muted,
                 0.05f, 0.20f, 0.95f, 0.38f);
             RuntimeUI.Button(dialog.transform, "협상 요청", _session.ClubColor, _white,
                 new Vector2(0.05f, 0.045f), new Vector2(0.34f, 0.14f), Vector2.zero, Vector2.zero, () =>
@@ -185,13 +185,25 @@ namespace BaseballDynasty
                         string result = management.Renew(player, salary, RosterNegotiation, _session.Calendar.CurrentDate);
                         string saved = AutoSaveReport();
                         if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList); return; }
-                        RefreshPagePreservingScroll(ShowRoster);
+                        if (player.IsForeignPlayer) RefreshPagePreservingScroll(ShowForeignPlayerMarket);
+                        else RefreshPagePreservingScroll(ShowRoster);
                         ShowModal("연봉 재계약 완료", player.Name + " / " + ExactEok(salary) + saved, "확인");
                     });
                 });
-            RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
-            RuntimeUI.Button(dialog.transform, "협상 목록", _panel2, _white,
+            RuntimeUI.Button(dialog.transform, player.IsForeignPlayer ? "재계약 포기" : "선수 상세", _panel2, _white,
+                new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () =>
+                {
+                    if (!player.IsForeignPlayer) { ShowPlayerDetail(player, returnToList); return; }
+                    ShowConfirmModal("외국인 재계약 포기", player.Name + " 선수의 계약을 종료하고 슬롯을 비웁니다. 추가 정산금 없음.", "포기", () =>
+                    {
+                        string result = management.DeclineForeignRenewal(player, _session.Calendar.CurrentDate);
+                        if (result != null) { ShowPlayerRenewal(player, result, returnToList); return; }
+                        AutoSaveReport();
+                        RefreshPagePreservingScroll(ShowForeignPlayerMarket);
+                        ShowModal("계약 종료", player.Name + " 재계약 포기 · 외국인 슬롯 해제", "확인");
+                    });
+                });
+            RuntimeUI.Button(dialog.transform, "돌아가기", _panel2, _white,
                 new Vector2(0.68f, 0.045f), new Vector2(0.95f, 0.14f), Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowRenewalList);
         }
 

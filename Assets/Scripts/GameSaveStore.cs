@@ -165,6 +165,7 @@ namespace BaseballDynasty
                 foreach (var c in session.FreeAgents.Candidates) MilitaryRules.Initialize(c.Player);
             }
             ValidateSession(session);
+            session.RosterManagement.NormalizeLegacyRenewals(session.Calendar.CurrentDate);
             return session;
         }
 

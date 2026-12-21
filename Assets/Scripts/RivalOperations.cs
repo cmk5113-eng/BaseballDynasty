@@ -30,7 +30,7 @@ namespace BaseballDynasty
 
         public static DateTime MonthStart(DateTime date) => new DateTime(date.Year, date.Month, 1);
         private static IEnumerable<PlayerData> Players(TradeClub club) => RosterManagement.Players(club.Roster);
-        public static float Payroll(TradeClub club) => Players(club).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
+        public static float Payroll(TradeClub club) => Players(club).Where(p => p.ContractYears > 0).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
         public RivalMonthReport Latest(int clubId) => Reports.LastOrDefault(x => x.ClubId == clubId);
         public static float MeanAge(TradeClub club) => club.Roster.FirstTeam.Count == 0 ? 0f : (float)club.Roster.FirstTeam.Average(p => p.Age);
         public static int RoleCount(TradeClub club, string role) => Players(club).Count(p => !p.Retired && Role(p) == role);
@@ -72,8 +72,7 @@ namespace BaseballDynasty
                     // Existing match receipts and merchandise + modeled broadcast/sponsor income.
                     float popularity = business.PopularityEnd > 0 ? business.PopularityEnd : session.Business.Clubs[team.Id].Popularity;
                     float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
-                    float payroll = Players(club).Where(p => p.DraftEntrySeason <= month.Year)
-                        .Sum(p => p.SalaryEffectiveSeason > month.Year ? p.PriorSeasonSalaryEok : p.SalaryEok) / 12f;
+                    float payroll = Players(club).Sum(p => FinanceData.SalaryForSeason(p, month.Year)) / 12f;
                     float other = 4.2f * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
                     float net = revenue - payroll - other;
                     club.CashEok += net;
@@ -255,6 +254,12 @@ namespace BaseballDynasty
             if (!p.IsForeignPlayer) tryouts.RegisterReleased(p, p.SalaryEok);
             Record(date, clubId, "재계약 포기", p.Name + " · " + p.PrimaryPosition + (p.IsForeignPlayer ? " / 외국인 계약 종료" : " / 트라이아웃"), p);
             return true;
+        }
+
+        public void RecordRenewal(DateTime date, int clubId, PlayerData player)
+        {
+            if (clubId <= 0) return;
+            Record(date, clubId, "외국인 재계약", player.Name + " · 1년 / 총액 $" + player.ForeignContractTotalUsd.ToString("N0"), player);
         }
 
         public void RecordFA(DateTime date, int clubId, FACandidate candidate, FAOffer offer)

@@ -8,6 +8,82 @@ public static class BaseballDynastySalarySmokeTest
 {
     private static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 
+    [MenuItem("Baseball Dynasty/Tests/Annual Foreign Contract Expiry")]
+    public static void RunForeignExpiry()
+    {
+        var s = new GameSession();
+        var market = s.ForeignMarket;
+        var management = s.RosterManagement;
+        int year = s.Calendar.CurrentDate.Year;
+        var close = FAMarket.OpeningDate(year);
+        var deadline = FAMarket.DeadlineDate(year + 1);
+        var opening = deadline.AddDays(1);
+        PlayerData Sign(bool asian)
+        {
+            var candidate = market.Candidates.First(c => c.IsAsianQuota == asian);
+            Check(PlayerRecruitment.SignForeign(s, candidate, out _) == null, "new foreign contract");
+            Check(candidate.Player.ContractYears == 1, "foreign contract always one year");
+            return candidate.Player;
+        }
+        var keep = Sign(true);
+        var decline = Sign(false);
+        var expire = Sign(false);
+        // Strong AI player whose club should choose to offer another one-year contract.
+        var aiClub = s.Trades.Clubs[0];
+        var aiCandidate = market.Candidates.First(c => !c.IsAsianQuota);
+        var ai = aiCandidate.Player;
+        ai.IsForeignPlayer = true; ai.IsAsianQuota = false; ai.ContractYears = 1; ai.SalaryEffectiveSeason = year;
+        ai.ForeignContractTotalUsd = aiCandidate.AskingTotalUsd; ai.SalaryEok = ForeignPlayerMarket.UsdToEok(ai.ForeignContractTotalUsd);
+        ai.Stuff = ai.Control = ai.Velocity = ai.Stamina = 95;
+        ai.Contact = ai.Power = ai.Discipline = ai.Athleticism = 95;
+        aiClub.Roster.AddToFirstTeam(ai); market.Remove(aiCandidate);
+        int aiRenewals = ai.ForeignRenewals;
+        var domestic = RosterManagement.Players(s.Roster).First(p => !p.IsForeignPlayer && p.ContractYears == 1 && p.ServiceSeasons < FAMarket.RequiredService(p));
+        float oldSalary = keep.SalaryEok;
+        s.FreeAgents.Advance(close, s.ClubName, league: s.League, operations: s.Rivals, tryouts: s.Tryouts);
+        foreach (var p in new[] { keep, decline, expire })
+        {
+            Check(p.ContractYears == 0 && p.RenewalPendingSeason == year + 1, "foreign expiry creates unsigned renewal");
+            Check(!s.Roster.GetPlayers(RosterLevel.FirstTeam).Contains(p) && !s.Roster.GetPlayers(RosterLevel.SecondTeam).Contains(p), "unsigned foreign excluded from both registered squads");
+            Check(FinanceData.SalaryForSeason(p, year + 1) == 0f, "no unsigned annual payroll");
+        }
+        Check(domestic.ContractYears == 0 && domestic.RenewalPendingSeason == year + 1, "expired non-FA contract is pending, not silently extended");
+        Check(FinanceData.SalaryForSeason(keep, year) == oldSalary && ForeignPlayerMarket.UsedUsd(s.Roster, year + 1, false) == 0 &&
+            ForeignPlayerMarket.UsedUsd(s.Roster, year + 1, true) == 0, "prior salary retained but new cap excludes unsigned contracts");
+        Check(ai.ContractYears == 1 && ai.ForeignRenewals == aiRenewals + 1 &&
+            s.Rivals.Moves.Any(m => m.Player == ai && m.Kind == "외국인 재계약"), "AI makes a separate annual renewal");
+        management.AutoRenewAll(close);
+        Check(domestic.ContractYears == 1 && keep.ContractYears == 0 && expire.ContractYears == 0, "domestic delegation never auto-renews foreigners");
+
+        int renewalCount = keep.ForeignRenewals;
+        float offer = management.RenewalQuote(keep, 70).AskingEok;
+        Check(management.Renew(keep, offer, 70, opening) != null, "foreign renewal closed at opening");
+        Check(management.Renew(keep, offer, 70, deadline) == null && keep.ContractYears == 1 &&
+            keep.RenewalPendingSeason == 0 && keep.ForeignRenewals == renewalCount + 1, "explicit Asian-quota renewal for one season");
+        Check(ForeignPlayerMarket.UsedUsd(s.Roster, year + 1, true) > 0, "signed foreign contract counts toward cap");
+        float cash = s.Finance.CashEok;
+        int slots = s.Roster.GetRegularForeignCount();
+        Check(management.DeclineForeignRenewal(decline, close) == null && !management.Owns(decline) &&
+            s.Roster.GetRegularForeignCount() == slots - 1 && s.Finance.CashEok == cash, "decline frees slot without penalty");
+        Check(management.ExpireUnsignedForeign(deadline) == 0 && management.Owns(expire), "last day permits negotiation");
+        Check(management.ExpireUnsignedForeign(opening) == 1 && !management.Owns(expire) &&
+            management.Owns(keep) && keep.ContractYears == 1 && s.Roster.GetRegularForeignCount() == 0, "opening releases only unsigned foreign players");
+        Check(management.ExpireUnsignedForeign(opening) == 0, "expiry is idempotent");
+
+        s.FreeAgents.Advance(FAMarket.OpeningDate(year + 1), s.ClubName);
+        Check(keep.ContractYears == 0 && keep.RenewalPendingSeason == year + 2, "renewed foreign must renew again next year");
+
+        var legacy = new GameSession();
+        var legacyCandidate = legacy.ForeignMarket.Candidates.First(c => !c.IsAsianQuota);
+        Check(PlayerRecruitment.SignForeign(legacy, legacyCandidate, out _) == null, "legacy fixture");
+        legacyCandidate.Player.RenewalPendingSeason = year; // previous save encoded pending as 1 year
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(legacy));
+        var pending = RosterManagement.Players(restored.Roster).Single(p => p.IsForeignPlayer && p.Name == legacyCandidate.Player.Name);
+        Check(pending.ContractYears == 0 && pending.RenewalPendingSeason == year &&
+            !restored.Roster.FirstTeam.Contains(pending), "legacy pending foreign restored as unsigned");
+        Debug.Log("Annual foreign contract expiry, renewal, release, cap and save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Salary Negotiation Smoke Test")]
     public static void Run()
     {
@@ -42,6 +118,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(ReferenceEquals(restored.RosterManagement.RenewalLeague, restored.League), "league reference");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
+        RunForeignExpiry();
         Debug.Log("Salary negotiation smoke test passed.");
     }
 }

@@ -179,7 +179,7 @@ namespace BaseballDynasty
 
         public static int ProtectionLimit(FACandidate c) => c.Grade == "A" ? 20 : c.Grade == "B" ? 25 : 0;
         public List<PlayerData> ProtectionPool(TradeClub club = null)
-            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && !p.Retired && p.ContractYears > 0 && !MilitaryRules.IsServing(p) && !p.FACompensationReserved && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
+            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && !p.Retired && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && !MilitaryRules.IsServing(p) && !p.FACompensationReserved && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
                 .OrderByDescending(ProtectionValue).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
 
         private static float ProtectionValue(PlayerData p)
@@ -198,7 +198,7 @@ namespace BaseballDynasty
         private static float PlayerCash(FACandidate c) => Round(c.PreviousSalaryEok * (c.Grade == "A" ? 2f : 1f));
         public bool CanSelectCompensation(PendingFACompensation pending, PlayerData p)
             => PendingCompensations.Contains(pending) && p != null && pending.EligiblePlayers.Contains(p) &&
-                p.FACompensationReserved && !p.Retired && !MilitaryRules.IsServing(p) && p.ContractYears > 0 &&
+                p.FACompensationReserved && !p.Retired && !MilitaryRules.IsServing(p) && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) &&
                 Players(pending.Buyer.Roster).Contains(p) && RosterManagement.DomesticCount(_own) < RosterManagement.DomesticLimit;
         private void MoveCompensationPlayer(PlayerData player, TradeClub buyer, TradeClub origin, int season)
         {
@@ -437,14 +437,17 @@ namespace BaseballDynasty
                         if (p.DraftEntrySeason > date.Year) continue;
                         if (p.IsForeignPlayer)
                         {
+                            // Every foreign (including Asian-quota) contract is for one season.
+                            // A contract already signed for the upcoming year must not expire twice.
+                            if (p.SalaryEffectiveSeason > date.Year) continue;
                             p.Age++;
-                            p.ContractYears = Math.Max(0, p.ContractYears - 1);
-                            if (p.ContractYears == 0)
-                            {
-                                if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
-                                if (operations != null && league != null && operations.TryNonRenewal(p, club, clubId, league, date, tryouts)) continue;
-                                RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
-                            }
+                            p.ContractYears = 0;
+                            if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
+                            if (operations != null && league != null && operations.TryNonRenewal(p, club, clubId, league, date, tryouts)) continue;
+                            RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                            if (club == null && roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p))
+                                roster.SecondTeam.Add(p);
+                            else if (club != null && operations != null) operations.RecordRenewal(date, clubId, p);
                             continue;
                         }
                         if (MilitaryRules.IsServing(p, date))
@@ -471,7 +474,11 @@ namespace BaseballDynasty
                         if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
                         if (Eligible(p)) newlyEligible.Add((p, club));
                         else if (operations == null || league == null || !operations.TryNonRenewal(p, club, clubId, league, date, tryouts))
+                        {
                             RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
+                            if (club == null && roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p))
+                                roster.SecondTeam.Add(p);
+                        }
                     }
                 }
                 foreach (var c in Candidates.ToList())
@@ -483,7 +490,9 @@ namespace BaseballDynasty
                 Declare(newlyEligible, date);
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
-                    "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억";
+                    "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억" +
+                    "\n외국인 재계약 대기 " + Players(_own).Count(p => p.IsForeignPlayer && p.RenewalPendingSeason == WindowYear) +
+                    "명 · 3월 24일까지 계약 또는 포기 (외국인 시장)";
             }
             else if (IsOpen(date) && (date.Date == new DateTime(date.Year, 2, 1) || date.Date == DeadlineDate(date.Year)))
             {

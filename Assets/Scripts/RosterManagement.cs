@@ -200,7 +200,7 @@ namespace BaseballDynasty
                 bool competitive = IsCompetitive(cursor, end);
                 foreach (var p in Players(_own))
                 {
-                    if (p.DraftEntrySeason > cursor.Year) continue;
+                    if (p.DraftEntrySeason > cursor.Year || p.ContractYears <= 0) continue;
                     bool first = _own.FirstTeam.Contains(p);
                     float growthBoost = (_finance.Facilities?.DevelopmentMultiplier(p, first, cursor) ?? 1f) * (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f);
                     float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
@@ -221,7 +221,7 @@ namespace BaseballDynasty
                 {
                     var policy = club.Strategy == "리빌딩" ? DevelopmentPolicy.Youth : DevelopmentPolicy.Balanced;
                     foreach (var p in Players(club.Roster))
-                        if (p.DraftEntrySeason <= cursor.Year)
+                        if (p.DraftEntrySeason <= cursor.Year && p.ContractYears > 0)
                         {
                             int healthyDays = MilitaryRules.TrainingDays(p, cursor, end, Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days);
                             Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive,
@@ -239,8 +239,16 @@ namespace BaseballDynasty
                 }
                 cursor = end;
             }
-            if (to.Month == 3 && to.Day >= 25) AutoRenewAll(to);
-            string detail = "훈련 평가 향상 " + improved + "건 / 저하 " + declined + "건 · 승격 " + promoted + "명 / 강등 " + demoted + "명";
+            int expired = 0;
+            if (to.Date >= FAMarket.DeadlineDate(to.Year).AddDays(1) && to.Month < 12)
+            {
+                // Domestic reserve rights keep their existing GM settlement at opening.
+                // Foreign contracts must be explicitly renewed; no automatic extension.
+                AutoRenewAll(to);
+                expired = ExpireUnsignedForeign(to);
+            }
+            string detail = "훈련 평가 향상 " + improved + "건 / 저하 " + declined + "건 · 승격 " + promoted + "명 / 강등 " + demoted + "명" +
+                (expired > 0 ? " · 미계약 외국인 " + expired + "명 계약 종료" : "");
             if (to > from) History.Add(new RosterActionRecord { Date = to, Title = "선수단 운영 보고", Detail = detail });
             return "\n\n" + detail;
         }
@@ -306,6 +314,7 @@ namespace BaseballDynasty
         public string RequestPlayerMove(PlayerData p, DateTime date)
         {
             if (!Owns(p)) return "우리 구단 선수가 아닙니다.";
+            if (p.ContractYears <= 0) return "계약을 갱신한 후 1군 등록을 검토할 수 있습니다.";
             if (MilitaryRules.IsServing(p, date)) return "군 복무 중에는 1군 등록이 불가능합니다.";
             if (Injuries != null && Injuries.IsUnavailable(p, date)) return "재활·부상자 명단 기간 종료 후 1군 등록을 검토할 수 있습니다.";
             bool promote = !_own.FirstTeam.Contains(p);
@@ -345,10 +354,18 @@ namespace BaseballDynasty
 
         public static void CloseExpiredContract(PlayerData p, bool user, int season)
         {
-            p.ContractYears = 1;
-            if (user) p.RenewalPendingSeason = season;
+            if (user)
+            {
+                // Keep the negotiation rights, not an active contract for the new season.
+                p.ContractYears = 0;
+                p.RenewalPendingSeason = season;
+                p.PriorSeasonSalaryEok = p.SalaryEok;
+                p.SalaryEffectiveSeason = season;
+                p.LastRosterMovement = "계약 만료 · 재계약 대기";
+            }
             else
             {
+                p.ContractYears = 1;
                 float next = AskingSalary(p, season);
                 ApplyForeignRenewal(p, next);
                 p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
@@ -369,6 +386,7 @@ namespace BaseballDynasty
         private string RenewalInputProblem(PlayerData p, float salary, DateTime date)
         {
             if (!Owns(p) || p.RenewalPendingSeason <= 0) return "현재 연봉협상 대상이 아닙니다.";
+            if (p.IsForeignPlayer && !FAMarket.IsOpen(date)) return "외국인 재계약은 개막 전까지 체결해야 합니다.";
             if (p.RenewalPendingSeason < date.Year || p.RenewalPendingSeason > date.Year + (date.Month == 12 ? 1 : 0))
                 return "현재 협상 가능한 시즌이 아닙니다.";
             if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < MinimumSalaryEok || salary > 1000f)
@@ -417,12 +435,13 @@ namespace BaseballDynasty
             }
             SalaryNegotiations.Record(p, date, salary, quote, "합의");
             FinishRenewal(p, salary, date);
+            if (p.IsForeignPlayer) ReviewOwn(date);
             return null;
         }
 
         public int AutoRenewAll(DateTime date)
         {
-            var pending = Players(_own).Where(p => p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
+            var pending = Players(_own).Where(p => !p.IsForeignPlayer && p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
             int negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
             foreach (var p in pending)
             {
@@ -433,9 +452,45 @@ namespace BaseballDynasty
             return pending.Count;
         }
 
+        // Old saves represented an unsigned player as a one-year contract.
+        // Initial domestic salary arbitration is the sole existing signed-contract exception.
+        public void NormalizeLegacyRenewals(DateTime date)
+        {
+            foreach (var p in Players(_own).Where(p => p.RenewalPendingSeason > 0 &&
+                (p.IsForeignPlayer || date.Year > LeagueEconomy.BaseYear || date.Month == 12)).ToList())
+            {
+                if (p.ContractYears > 0) CloseExpiredContract(p, true, p.RenewalPendingSeason);
+                if (_own.FirstTeam.Remove(p) && !_own.SecondTeam.Contains(p)) _own.SecondTeam.Add(p);
+            }
+            ExpireUnsignedForeign(date);
+        }
+
+        public string DeclineForeignRenewal(PlayerData p, DateTime date)
+        {
+            if (!Owns(p) || !p.IsForeignPlayer || p.RenewalPendingSeason <= 0)
+                return "외국인 재계약 대기 선수가 아닙니다.";
+            _own.FirstTeam.Remove(p);
+            _own.SecondTeam.Remove(p);
+            p.ContractYears = 0;
+            p.RenewalPendingSeason = 0;
+            p.FAAnnualOptionEok = 0f;
+            p.AnnualSigningBonusEok = 0f;
+            p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 재계약 포기";
+            History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 외국인 계약 종료", Detail = "미계약 · 추가 정산 없음 · 외국인 슬롯 해제" });
+            return null;
+        }
+
+        public int ExpireUnsignedForeign(DateTime date)
+        {
+            if (date.Date <= FAMarket.DeadlineDate(date.Year) || date.Month == 12) return 0;
+            var pending = Players(_own).Where(p => p.IsForeignPlayer && p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year).ToList();
+            foreach (var p in pending) DeclineForeignRenewal(p, date);
+            return pending.Count;
+        }
+
         public float ReleaseCost(PlayerData p, DateTime date)
         {
-            if (p.RenewalPendingSeason > 0) return 0f;
+            if (p.ContractYears <= 0 || p.RenewalPendingSeason > 0) return 0f;
             float fraction = p.DraftEntrySeason > date.Year || date.Month == 12 ? 1f :
                 Math.Max(0, 13 - date.Month) / 12f;
             return RoundMoney(p.SalaryEok * (Math.Max(0, p.ContractYears - 1) + fraction));
@@ -444,6 +499,7 @@ namespace BaseballDynasty
         public string CanRelease(PlayerData p, DateTime date)
         {
             if (!Owns(p)) return "현재 소속 선수가 아닙니다.";
+            if (p.IsForeignPlayer && p.RenewalPendingSeason > 0) return null;
             if (MilitaryRules.IsServing(p, date) || p.FACompensationReserved) return "군 복무 또는 FA 보상 대기 선수는 방출할 수 없습니다.";
             var remaining = Players(_own).Where(x => x != p).ToList();
             if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)
@@ -456,6 +512,7 @@ namespace BaseballDynasty
         {
             string problem = CanRelease(p, date);
             if (problem != null) return problem;
+            if (p.IsForeignPlayer && p.RenewalPendingSeason > 0) return DeclineForeignRenewal(p, date);
             float cost = ReleaseCost(p, date);
             float lastSalary = p.SalaryEok;
             _finance.CashEok -= cost;

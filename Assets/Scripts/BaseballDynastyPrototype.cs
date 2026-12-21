@@ -794,7 +794,7 @@ namespace BaseballDynasty
             float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
 
             AddInfoLine(rosterCard.transform, "1군 등록", _session.Roster.FirstTeam.Count + "명", 0.62f);
-            AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.SecondTeam.Count + "명", 0.49f);
+            AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.GetPlayers(RosterLevel.SecondTeam).Count + "명", 0.49f);
             AddInfoLine(rosterCard.transform, "국내 상위 40명 샐러리캡", FormatMoney(capPayroll), 0.36f);
             AddInfoLine(rosterCard.transform, "상한 기준 사용률", capRate.ToString("0.0") + "%", 0.23f);
             AddInfoLine(rosterCard.transform, capYear + " 상한 기준", FormatMoney(LeagueEconomy.PayrollThreshold(capYear)), 0.10f);
@@ -985,7 +985,7 @@ namespace BaseballDynasty
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             string scoutLabel = scout == null ? "스카우트팀장 공석" : scout.Name + "  평가 " + scout.GetGrade(scout.PlayerEvaluation);
             AddMetricCard(main.transform, "스카우팅 책임자", scoutLabel, "평가 오차에 반영", 0.035f, 0.70f, 0.29f, 0.80f);
-            AddMetricCard(main.transform, "2군 인원", _session.Roster.SecondTeam.Count + "명", "계약 선수는 2군 합류", 0.31f, 0.70f, 0.50f, 0.80f);
+            AddMetricCard(main.transform, "2군 인원", _session.Roster.GetPlayers(RosterLevel.SecondTeam).Count + "명", "계약 선수는 2군 합류", 0.31f, 0.70f, 0.50f, 0.80f);
             AddMetricCard(main.transform, "트라이아웃 후보", _session.Tryouts.Candidates.Count + "명", "저비용·고위험 시장", 0.52f, 0.70f, 0.72f, 0.80f);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok), "관찰·계약 재원", 0.74f, 0.70f, 0.965f, 0.80f);
 
@@ -1272,12 +1272,15 @@ namespace BaseballDynasty
             {
                 float x = 0.035f + slot * 0.235f;
                 var p = slot < 3 ? (slot < regularSlots.Count ? regularSlots[slot] : null) : asianSlots.FirstOrDefault();
-                var slotPanel = RuntimeUI.Panel(main.transform, "ForeignSlot" + slot, _panel,
-                    new Vector2(x, 0.595f), new Vector2(x + 0.225f, 0.705f), Vector2.zero, Vector2.zero);
+                bool pending = p != null && p.RenewalPendingSeason == capYear;
+                var slotPanel = RuntimeUI.Button(main.transform, "", _panel, _white,
+                    new Vector2(x, 0.595f), new Vector2(x + 0.225f, 0.705f), Vector2.zero, Vector2.zero,
+                    () => { if (pending) ShowPlayerRenewal(p, returnToList: CloseModal); else if (p != null) ShowPlayerDetail(p); });
+                slotPanel.name = "ForeignSlot" + slot;
+                slotPanel.interactable = p != null;
                 TradeLabel(slotPanel.transform, slot < 3 ? "일반 외국인 " + (slot + 1) : "아시아쿼터", 17, _muted, 0.04f, 0.68f, 0.96f, 0.98f);
                 TradeLabel(slotPanel.transform, p == null ? "빈 슬롯" : p.Name + " · " + p.PrimaryPosition, 20, p == null ? _muted : _white, 0.04f, 0.31f, 0.96f, 0.69f, true);
-                TradeLabel(slotPanel.transform, p == null ? "영입 가능" : FormatUsd(ForeignPlayerMarket.ContractUsd(p, capYear)) +
-                    (p.RenewalPendingSeason == capYear ? " · 협상 예정" : ""), 16, _muted, 0.04f, 0.04f, 0.96f, 0.32f);
+                TradeLabel(slotPanel.transform, p == null ? "영입 가능" : pending ? "미계약 · 재계약/포기 ▶" : FormatUsd(ForeignPlayerMarket.ContractUsd(p, capYear)) + " · 1년", 16, pending ? _green : _muted, 0.04f, 0.04f, 0.96f, 0.32f);
             }
 
             var header = RuntimeUI.Panel(main.transform, "ForeignHeader", _panel2,
@@ -2073,7 +2076,7 @@ namespace BaseballDynasty
             string nationality = string.IsNullOrWhiteSpace(player.Nationality) ? "" : "  ·  " + player.Nationality;
             string body =
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
-                "\n연봉 " + player.SalaryLabel + "  ·  계약 " + player.ContractYears + "년" +
+                "\n연봉 " + player.SalaryLabel + "  ·  " + (player.ContractYears <= 0 ? "계약 만료 · 미계약" : "계약 " + player.ContractYears + "년") +
                 "\n병역: " + MilitaryRules.Label(player) +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +
@@ -2279,7 +2282,7 @@ namespace BaseballDynasty
                 var secondStanding = secondSeason.Standings[0];
                 int divisionRank = secondSeason.DivisionRanked(FuturesLeague.Division(secondSeason.Standings[0].Club)).FindIndex(t => t.Club.Id == 0) + 1;
                 gameSummary += " / " + FuturesLeague.DivisionName(FuturesLeague.Division(secondSeason.Standings[0].Club)) + " " + divisionRank + "위 (" + WinLine(secondStanding) + ")";
-                var candidates = _session.Roster.SecondTeam.Where(p => !_session.Injuries.IsUnavailable(p, milestone.Date) && _session.League.Futures.FormLabel(p, milestone.Date) == "승격 후보").Take(4).ToList();
+                var candidates = _session.Roster.SecondTeam.Where(p => p.ContractYears > 0 && !_session.Injuries.IsUnavailable(p, milestone.Date) && _session.League.Futures.FormLabel(p, milestone.Date) == "승격 후보").Take(4).ToList();
                 if (candidates.Count > 0) gameSummary += "\n승격 관찰 후보: " + string.Join(", ", candidates.Select(p => p.Name));
             }
             if (leagueReport.TiebreakGames > 0) gameSummary += "\n순위 결정전 " + leagueReport.TiebreakGames + "경기 종료";

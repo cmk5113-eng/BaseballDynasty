@@ -28,7 +28,7 @@ namespace BaseballDynasty
                     int negotiation = s.Owner.EffectiveNegotiation(gm.Negotiation);
                     var quote = s.RosterManagement.RenewalQuote(p, negotiation);
                     float offer = quote.CounterEok;
-                    float projected = s.Finance.GetAnnualPlayerPayroll(s.Roster) - p.SalaryEok + offer;
+                    float projected = s.Finance.GetAnnualPlayerPayroll(s.Roster) - (p.ContractYears > 0 ? p.SalaryEok : 0f) + offer;
                     if (projected > cap && offer > p.SalaryEok) continue;
                     if (s.RosterManagement.Renew(p, offer, negotiation, date) == null) renewed++;
                 }
