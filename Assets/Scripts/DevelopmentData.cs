@@ -46,8 +46,24 @@ namespace BaseballDynasty
         }
         public void Record(PlayerData p, DateTime from, DateTime to, int days, TrainingIntensity intensity, string before)
         {
+            string focus = RosterManagement.FocusLabel(p);
+            string label = days == 0 ? "재활·휴식" : Label(intensity);
+            var previous = Reports.LastOrDefault(x => ReferenceEquals(x.Player, p));
+            // Short game turns should not reduce 24 training intervals to
+            // only a few weeks. Consolidate contiguous identical plans within
+            // the same month, retaining the first and last actual evaluations.
+            if (previous != null && previous.To == from && previous.From.Year == from.Year &&
+                previous.From.Month == from.Month && previous.Focus == focus && previous.Intensity == label)
+            {
+                previous.To = to;
+                previous.HealthyDays += days;
+                previous.After = p.GetVisibleSummary();
+                previous.Condition = RosterManagement.ConditionLabel(p);
+                previous.Assessment = p.LatestTrainingReport;
+                return;
+            }
             Reports.Add(new DevelopmentReport { Player = p, From = from, To = to, HealthyDays = days,
-                Focus = RosterManagement.FocusLabel(p), Intensity = days == 0 ? "재활·휴식" : Label(intensity),
+                Focus = focus, Intensity = label,
                 Before = before, After = p.GetVisibleSummary(), Condition = RosterManagement.ConditionLabel(p), Assessment = p.LatestTrainingReport });
             // Keep the most recent 24 training intervals per player; no raw attributes are exposed.
             int count = Reports.Count(x => ReferenceEquals(x.Player, p));

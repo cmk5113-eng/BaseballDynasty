@@ -66,9 +66,8 @@ namespace BaseballDynasty
             RuntimeUI.Button(top.transform, _viewFutures ? "1군 리그" : "퓨처스리그", _panel2, _white,
                 new Vector2(0.23f, 0.16f), new Vector2(0.395f, 0.84f), Vector2.zero, Vector2.zero,
                 () => { _viewFutures = !_viewFutures; _leagueTab = 0; _leagueMonth = 0; _leagueSchedulePage = 0; _leagueOwnOnly = false; ShowLeague(); });
-            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, 0.40f, 0, 0.74f, 1);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, _white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceDate(top.transform, 0.40f, 0.74f);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "LeagueMain", _bg, new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
             TradeLabel(main.transform, season.Year + (_viewFutures ? " 퓨처스" : " 시즌") + "  /  " + season.GamesPlayed + "·" + season.Schedule.Count + "경기", 37, _white, 0.035f, 0.89f, 0.55f, 0.98f, true);

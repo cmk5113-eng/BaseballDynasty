@@ -72,9 +72,9 @@ namespace BaseballDynasty
                 TradeLabel(nextCard.transform, "새 시즌 및 포스트시즌 일정은 진행에 따라 확정됩니다.", 21, _muted,
                     .05f, .20f, .95f, .42f);
             }
-            var nextTurn = _session.Calendar.GetNextTurn();
+            var nextTurn = _session.Calendar.GetTurnThrough(SeasonTurnRunner.NextGameTurnDate(_session));
             TradeLabel(nextCard.transform, _session.Draft.InProgress ? "드래프트 진행 중 · 지명 종료 후 진행 가능" :
-                "다음 진행 " + nextTurn.Date.ToString("MM.dd") + " · " + nextTurn.Title, 20, _muted,
+                "일반진행 → " + nextTurn.Date.ToString("MM.dd") + " · " + (nextTurn.Phase == SeasonPhase.GameTurn ? "경기 종료 후" : nextTurn.Title), 20, _muted,
                 .05f, .04f, .95f, .19f);
 
             var recent = _session.League.Seasons.SelectMany(DashboardGames).Where(g => g.Played)

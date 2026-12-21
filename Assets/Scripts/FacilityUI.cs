@@ -25,10 +25,9 @@ namespace BaseballDynasty
             var top = RuntimeUI.Panel(_screen.transform, "FacilitiesTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, "시설 관리", 27, _white, 0.03f, 0f, 0.34f, 1f, true);
-            TradeLabel(top.transform, FormatDate(date), 23, _muted, 0.34f, 0f, 0.65f, 1f);
+            DrawAdvanceDate(top.transform, 0.34f, 0.65f);
             TradeLabel(top.transform, "현금 " + FormatMoney(_session.Finance.CashEok), 21, _white, 0.65f, 0f, 0.80f, 1f);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, _white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
             var main = RuntimeUI.Panel(_screen.transform, "FacilitiesMain", _bg,
                 new Vector2(0.16f, 0f), Vector2.one, Vector2.zero, new Vector2(0f, -97f));
 

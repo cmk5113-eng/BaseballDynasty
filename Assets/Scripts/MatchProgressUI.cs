@@ -1,0 +1,341 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    // Read-only presentation of an already simulated box score. No RNG, no
+    // changes to the game, league, calendar, standings or player statistics.
+    public sealed class MatchReplay
+    {
+        public BallGame Game { get; }
+        public int TotalInnings { get; }
+        public int ShownInnings { get; private set; }
+        public bool Finished => ShownInnings >= TotalInnings;
+        public MatchReplay(BallGame game)
+        {
+            if (game == null || !game.Played) throw new ArgumentException("완료된 경기만 중계할 수 있습니다.", nameof(game));
+            Game = game;
+            TotalInnings = game.Forfeit ? 0 : Math.Max(game.AwayInnings.Count, game.HomeInnings.Count);
+            ShownInnings = Math.Min(3, TotalInnings);
+        }
+        public void Next() => ShownInnings = Math.Min(TotalInnings, ShownInnings + 3);
+        public void Finish() => ShownInnings = TotalInnings;
+        public int Score(bool home)
+        {
+            if (Finished) return home ? Game.HomeRuns : Game.AwayRuns;
+            return (home ? Game.HomeInnings : Game.AwayInnings).Take(ShownInnings).Where(r => r >= 0).Sum();
+        }
+        public string Cell(bool home, int inning)
+        {
+            if (inning <= 0 || inning > ShownInnings) return "·";
+            var line = home ? Game.HomeInnings : Game.AwayInnings;
+            return inning > line.Count || line[inning - 1] < 0 ? "–" : line[inning - 1].ToString();
+        }
+    }
+
+    public sealed partial class BaseballDynastyApp
+    {
+        private bool _progressBusy, _cancelQuick, _replayAuto;
+        private float _nextRevealAt;
+        private const float ReplayInterval = 1.6f;
+
+        private Button ProgressButton(Transform parent, string label, Color color, float x1, float y1, float x2, float y2, Action action, int size = 23)
+        {
+            var button = RuntimeUI.Button(parent, label, color, _white,
+                new Vector2(x1, y1), new Vector2(x2, y2), Vector2.zero, Vector2.zero, action);
+            button.GetComponentInChildren<Text>().fontSize = size;
+            return button;
+        }
+
+        private void DrawAdvanceButtons(Transform parent)
+        {
+            ProgressButton(parent, "일반진행 ▶", _session.ClubColor, .805f, .16f, .903f, .84f, AdvanceSchedule, 21);
+            ProgressButton(parent, "빠른진행", _panel2, .910f, .16f, .990f, .84f, OpenQuickCalendar, 20);
+        }
+
+        private void DrawAdvanceDate(Transform parent, float left, float right)
+        {
+            var b = ProgressButton(parent, FormatDate(_session.Calendar.CurrentDate) + " ▾",
+                _panel2, left + .006f, .16f, right - .006f, .84f, OpenQuickCalendar, 21);
+            b.gameObject.name = "AdvanceCalendar";
+        }
+
+        private bool CanAdvance()
+        {
+            if (_session == null || _progressBusy) return false;
+            if (!_session.Draft.InProgress) return true;
+            ShowDraftMarket();
+            ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
+            return false;
+        }
+
+        private List<BallGame> CompletedOwnGames() => _session.League.Seasons.SelectMany(DashboardGames)
+            .Where(g => g.Played && !g.IsFutures).Distinct().OrderBy(g => g.Date).ToList();
+
+        private void AdvanceSchedule()
+        {
+            if (!CanAdvance()) return;
+            _progressBusy = true;
+            var before = new HashSet<BallGame>(CompletedOwnGames());
+            SeasonTurnResult turn;
+            try { turn = SeasonTurnRunner.Advance(_session, SeasonTurnRunner.NextGameTurnDate(_session)); }
+            catch (Exception ex)
+            {
+                _progressBusy = false;
+                Debug.LogException(ex);
+                ShowModal("진행 오류", "일정 처리 중 오류가 발생했습니다. 자동 저장하지 않았습니다. 기존 저장을 다시 불러오세요.\n" + ex.Message, "확인");
+                return;
+            }
+            string saveMessage = AutoSaveReport();
+            var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
+            if (played.Count == 0)
+            {
+                _progressBusy = false;
+                PresentTurn(turn, saveMessage);
+                return;
+            }
+            // Only the presentation is delayed; the simulation and save have
+            // already happened once. The modal blocks navigation and spoilers.
+            ShowMatchReplayQueue(played, 0, () =>
+            {
+                _progressBusy = false;
+                bool important = turn.Milestone.Phase != SeasonPhase.GameTurn || turn.SettledMonths > 0 ||
+                    turn.CompletedFacilities.Count > 0 || turn.LeagueReport.AwardsPublished || turn.LeagueReport.Champion != null;
+                PresentTurn(turn, saveMessage, important);
+            });
+        }
+
+        private void ShowMatchReplayQueue(List<BallGame> games, int index, Action finish)
+        {
+            if (index >= games.Count) { finish(); return; }
+            var replay = new MatchReplay(games[index]);
+            _replayAuto = true;
+            _nextRevealAt = Time.realtimeSinceStartup + ReplayInterval;
+            Action next = () => ShowMatchReplayQueue(games, index + 1, finish);
+            DrawMatchReplay(replay, next);
+            if (!replay.Finished) StartCoroutine(RevealMatch(replay, next));
+        }
+
+        private IEnumerator RevealMatch(MatchReplay replay, Action next)
+        {
+            while (!replay.Finished)
+            {
+                yield return null;
+                if (!_progressBusy || replay.Finished) yield break;
+                if (_replayAuto && Time.realtimeSinceStartup >= _nextRevealAt)
+                {
+                    replay.Next();
+                    _nextRevealAt = Time.realtimeSinceStartup + ReplayInterval;
+                    DrawMatchReplay(replay, next);
+                }
+            }
+        }
+
+        private void DrawMatchReplay(MatchReplay replay, Action next)
+        {
+            var game = replay.Game;
+            CloseModal();
+            var overlay = _modalLayer.GetComponent<Image>();
+            overlay.raycastTarget = true;
+            overlay.color = _bg; // the underlying completed result is not visible
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "MatchReplay", _panel,
+                new Vector2(.12f, .10f), new Vector2(.88f, .90f), Vector2.zero, Vector2.zero);
+            var root = dialog.transform;
+            TradeLabel(root, FormatDate(game.Date) + "  ·  " + (game.PostseasonStage == -1 ? "정규시즌" : "포스트시즌"),
+                25, _muted, .045f, .91f, .95f, .98f);
+            string status = game.Forfeit ? "몰수경기 종료" : replay.Finished ? "경기 종료" : "LIVE  ·  " + replay.ShownInnings + "이닝 종료";
+            TradeLabel(root, status, 32, replay.Finished ? _white : _green, .045f, .83f, .95f, .91f, true);
+
+            var board = RuntimeUI.Panel(root, "ReplayScore", _panel2, new Vector2(.045f, .56f), new Vector2(.955f, .81f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(board.transform, LeagueName(game.Away) + "\n원정", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.02f, .05f), new Vector2(.31f, .95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(board.transform, replay.Score(false) + "  :  " + replay.Score(true), 60, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.31f, .05f), new Vector2(.69f, .95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(board.transform, LeagueName(game.Home) + "\n홈", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.69f, .05f), new Vector2(.98f, .95f), Vector2.zero, Vector2.zero);
+
+            if (!game.Forfeit && replay.TotalInnings > 0)
+            {
+                // Show a fixed nine-column board, moving to the next page for
+                // extra innings. A dot is unrevealed; "–" means no half-inning.
+                var line = RuntimeUI.Panel(root, "ReplayInnings", _bg, new Vector2(.045f, .35f), new Vector2(.955f, .53f), Vector2.zero, Vector2.zero);
+                int start = Math.Max(0, (Math.Max(1, replay.ShownInnings) - 1) / 9 * 9);
+                void Cell(string value, int row, float x1, float x2, Color color, bool bold = false) =>
+                    RuntimeUI.Label(line.transform, value, 24, color, TextAnchor.MiddleCenter, bold ? FontStyle.Bold : FontStyle.Normal,
+                        new Vector2(x1, (2 - row) / 3f), new Vector2(x2, (3 - row) / 3f), Vector2.zero, Vector2.zero);
+                Cell("팀", 0, .01f, .18f, _muted);
+                Cell("원정", 1, .01f, .18f, _white, true);
+                Cell("홈", 2, .01f, .18f, _white, true);
+                for (int n = 0; n < 9; n++)
+                {
+                    int inning = start + n + 1;
+                    float x = .18f + n * .09f;
+                    Color color = inning <= replay.ShownInnings ? _white : _muted;
+                    Cell(inning.ToString(), 0, x, x + .09f, _muted);
+                    Cell(replay.Cell(false, inning), 1, x, x + .09f, color);
+                    Cell(replay.Cell(true, inning), 2, x, x + .09f, color);
+                }
+            }
+
+            if (replay.Finished)
+            {
+                string result = game.ResultFor(0) > 0 ? "승리" : game.ResultFor(0) < 0 ? "패배" : "무승부";
+                var honor = PlayerHonors.Match(game);
+                TradeLabel(root, _session.ClubName + "  " + result + (honor == null ? "" : "   ·   ★ 수훈선수 " + honor.Player.Name),
+                    29, game.ResultFor(0) > 0 ? _green : _white, .045f, .24f, .955f, .32f, true);
+                if (honor != null) TradeLabel(root, honor.Record + (game.Injuries.Count == 0 ? "" : "  ·  부상 " + game.Injuries.Count + "건"),
+                    23, _muted, .045f, .17f, .955f, .24f);
+                TradeLabel(root, "상세 기록과 인터뷰는 홈의 최근 경기에서 확인할 수 있습니다.", 20, _muted, .045f, .045f, .65f, .135f);
+                ProgressButton(root, "계속", _session.ClubColor, .69f, .045f, .955f, .135f, next);
+                return;
+            }
+
+            string moment = replay.Score(false) == replay.Score(true) ? "동점" :
+                LeagueName(replay.Score(false) > replay.Score(true) ? game.Away : game.Home) + " 리드";
+            TradeLabel(root, replay.ShownInnings + "회까지  ·  " + moment, 29, _white, .045f, .235f, .955f, .325f, true);
+            int first = Math.Max(0, replay.ShownInnings - 3);
+            int awayBlock = game.AwayInnings.Skip(first).Take(3).Where(v => v >= 0).Sum();
+            int homeBlock = game.HomeInnings.Skip(first).Take(3).Where(v => v >= 0).Sum();
+            TradeLabel(root, (first + 1) + "–" + replay.ShownInnings + "회 득점  ·  원정 " + awayBlock + " / 홈 " + homeBlock,
+                22, _muted, .045f, .165f, .955f, .235f);
+            ProgressButton(root, _replayAuto ? "일시정지" : "자동 재생", _panel2, .045f, .045f, .30f, .135f, () =>
+            {
+                _replayAuto = !_replayAuto;
+                _nextRevealAt = Time.realtimeSinceStartup + ReplayInterval;
+                DrawMatchReplay(replay, next);
+            });
+            ProgressButton(root, "다음 3이닝", _session.ClubColor, .335f, .045f, .655f, .135f, () =>
+            {
+                replay.Next();
+                _nextRevealAt = Time.realtimeSinceStartup + ReplayInterval;
+                DrawMatchReplay(replay, next);
+            });
+            ProgressButton(root, "결과 바로 보기", _panel2, .69f, .045f, .955f, .135f, () =>
+            {
+                replay.Finish();
+                DrawMatchReplay(replay, next);
+            });
+        }
+
+        private void OpenQuickCalendar()
+        {
+            if (!CanAdvance()) return;
+            var selected = _session.Calendar.CurrentDate.AddDays(1);
+            DrawQuickCalendar(new DateTime(selected.Year, selected.Month, 1), selected);
+        }
+
+        private void DrawQuickCalendar(DateTime month, DateTime selected)
+        {
+            var today = _session.Calendar.CurrentDate;
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, .78f);
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "QuickCalendar", _panel,
+                new Vector2(.23f, .06f), new Vector2(.77f, .94f), Vector2.zero, Vector2.zero);
+            var root = dialog.transform;
+            TradeLabel(root, "빠른진행 · 도착 날짜 선택", 32, _white, .05f, .90f, .95f, .98f, true);
+            ProgressButton(root, "◀", _panel2, .05f, .80f, .18f, .89f,
+                () => DrawQuickCalendar(month.AddMonths(-1), selected)).interactable = month > new DateTime(today.Year, today.Month, 1);
+            RuntimeUI.Label(root, month.ToString("yyyy년 M월"), 32, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.19f, .80f), new Vector2(.81f, .89f), Vector2.zero, Vector2.zero);
+            ProgressButton(root, "▶", _panel2, .82f, .80f, .95f, .89f,
+                () => DrawQuickCalendar(month.AddMonths(1), selected)).interactable = month.Year < 9998;
+            string[] weekdays = { "일", "월", "화", "수", "목", "금", "토" };
+            const float width = .90f / 7f;
+            for (int col = 0; col < 7; col++)
+                RuntimeUI.Label(root, weekdays[col], 21, _muted, TextAnchor.MiddleCenter, FontStyle.Bold,
+                    new Vector2(.05f + col * width, .747f), new Vector2(.05f + (col + 1) * width, .794f), Vector2.zero, Vector2.zero);
+            var own = new HashSet<DateTime>(_session.League.Seasons.Where(s => s.Year == month.Year).SelectMany(DashboardGames)
+                .Where(g => !g.Played && g.Date.Month == month.Month).Select(g => g.Date.Date));
+            var events = _session.Calendar.GetSchedule(month.Year).Where(m => m.Date.Month == month.Month).ToDictionary(m => m.Date.Date);
+            int offset = (int)month.DayOfWeek;
+            for (int day = 1; day <= DateTime.DaysInMonth(month.Year, month.Month); day++)
+            {
+                DateTime date = month.AddDays(day - 1);
+                int slot = offset + day - 1, col = slot % 7, row = slot / 7;
+                float x = .05f + col * width, top = .74f - row * .082f;
+                string mark = date == today ? "오늘" : events.ContainsKey(date) ? "일정" : own.Contains(date) ? "경기" : "";
+                bool enabled = date > today;
+                var b = ProgressButton(root, day + (mark == "" ? "" : "\n" + mark),
+                    date == selected ? _session.ClubColor : _panel2, x + .003f, top - .076f, x + width - .003f, top,
+                    () => DrawQuickCalendar(month, date), 21);
+                b.interactable = enabled;
+            }
+            TradeLabel(root, "현재 " + today.ToString("yyyy.MM.dd") + "  →  도착 " + selected.ToString("yyyy.MM.dd"),
+                25, _white, .05f, .185f, .95f, .235f, true);
+            TradeLabel(root, "선택한 날의 경기 시작 전까지 진행합니다. 드래프트에서는 자동 중단됩니다.",
+                21, _muted, .05f, .11f, .95f, .185f);
+            ProgressButton(root, "취소", _panel2, .05f, .025f, .35f, .10f, CloseModal);
+            ProgressButton(root, "선택 날짜까지 진행", _session.ClubColor, .51f, .025f, .95f, .10f, () =>
+            {
+                if (!CanAdvance() || selected <= _session.Calendar.CurrentDate) return;
+                _progressBusy = true; _cancelQuick = false;
+                StartCoroutine(QuickAdvance(selected));
+            }).interactable = selected > today;
+        }
+
+        private IEnumerator QuickAdvance(DateTime target)
+        {
+            var start = _session.Calendar.CurrentDate;
+            var before = new HashSet<BallGame>(CompletedOwnGames());
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = _bg;
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "QuickProgress", _panel,
+                new Vector2(.27f, .26f), new Vector2(.73f, .74f), Vector2.zero, Vector2.zero);
+            TradeLabel(dialog.transform, "빠른진행 중", 35, _white, .07f, .74f, .93f, .94f, true);
+            var progress = RuntimeUI.Label(dialog.transform, "", 27, _white, TextAnchor.MiddleCenter, FontStyle.Normal,
+                new Vector2(.07f, .44f), new Vector2(.93f, .73f), Vector2.zero, Vector2.zero);
+            var track = RuntimeUI.Panel(dialog.transform, "QuickTrack", _panel2,
+                new Vector2(.07f, .33f), new Vector2(.93f, .41f), Vector2.zero, Vector2.zero);
+            var fill = RuntimeUI.Panel(track.transform, "QuickFill", _green, Vector2.zero, new Vector2(0, 1), Vector2.zero, Vector2.zero);
+            var stop = ProgressButton(dialog.transform, "여기서 중단", _panel2, .56f, .08f, .93f, .24f, () => _cancelQuick = true);
+            int months = 0;
+            Exception error = null;
+            void UpdateProgress()
+            {
+                var date = _session.Calendar.CurrentDate;
+                progress.text = date.ToString("yyyy.MM.dd") + "  →  " + target.ToString("yyyy.MM.dd") +
+                    "\n" + (date - start).Days + " / " + (target - start).Days + "일";
+                RuntimeUI.Rect(fill).anchorMax = new Vector2(Mathf.Clamp01((date - start).Days / (float)Math.Max(1, (target - start).Days)), 1);
+            }
+            UpdateProgress();
+            // Run one bounded turn per frame. Keep the scene responsive and
+            // allow stopping after the last fully committed game/event boundary.
+            yield return null;
+            while (!_cancelQuick && !_session.Draft.InProgress && _session.Calendar.CurrentDate < target)
+            {
+                try
+                {
+                    var turn = SeasonTurnRunner.Advance(_session, SeasonTurnRunner.NextQuickStep(_session, target));
+                    months += turn.SettledMonths;
+                }
+                catch (Exception ex) { error = ex; Debug.LogException(ex); break; }
+                UpdateProgress();
+                yield return null;
+            }
+            _progressBusy = false;
+            stop.interactable = false;
+            if (error != null)
+            {
+                ShowModal("진행 오류", "일정 처리 중 오류가 발생했습니다. 자동 저장하지 않았습니다. 기존 저장을 다시 불러오세요.\n" + error.Message, "확인");
+                yield break;
+            }
+            var end = _session.Calendar.CurrentDate;
+            string saveMessage = end > start ? AutoSaveReport() : "";
+            var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
+            int wins = played.Count(g => g.ResultFor(0) > 0), losses = played.Count(g => g.ResultFor(0) < 0);
+            string reason = _session.Draft.InProgress ? "드래프트 지명이 필요해 여기서 중단했습니다." :
+                _cancelQuick && end < target ? "사용자 요청으로 중단했습니다." : "선택한 날짜에 도착했습니다.";
+            if (_session.Draft.InProgress) OpenDraftMarket(); else ShowHome();
+            ShowModal("빠른진행 결과", reason + "\n\n" + start.ToString("yyyy.MM.dd") + " → " + end.ToString("yyyy.MM.dd") +
+                "\n1군 " + played.Count + "경기  " + wins + "승 " + losses + "패 " + (played.Count - wins - losses) + "무" +
+                "\n월간 재무 정산 " + months + "개월" + (_session.Newsroom.Pending == null ? "" :
+                    "\n뉴스 탭에 대응할 이슈가 있습니다. (" + _session.Newsroom.Pending.Deadline.ToString("M/d") + "까지)") + saveMessage, "확인");
+        }
+    }
+}

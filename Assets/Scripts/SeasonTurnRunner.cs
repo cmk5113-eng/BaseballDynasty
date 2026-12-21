@@ -31,15 +31,48 @@ namespace BaseballDynasty
         public static SeasonTurnResult Advance(GameSession s)
         {
             if (s == null) throw new ArgumentNullException(nameof(s));
+            return Advance(s, s.Calendar.GetNextTurn().Date);
+        }
+
+        // Both new progression modes use these boundaries. During postseason the
+        // next bracket game is considered even if it is not ours: its result may
+        // determine our next opponent and date.
+        public static DateTime NextGameTurnDate(GameSession s)
+        {
+            var date = s.Calendar.CurrentDate;
+            var limit = s.Calendar.GetNextTurn().Date;
+            var season = s.League.Current;
+            var next = season.OwnGames.Where(g => !g.Played && g.Date >= date).Select(g => (DateTime?)g.Date).Min();
+            var playoff = season.Postseason?.NextGameDate;
+            if (playoff.HasValue && (!next.HasValue || playoff.Value < next.Value)) next = playoff;
+            if (!next.HasValue) return limit;
+            var after = (next.Value < date ? date : next.Value).AddDays(1);
+            return after < limit ? after : limit;
+        }
+
+        // Stop at the same game/event boundary as normal progress, or earlier
+        // if the user has selected an intervening date on the calendar.
+        public static DateTime NextQuickStep(GameSession s, DateTime target)
+        {
+            var next = NextGameTurnDate(s);
+            return target.Date < next ? target.Date : next;
+        }
+
+        public static SeasonTurnResult Advance(GameSession s, DateTime target)
+        {
+            if (s == null) throw new ArgumentNullException(nameof(s));
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
+            var scheduled = s.Calendar.GetNextTurn();
+            var planned = s.Calendar.GetTurnThrough(target);
+            bool managementBoundary = planned.Date == scheduled.Date;
             string militarySummary = MilitaryRules.Advance(s, previousDate, true);
-            string compensationSummary = s.FreeAgents.ResolveDue(s.Calendar.GetNextTurn().Date);
+            string compensationSummary = s.FreeAgents.ResolveDue(planned.Date);
             if (!string.IsNullOrEmpty(militarySummary) || !string.IsNullOrEmpty(compensationSummary)) s.RosterManagement.ReviewAll(previousDate);
             s.Newsroom.Synchronize(s, previousDate);
             s.Board.Ensure(s, previousDate);
             s.Clubhouse.CaptureRosters(s, previousDate);
-            var milestone = s.Calendar.AdvanceToNextMilestone();
+            var milestone = s.Calendar.AdvanceThrough(planned.Date);
             var leagueReport = s.League.Advance(previousDate, milestone.Date);
             var completedFacilities = s.Facilities.AdvanceTo(milestone.Date);
             s.Business.Own.Capacity = s.Facilities.StadiumCapacityAt(milestone.Date);
@@ -48,7 +81,12 @@ namespace BaseballDynasty
             s.Staff.AdvanceContracts(previousDate, milestone.Date);
             int settledMonths = s.Finance.SettleBetween(previousDate, milestone.Date, s.Roster, s.Staff);
             s.Rivals.SettleBetween(s, previousDate, milestone.Date);
-            string clubhouseSummary = s.Clubhouse.Advance(s, previousDate, milestone.Date);
+            // Keep the existing periodic clubhouse evaluation; a one-game sample
+            // would otherwise clear the counters before role/playing-time concerns
+            // could ever reach their five-game threshold.
+            string clubhouseSummary = managementBoundary
+                ? s.Clubhouse.Advance(s, s.Clubhouse.Cursor == default ? previousDate : s.Clubhouse.Cursor, milestone.Date)
+                : "";
             string rosterSummary = s.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);

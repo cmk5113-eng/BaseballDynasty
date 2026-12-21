@@ -231,8 +231,9 @@ namespace BaseballDynasty
                     var latest = games.Where(g => g.PostseasonStage == -1 && g.Involves(0)).OrderByDescending(g => g.Date).FirstOrDefault();
                     Publish(date, NewsCategory.League, s.ClubName + " 최근 " + report.OwnGames + "경기 " + report.Wins + "승 " + report.Losses + "패 " + report.Ties + "무",
                         report.Summary + "\n정규시즌 순위 " + (s.League.Current.Ranked().FindIndex(x => x.Club.Id == 0) + 1) + "위", 0, game: latest);
-                    if (report.OwnGames >= 5)
-                        PublicApproval = Clamp(PublicApproval + ((float)(report.Wins - report.Losses) / report.OwnGames) * 2.8f, 0, 100);
+                    // A single game now constitutes a normal turn. Scale per
+                    // game instead of dropping every sample smaller than five.
+                    PublicApproval = Clamp(PublicApproval + (report.Wins - report.Losses) * (2.8f / Math.Max(20, report.OwnGames)), 0, 100);
                 }
                 if (report.OwnFuturesGames > 0) Publish(date, NewsCategory.Club, "퓨처스리그 경기 보고", report.FuturesSummary, 0, true, true);
                 if (report.PostseasonGames > 0 || report.TiebreakGames > 0)
@@ -260,9 +261,25 @@ namespace BaseballDynasty
             }
             PublishPlayerHonors(s, from, date, games);
             // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
-            PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * .045f, 0f, 100f);
+            float drift = 1f - (float)Math.Pow(1f - .045f, Math.Max(0, (date - from).TotalDays) / 30.4375);
+            PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * drift, 0f, 100f);
             if (Pending == null && (LastDecisionIssued == default || (date - LastDecisionIssued).TotalDays >= 24))
-                TryIssue(s, from, date, report);
+            {
+                // Preserve the form-related interview choices when the user
+                // advances one game at a time. Use actual recent league form.
+                var decisionReport = report;
+                if (report != null && report.OwnGames > 0 && report.OwnGames < 7 && report.Champion == null)
+                {
+                    var recent = Games(s, date.AddDays(-30), date).Where(g => g.PostseasonStage == -1 && g.Involves(0)).ToList();
+                    decisionReport = new LeagueAdvanceReport
+                    {
+                        Wins = recent.Count(g => g.ResultFor(0) > 0),
+                        Losses = recent.Count(g => g.ResultFor(0) < 0),
+                        Ties = recent.Count(g => g.ResultFor(0) == 0)
+                    };
+                }
+                TryIssue(s, from, date, decisionReport);
+            }
             return Pending == null ? "" : "\n\n홍보실: 대응할 이슈 1건 · 홈 뉴스 피드에서 확인 (" + Pending.Deadline.ToString("M/d") + "까지)";
         }
 

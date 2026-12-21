@@ -19,7 +19,8 @@ namespace BaseballDynasty
         StoveLeague,
         TradeDeadline,
         MonthlyTurn,
-        ExpandedRoster
+        ExpandedRoster,
+        GameTurn
     }
 
     [Serializable]
@@ -82,12 +83,25 @@ namespace BaseballDynasty
             return nextMonth < milestone.Date ? new SeasonMilestone(SeasonPhase.MonthlyTurn, nextMonth, "월간 운영 보고", "지난 진행 구간의 경기, 육성 및 구단 운영을 정산합니다.") : milestone;
         }
 
-        public SeasonMilestone AdvanceToNextMilestone()
+        // A requested date is a start-of-day boundary: games strictly before it are played.
+        // Never cross a required calendar event in one turn (in particular the draft).
+        public SeasonMilestone GetTurnThrough(DateTime target)
         {
-            var milestone = GetNextTurn();
+            target = target.Date;
+            if (target <= CurrentDate) throw new ArgumentOutOfRangeException(nameof(target), "미래 날짜를 선택하세요.");
+            var scheduled = GetNextTurn();
+            return target >= scheduled.Date ? scheduled :
+                new SeasonMilestone(SeasonPhase.GameTurn, target, "일정 진행", "선택한 날짜까지 경기와 구단 운영을 진행합니다.");
+        }
+
+        public SeasonMilestone AdvanceThrough(DateTime target)
+        {
+            var milestone = GetTurnThrough(target);
             CurrentDate = milestone.Date;
             return milestone;
         }
+
+        public SeasonMilestone AdvanceToNextMilestone() => AdvanceThrough(GetNextTurn().Date);
 
         public void AdvanceOneDay()
         {
@@ -570,7 +584,7 @@ namespace BaseballDynasty
                 "1. 새 구단을 창단하고 난이도를 선택합니다.\n" +
                 "2. 뉴스(N)에서 소식을, 홈(H)에서 경기·주요 일정·만료 계약을 확인합니다. 구단(C)에서 모기업 목표를 확인합니다.\n" +
                 "3. 구단(C)·선수단(T)에서 경영을 결정하고, 검색(F)과 리그(L)에서 선수와 기록을 살펴봅니다. 감독이 경기를 맡습니다.\n" +
-                "4. 진행 버튼으로 다음 월간 또는 주요 일정까지 이동합니다. 드래프트 중에는 남은 지명을 마쳐야 합니다.\n" +
+                "4. 일반진행은 경기별 중계, 빠른진행은 달력에서 선택한 날짜까지 이동합니다. 드래프트 중에는 지명을 마쳐야 합니다.\n" +
                 "5. 일정 진행과 드래프트 후 자동 저장됩니다. 다른 운영 변경은 설정(O)에서 수동 저장하세요.\n" +
                 "알파 버전은 개발 중인 밸런스를 포함합니다. 중요한 구단 기록은 수동 슬롯에 별도로 보관하세요.",
                 "확인");
@@ -729,13 +743,11 @@ namespace BaseballDynasty
             RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
                 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "ClubStatusMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
@@ -820,13 +832,11 @@ namespace BaseballDynasty
             RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
                 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "FinanceMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
@@ -944,13 +954,11 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             RuntimeUI.Label(top.transform, "이적시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "TransferMarketMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
@@ -1021,8 +1029,7 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             RuntimeUI.Label(top.transform, "트라이아웃 시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
@@ -1208,8 +1215,7 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             RuntimeUI.Label(top.transform, "외국인 선수 시장", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
@@ -1447,13 +1453,11 @@ namespace BaseballDynasty
             RuntimeUI.Label(top.transform, _session.Calendar.CurrentDate.Year + " 시즌  ·  " + _session.Calendar.GetPhaseLabel(),
                 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "FrontOfficeMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
@@ -1532,8 +1536,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(top.transform, "인사 시장  ·  후보 검색", 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
@@ -1901,15 +1904,13 @@ namespace BaseballDynasty
                 26, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.03f, 0), new Vector2(0.45f, 1), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(top.transform, FormatDate(_session.Calendar.CurrentDate), 24, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.42f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
+            DrawAdvanceDate(top.transform, .42f, .65f);
 
             RuntimeUI.Label(top.transform, "현금  " + FormatMoney(_session.Finance.CashEok), 22, _white,
                 TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.65f, 0), new Vector2(0.80f, 1), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, Color.white,
-                new Vector2(0.81f, 0.16f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "RosterMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
@@ -2202,15 +2203,8 @@ namespace BaseballDynasty
             }
         }
 
-        private void AdvanceSchedule()
+        private void PresentTurn(SeasonTurnResult turn, string saveMessage, bool showSummary = true)
         {
-            if (_session.Draft.InProgress)
-            {
-                ShowDraftMarket();
-                ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
-                return;
-            }
-            var turn = SeasonTurnRunner.Advance(_session);
             var previousDate = turn.PreviousDate;
             var milestone = turn.Milestone;
             var leagueReport = turn.LeagueReport;
@@ -2226,8 +2220,6 @@ namespace BaseballDynasty
             var boardSummary = turn.BoardSummary;
             var delegationSummary = turn.DelegationSummary;
             var internationalSummary = turn.InternationalSummary;
-            string saveMessage = AutoSaveReport();
-
             string financeSummary = "";
             if (settledMonths > 0)
             {
@@ -2263,6 +2255,7 @@ namespace BaseballDynasty
                 ShowLeague();
             }
             else ShowHome();
+            if (!showSummary && !saveMessage.Contains("실패")) return;
             var newInjuries = _session.Injuries.History.Where(e => e.ClubIdAtInjury == 0 && e.Start >= previousDate && e.Start < milestone.Date).ToList();
             var returned = _session.Injuries.History.Where(e => e.ClubIdAtInjury == 0 && e.ActualReturn.HasValue && e.ActualReturn.Value > previousDate && e.ActualReturn.Value <= milestone.Date).ToList();
             string medicalSummary = "\n\n메디컬 보고: 신규 부상 " + newInjuries.Count + "건 / 복귀 가능 " + returned.Count + "건 / 현재 재활·복귀 대기 " + _session.Injuries.OwnActive(milestone.Date).Count() + "명";

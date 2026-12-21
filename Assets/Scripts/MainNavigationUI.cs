@@ -166,10 +166,9 @@ namespace BaseballDynasty
             var top = RuntimeUI.Panel(_screen.transform, "TopBar", new Color(.045f, .058f, .083f, 1f),
                 new Vector2(.16f, .91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, heading, 28, _white, .035f, 0, .41f, 1, true);
-            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 23, _muted, .42f, 0, .65f, 1);
+            DrawAdvanceDate(top.transform, .42f, .65f);
             TradeLabel(top.transform, "현금 " + FormatMoney(_session.Finance.CashEok), 22, _white, .65f, 0, .80f, 1, true);
-            RuntimeUI.Button(top.transform, "진행 ▶", _session.ClubColor, _white,
-                new Vector2(.81f, .16f), new Vector2(.97f, .84f), Vector2.zero, Vector2.zero, AdvanceSchedule);
+            DrawAdvanceButtons(top.transform);
             return RuntimeUI.Panel(_screen.transform, name, _bg,
                 new Vector2(.16f, 0), new Vector2(1, .91f), Vector2.zero, Vector2.zero);
         }
