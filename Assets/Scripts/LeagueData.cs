@@ -56,6 +56,7 @@ namespace BaseballDynasty
         public int LineupSlot, EntryInning, FieldingOuts, SH;
         public string EntryRole;
         public FieldingLine Defense; // null for older saves and players with no tracked opportunities
+        public float ParkRunDelta; // sum of PA * (effective run factor - 1)
         public FieldingLine FieldingRecord() => Defense ??= new FieldingLine();
         public int PA, AB, H, Doubles, Triples, HR, BB, HBP, K, R, RBI, SB, CS, SF, GIDP;
         public int Singles => H - Doubles - Triples - HR;
@@ -71,6 +72,7 @@ namespace BaseballDynasty
             HR += b.HR; BB += b.BB; HBP += b.HBP; K += b.K; R += b.R; RBI += b.RBI;
             SB += b.SB; CS += b.CS; SF += b.SF; GIDP += b.GIDP; SH += b.SH;
             if (b.Defense != null) FieldingRecord().Add(b.Defense);
+            ParkRunDelta += b.ParkRunDelta;
         }
     }
 
@@ -79,6 +81,7 @@ namespace BaseballDynasty
         public PlayerData Player;
         public int Outs, H, HR, BB, HBP, K, R, ER, Pitches, W, L, Saves, Holds, Starts;
         public bool SaveOpportunity, BlownLead;
+        public float ParkRunOutDelta, ParkHrOutDelta, ParkWalkOutDelta;
         public int ExitLead;
         public float ERA => Outs == 0 ? 0f : 27f * ER / Outs;
         public float WHIP => Outs == 0 ? 0f : 3f * (H + BB) / Outs;
@@ -87,6 +90,7 @@ namespace BaseballDynasty
         {
             Outs += p.Outs; H += p.H; HR += p.HR; BB += p.BB; HBP += p.HBP; K += p.K;
             R += p.R; ER += p.ER; Pitches += p.Pitches; W += p.W; L += p.L; Saves += p.Saves; Holds += p.Holds; Starts += p.Starts;
+            ParkRunOutDelta += p.ParkRunOutDelta; ParkHrOutDelta += p.ParkHrOutDelta; ParkWalkOutDelta += p.ParkWalkOutDelta;
         }
     }
 
@@ -137,6 +141,7 @@ namespace BaseballDynasty
         public int PostseasonStage = -1;
         public MatchBusinessRecord Business;
         public ManagerGameReport TacticalReport;
+        public GameEnvironment Environment;
         public readonly List<InjuryEpisode> Injuries = new();
         public readonly List<int> AwayInnings = new();
         public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
@@ -350,6 +355,8 @@ namespace BaseballDynasty
             Futures = new FuturesLeague(Clubs, year);
         }
         public LeagueSeason LastCompleted => Seasons.LastOrDefault(s => s.Complete);
+        // Past games use their immutable environment snapshot; previews never advance random state.
+        public GameEnvironment EnvironmentFor(BallGame game) => game.Environment ?? (game.Played ? null : ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures));
         public LeagueAdvanceReport Advance(DateTime from, DateTime to)
         {
             var report = new LeagueAdvanceReport { From = from, To = to };
@@ -677,6 +684,7 @@ namespace BaseballDynasty
 
         private void Simulate(BallGame game, int maxInnings)
         {
+            game.Environment=ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures);
             float awayPrep = game.Away.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
             float homePrep = game.Home.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
             var awayPlan = ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
@@ -716,12 +724,14 @@ namespace BaseballDynasty
                 away.RivalryMatch = home.RivalryMatch = RivalryData.Summary(this, away.Club.Id, home.Club.Id, game.Date).Intensity >= 45;
             for (int inning = 1; inning <= maxInnings; inning++)
             {
-                int a = away.Runs; PlayHalf(away, home, inning, false, game.Date, game.IsFutures); game.AwayInnings.Add(away.Runs - a);
+                int a = away.Runs; PlayHalf(away, home, inning, false, game.Date, game.Environment, game.IsFutures); game.AwayInnings.Add(away.Runs - a);
                 if (inning >= 9 && home.Runs > away.Runs) { game.HomeInnings.Add(-1); break; }
-                int h = home.Runs; PlayHalf(home, away, inning, true, game.Date, game.IsFutures); game.HomeInnings.Add(home.Runs - h);
+                int h = home.Runs; PlayHalf(home, away, inning, true, game.Date, game.Environment, game.IsFutures); game.HomeInnings.Add(home.Runs - h);
                 if (inning >= 9 && away.Runs != home.Runs) break;
             }
             game.AwayRuns = away.Runs; game.HomeRuns = home.Runs;
+            foreach(var b in game.AwayBatters.Concat(game.HomeBatters)) b.ParkRunDelta=b.PA*(game.Environment.EffectiveRuns-1f);
+            foreach(var p in game.AwayPitchers.Concat(game.HomePitchers)) {p.ParkRunOutDelta=p.Outs*(game.Environment.EffectiveRuns-1f);p.ParkHrOutDelta=p.Outs*(game.Environment.EffectiveHR-1f);p.ParkWalkOutDelta=p.Outs*(game.Environment.WalkFactor-1f);}
             if (away.Runs != home.Runs)
             {
                 var winner = away.Runs > home.Runs ? away : home;
@@ -777,7 +787,7 @@ namespace BaseballDynasty
             return ResolveSecondary(outfielder, random, expected, actual, .45f);
         }
 
-        private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date, bool futures = false)
+        private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date, GameEnvironment environment, bool futures = false)
         {
             var random = futures ? _futuresRandom : _random;
             var bases = new Runner[3];
@@ -867,7 +877,7 @@ namespace BaseballDynasty
                     offense.Report?.Add(offense.Club.Id, inning, top, outs - 1, battingLead, "희생번트", batter.Name + (success ? " 주자 진루 성공" : " 번트 실패 · 타자 아웃"), batter);
                     continue;
                 }
-                float fatigue = Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f;
+                float fatigue = (Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f + Wear(pitcher, date) * 0.025f)*environment.FatigueFactor;
                 float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry;
                 float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry;
                 var battingBoost = PlayerSkillRules.Batting(batter, pitcher, inning, battingLead, offense.HigherRankOpponent,
@@ -881,11 +891,11 @@ namespace BaseballDynasty
                 int power = batter.Power + battingBoost.Power;
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
                 float k = Clamp(0.184f + (stuff - contact) * 0.0027f - (discipline - 68) * 0.0007f, 0.075f, 0.35f);
-                float bb = Clamp(0.082f + (discipline - 68) * 0.0014f - (command - fatigue - 68) * 0.0018f, 0.035f, 0.18f);
+                float bb = Clamp((0.082f + (discipline - 68) * 0.0014f - (command - fatigue - 68) * 0.0018f)*environment.WalkFactor, 0.035f, 0.19f);
                 float hp = 0.008f;
-                float hr = Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
-                float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
-                float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
+                float hr = Clamp(Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f)*environment.EffectiveHR, .004f, .10f);
+                float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f)*environment.EffectiveTriples;
+                float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f)*environment.EffectiveDoubles;
                 // Resolve strikeouts, walks, HBP and HR first. Only remaining balls involve the fielders.
                 double roll = random.NextDouble();
                 p.Pitches += random.Next(2, 7);
@@ -913,9 +923,9 @@ namespace BaseballDynasty
                 float neutralFit = 20f + PlateAppearanceModel.PositionDifficulty(fielder.Position);
                 float actualFit = IndividualFieldingFit(fielder) + PlateAppearanceModel.PositionDifficulty(fielder.Position);
                 var expectedHits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, neutralFit,
-                    batter.Athleticism, platoon, home, dbl, triple);
+                    batter.Athleticism, platoon, home, dbl, triple, environment.EffectiveHits);
                 var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, actualFit,
-                    batter.Athleticism, platoon, home, dbl, triple);
+                    batter.Athleticism, platoon, home, dbl, triple, environment.EffectiveHits);
                 float bip = Math.Max(.0001f, 1f - k - bb - hp - hr);
                 float expectedOut = Clamp(1f - (expectedHits.Single + expectedHits.Double + expectedHits.Triple) / bip, 0f, 1f);
                 bool converted = roll >= hits.Triple && roll - hits.Triple >= hits.Double && roll - hits.Triple - hits.Double >= hits.Single;

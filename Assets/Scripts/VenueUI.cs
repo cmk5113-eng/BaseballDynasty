@@ -10,7 +10,10 @@ namespace BaseballDynasty
             var d=RosterDialog("Venue",.16f,.12f);
             var date=_session.Calendar.CurrentDate;var f=_session.Facilities;
             TradeLabel(d.transform,"신구장 건설 및 연고지 이전",36,_white,.05f,.88f,.95f,.97f,true);
-            TradeLabel(d.transform,"현재 "+_session.HomeCity+" / "+f.StadiumCapacityAt(date).ToString("N0")+"석 · 2년 건설",23,_muted,.05f,.77f,.95f,.88f);
+            var env=ParkWeatherModel.Create(_session.League.Clubs[0],f,date);
+            TradeLabel(d.transform,"현재 "+_session.HomeCity+" / "+f.StadiumCapacityAt(date).ToString("N0")+"석 · 2년 건설\n"+
+                env.WeatherShort+" / 득점 PF "+(env.ParkRuns*100f).ToString("0")+" · 홈런 PF "+(env.ParkHR*100f).ToString("0")+
+                " / 신규 구장은 중립 야외 구장",22,_muted,.05f,.77f,.95f,.88f);
             var latest=f.Venues.LastOrDefault();
             TradeLabel(d.transform,latest==null?"신구장 공사 이력 없음":latest.Name+" / "+latest.Finish.ToString("yyyy.MM.dd")+(latest.Finish>date?" 완공 예정":" 완공"),23,_white,.05f,.65f,.95f,.77f);
             TradeLabel(d.transform,"동일 연고지 180억 / 이전 220억 · 기존 증축 유지\n이전 시 기존 팬 이탈 및 충성도 하락, 신구장 추가 유지비 발생",22,_muted,.05f,.49f,.95f,.65f);

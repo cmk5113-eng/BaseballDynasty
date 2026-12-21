@@ -145,7 +145,8 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "MatchReplay", _panel,
                 new Vector2(.12f, .10f), new Vector2(.88f, .90f), Vector2.zero, Vector2.zero);
             var root = dialog.transform;
-            TradeLabel(root, FormatDate(game.Date) + "  ·  " + (game.PostseasonStage == -1 ? "정규시즌" : "포스트시즌"),
+            TradeLabel(root, FormatDate(game.Date) + "  ·  " + (game.PostseasonStage == -1 ? "정규시즌" : "포스트시즌") +
+                (game.Environment==null?"":"  ·  "+game.Environment.WeatherShort+"  /  PF "+(game.Environment.EffectiveRuns*100f).ToString("0")),
                 25, _muted, .045f, .91f, .95f, .98f);
             string status = game.Forfeit ? "몰수경기 종료" : replay.Finished ? "경기 종료" : "LIVE  ·  " + replay.ShownInnings + "이닝 종료";
             TradeLabel(root, status, 32, replay.Finished ? _white : _green, .045f, .83f, .95f, .91f, true);

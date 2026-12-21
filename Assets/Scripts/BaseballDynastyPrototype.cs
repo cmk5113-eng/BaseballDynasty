@@ -188,7 +188,7 @@ namespace BaseballDynasty
             Roster = identity.GenerateRoster();
             Trades = new TradeMarket(ownerIndex);
             Finance.DifficultySession = this;
-            Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats);
+            Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats) { BaseStadiumCity = identity.City };
             Finance.Facilities = Facilities;
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate, ownerIndex);
             Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
@@ -737,6 +737,7 @@ namespace BaseballDynasty
             _session.ClubName = string.IsNullOrWhiteSpace(_clubInput.text) ? "한강 유니온즈" : _clubInput.text.Trim();
             _session.OwnerName = string.IsNullOrWhiteSpace(_ownerInput.text) ? "구단주" : _ownerInput.text.Trim();
             _session.HomeCity = string.IsNullOrWhiteSpace(_cityInput.text) ? "서울" : _cityInput.text.Trim();
+            _session.Facilities.BaseStadiumCity = _session.HomeCity;
             _session.ClubColor = _selectedClubColor;
             BeginNewClubSession(false);
         }

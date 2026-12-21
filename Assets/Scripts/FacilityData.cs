@@ -59,6 +59,7 @@ namespace BaseballDynasty
         private static readonly int[] StadiumSeats = { 24000, 27000, 31000, 35000, 40000 };
         private readonly FinanceData _finance;
         public int BaseStadiumSeats = 24000;
+        public string BaseStadiumCity;
         public DateTime CurrentDate { get; private set; }
         public readonly List<FacilityProject> Projects = new();
         public List<VenueProject> Venues = new();

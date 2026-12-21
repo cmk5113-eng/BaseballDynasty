@@ -4,11 +4,128 @@ using System.Collections.Generic;
 
 namespace BaseballDynasty
 {
-    // All values are derived from the selected season's existing records; no serialized fields.
-    // Fixed wOBA weights and scale are a game approximation, not official park-adjusted wRC+.
+    public enum WeatherRegion { Capital, Busan, Daegu, Jeolla, Chungcheong }
+    public enum GameWeather { Clear, Cloudy, Rain, Snow }
+
+    // Historical snapshot per played game. All factors use 1.00 as neutral.
+    public sealed class GameEnvironment
+    {
+        public string City, ParkName;
+        public WeatherRegion Region;
+        public GameWeather Weather;
+        public bool Dome;
+        public float TemperatureC, WindMps, WindOutMps, RainChance;
+        public float ParkRuns, ParkHR, ParkHits, ParkDoubles, ParkTriples;
+        public float EffectiveRuns, EffectiveHR, EffectiveHits, EffectiveDoubles, EffectiveTriples, WalkFactor, FatigueFactor;
+        public string WeatherName => Weather == GameWeather.Rain ? "비" : Weather == GameWeather.Snow ? "눈" : Weather == GameWeather.Cloudy ? "흐림" : "맑음";
+        public string WeatherShort => (Dome ? "돔·" : "") + WeatherName + " " + TemperatureC.ToString("0") + "°";
+        public string WindLabel => WindMps.ToString("0.0") + "m/s / " + (WindOutMps > .3f ? "외야 방향" : WindOutMps < -.3f ? "내야 방향" : "옆바람");
+        public string Detail => ParkName + " · " + ParkWeatherModel.RegionName(Region) + (Dome ? " (돔, 외부 날씨)" : "") +
+            "\n" + WeatherName + " / " + TemperatureC.ToString("0.0") + "°C / " + WindLabel +
+            "\n구장 PF: 득점 " + (ParkRuns*100f).ToString("0") + " · 홈런 " + (ParkHR*100f).ToString("0") +
+            " · 비HR 안타 " + (ParkHits*100f).ToString("0") + " · 2루타 " + (ParkDoubles*100f).ToString("0") + " · 3루타 " + (ParkTriples*100f).ToString("0") +
+            "\n경기 환경 PF: 득점 " + (EffectiveRuns*100f).ToString("0") + " · 홈런 " + (EffectiveHR*100f).ToString("0") +
+            " · 비HR 안타 " + (EffectiveHits*100f).ToString("0");
+    }
+
+    public static class ParkWeatherModel
+    {
+        // Fictional park settings keyed by permanent starting-club identity, not runtime slot.
+        // Columns: HR, non-HR hit, doubles, triples. One fictional dome (Seoul Metros).
+        private static readonly float[,] ParkFactors = {
+            {.88f,.98f,1.03f,1.09f}, {1.12f,1.00f,.96f,.92f}, {1.19f,1.02f,1.02f,.92f},
+            {1.15f,1.01f,.98f,.93f}, {1.00f,1.01f,1.04f,1.05f}, {.98f,.98f,1.02f,1.01f},
+            {1.05f,1.01f,.98f,.98f}, {.91f,.99f,1.03f,1.06f}, {.92f,.98f,1.00f,.95f}, {.90f,.97f,.99f,1.05f}
+        };
+        // Game climate calibration inspired by 1991–2020 Korean climate normals.
+        // These are rounded simulation inputs, not a live forecast or measured daily probabilities.
+        private static readonly float[,] MonthlyTemperature = {
+            {-2,1,6,13,18,23,25,26,22,15,8,0},
+            {4,5,9,14,18,21,25,26,23,18,12,6},
+            {1,4,8,15,20,23,27,27,23,17,10,3},
+            {1,3,8,13,19,23,26,27,23,17,10,3},
+            {-1,1,7,13,19,23,26,26,22,15,8,1}
+        };
+        private static readonly float[,] MonthlyRain = {
+            {.10f,.12f,.13f,.20f,.21f,.28f,.47f,.43f,.28f,.15f,.15f,.12f},
+            {.12f,.15f,.19f,.24f,.27f,.38f,.43f,.32f,.28f,.18f,.15f,.12f},
+            {.09f,.10f,.12f,.16f,.19f,.24f,.34f,.33f,.24f,.13f,.12f,.10f},
+            {.15f,.16f,.18f,.20f,.25f,.36f,.43f,.37f,.27f,.16f,.16f,.15f},
+            {.12f,.12f,.14f,.20f,.23f,.30f,.42f,.38f,.25f,.15f,.15f,.13f}
+        };
+        private static readonly float[] RegionalWind = {2.6f,3.6f,1.9f,2.7f,2.2f};
+        private static float Clamp(float x,float low,float high)=>Math.Max(low,Math.Min(high,x));
+        private static bool ContainsAny(string city,params string[] names)=>names.Any(n=>city.Contains(n));
+        public static WeatherRegion RegionForCity(string city)
+        {
+            city=city??"";
+            if (ContainsAny(city,"부산","울산","창원","김해","양산","진주","거제","통영","경남","경상남")) return WeatherRegion.Busan;
+            if (ContainsAny(city,"대구","경북","경상북","포항","구미","경산","경주","안동","영천","김천")) return WeatherRegion.Daegu;
+            if (ContainsAny(city,"경기도","경기 광주")) return WeatherRegion.Capital;
+            if (ContainsAny(city,"광주","전라","전주","전남","전북","목포","군산","여수","순천","익산","나주","제주")) return WeatherRegion.Jeolla;
+            if (ContainsAny(city,"대전","세종","충청","충남","충북","천안","청주","충주","아산","예산","홍성","서산","당진","공주","보령","논산","태안","제천")) return WeatherRegion.Chungcheong;
+            if (ContainsAny(city,"서울","경기","인천","수원","고양","성남","용인","안양","부천","화성","평택","파주","김포","의정부","남양주","시흥","광명","안산","과천","하남","구리","이천","오산","군포","양주","포천","동두천","강원","춘천","원주","강릉","속초")) return WeatherRegion.Capital;
+            return WeatherRegion.Chungcheong;
+        }
+        public static string RegionName(WeatherRegion region) => region switch
+        {
+            WeatherRegion.Capital=>"수도권", WeatherRegion.Busan=>"부산권", WeatherRegion.Daegu=>"대구권",
+            WeatherRegion.Jeolla=>"전라권", _=>"충청권"
+        };
+        // Approximate expected run environment from independent event factors.
+        // Weather and park effects use the same multipliers applied in the match engine.
+        public static float RunFactor(float hr,float hit,float dbl,float triple,float walk=1f) =>
+            Clamp(1f+.45f*(hr-1f)+.60f*(hit-1f)+.10f*(dbl-1f)+.04f*(triple-1f)+.14f*(walk-1f),.75f,1.30f);
+
+        public static GameEnvironment Create(LeagueClub home, FacilityData facilities, DateTime date,bool futures=false)
+        {
+            int index=home.OriginalIndex>=0&&home.OriginalIndex<StartingClubCatalog.All.Count?home.OriginalIndex:
+                home.Id>=0&&home.Id<StartingClubCatalog.All.Count?home.Id:0;
+            var identity=StartingClubCatalog.Get(index);
+            var venue=home.Id==0?facilities?.VenueAt(date):null;
+            string baseCity=home.Id==0&&!string.IsNullOrWhiteSpace(facilities?.BaseStadiumCity)?facilities.BaseStadiumCity:identity.City;
+            string city=venue?.City??baseCity;
+            // A relocated/new venue is a balanced outdoor park; futures parks are also neutral.
+            bool original=!futures&&venue==null&&baseCity==identity.City;
+            var env=new GameEnvironment{City=city,ParkName=futures?city+" 퓨처스 구장":venue?.Name??(original?identity.Name+" 홈구장":city+" 야구장"),
+                Region=RegionForCity(city),Dome=original&&index==8,
+                ParkHR=original?ParkFactors[index,0]:1f,ParkHits=original?ParkFactors[index,1]:1f,
+                ParkDoubles=original?ParkFactors[index,2]:1f,ParkTriples=original?ParkFactors[index,3]:1f};
+            env.ParkRuns=RunFactor(env.ParkHR,env.ParkHits,env.ParkDoubles,env.ParkTriples);
+            int ri=(int)env.Region, m=date.Month-1;
+            // Weather is deterministic per region/day and isolated from the game RNG.
+            var weather=new GameRandom(GameRandom.StableHash(date.ToString("yyyyMMdd")+"|weather|"+ri));
+            env.RainChance=MonthlyRain[ri,m];
+            float variation=(float)(weather.NextDouble()+weather.NextDouble()-1.0)*9f;
+            env.TemperatureC=Clamp(MonthlyTemperature[ri,m]+2f+variation,-12f,39f);
+            double sky=weather.NextDouble();
+            env.Weather=sky<env.RainChance?(env.TemperatureC<=0?GameWeather.Snow:GameWeather.Rain):
+                sky<Math.Min(.86f,env.RainChance+.24f)?GameWeather.Cloudy:GameWeather.Clear;
+            if(env.Weather==GameWeather.Rain||env.Weather==GameWeather.Snow)env.TemperatureC-=2f;
+            env.WindMps=Clamp(RegionalWind[ri]+(float)(weather.NextDouble()*4.8-1.8)+(env.Weather==GameWeather.Rain?1.1f:0f),.2f,11f);
+            var wind=new GameRandom(GameRandom.StableHash(date.ToString("yyyyMMdd")+"|wind|"+city+"|"+index));
+            env.WindOutMps=(float)Math.Cos(wind.NextDouble()*Math.PI*2d)*env.WindMps;
+            // A dome keeps its outside-weather snapshot but only static park geometry affects play.
+            float temp=env.Dome?22f:env.TemperatureC, tail=env.Dome?0f:env.WindOutMps;
+            bool wet=!env.Dome&&(env.Weather==GameWeather.Rain||env.Weather==GameWeather.Snow);
+            float hrWeather=Clamp(1f+(temp-22f)*.006f+tail*.016f-(wet ? .035f : 0f),.82f,1.20f);
+            float hitWeather=Clamp(1f+(temp-22f)*.0012f+(wet ? .025f : 0f),.93f,1.07f);
+            float extraWeather=Clamp(1f+tail*.006f-(wet ? .06f : 0f),.88f,1.10f);
+            env.EffectiveHR=env.ParkHR*hrWeather;env.EffectiveHits=env.ParkHits*hitWeather;
+            env.EffectiveDoubles=env.ParkDoubles*extraWeather;env.EffectiveTriples=env.ParkTriples*extraWeather;
+            env.WalkFactor=wet?1.08f:1f;
+            env.FatigueFactor=1f+Math.Max(0f,temp-28f)*.025f+(wet ? .03f : 0f);
+            env.EffectiveRuns=RunFactor(env.EffectiveHR,env.EffectiveHits,env.EffectiveDoubles,env.EffectiveTriples,env.WalkFactor);
+            return env;
+        }
+    }
+
+    // All values are derived from the selected season's saved records; no analytics objects are serialized.
+    // Fixed wOBA weights and modeled park exposure are game approximations.
     public sealed class LeagueAnalytics
     {
         public readonly float LeagueEra, LeagueWoba, RunsPerPA, FipConstant;
+        public readonly float BattingParkDeltaPerPA, PitchingParkDeltaPerOut, PitchingHrParkDeltaPerOut, LeagueHrPerOut, PitchingWalkDeltaPerOut, LeagueBbPerOut;
         public LeagueAnalytics(LeagueSeason season)
         {
             var batting = new BattingLine();
@@ -23,6 +140,12 @@ namespace BaseballDynasty
             // Box score runs exclude administrative forfeit scores.
             RunsPerPA = Ratio(batting.R, batting.PA);
             FipConstant = pitching.Outs > 0 ? LeagueEra - FipComponent(pitching) : 3.10f;
+            BattingParkDeltaPerPA = batting.PA>0?batting.ParkRunDelta/batting.PA:0f;
+            PitchingParkDeltaPerOut = pitching.Outs>0?pitching.ParkRunOutDelta/pitching.Outs:0f;
+            PitchingHrParkDeltaPerOut = pitching.Outs>0?pitching.ParkHrOutDelta/pitching.Outs:0f;
+            LeagueHrPerOut = Ratio(pitching.HR,pitching.Outs);
+            PitchingWalkDeltaPerOut = pitching.Outs>0?pitching.ParkWalkOutDelta/pitching.Outs:0f;
+            LeagueBbPerOut=Ratio(pitching.BB,pitching.Outs);
         }
         public static float Ratio(int numerator, int denominator) => denominator <= 0 ? 0f : (float)numerator / denominator;
         public static float Iso(BattingLine b) => b.SLG - b.AVG;
@@ -32,12 +155,17 @@ namespace BaseballDynasty
         private static float FipComponent(PitchingLine p) => p.Outs <= 0 ? 0f :
             3f * (13f * p.HR + 3f * (p.BB + p.HBP) - 2f * p.K) / p.Outs;
         public float Fip(PitchingLine p) => p.Outs <= 0 ? 0f : FipComponent(p) + FipConstant;
-        public float EraMinus(PitchingLine p) => p.Outs <= 0 || LeagueEra <= 0f ? 0f : 100f * p.ERA / LeagueEra;
+        public float EraMinus(PitchingLine p) => p.Outs <= 0 || LeagueEra <= 0f ? 0f :
+            100f*p.ERA/LeagueEra*(1f+PitchingParkDeltaPerOut)/Math.Max(.5f,1f+p.ParkRunOutDelta/p.Outs);
+        public float BattingParkRuns(BattingLine b) => RunsPerPA*(b.ParkRunDelta-BattingParkDeltaPerPA*b.PA);
+        public float PitchingParkRuns(PitchingLine p) => 13f/9f*LeagueHrPerOut*(p.ParkHrOutDelta-PitchingHrParkDeltaPerOut*p.Outs) +
+            3f/9f*LeagueBbPerOut*(p.ParkWalkOutDelta-PitchingWalkDeltaPerOut*p.Outs);
+        public float ParkAdjustedFip(PitchingLine p) => p.Outs<=0?0f:Fip(p)-27f*PitchingParkRuns(p)/p.Outs;
         public int WrcPlus(BattingLine b)
         {
             if (b.PA <= 0) return 0;
             if (RunsPerPA <= 0f) return 100;
-            return (int)Math.Round(100f * ((b.WeightedOnBase - LeagueWoba) / 1.20f + RunsPerPA) / RunsPerPA);
+            return (int)Math.Round(100f * ((b.WeightedOnBase - LeagueWoba) / 1.20f + RunsPerPA - BattingParkRuns(b)/b.PA) / RunsPerPA);
         }
     }
 
@@ -54,12 +182,14 @@ namespace BaseballDynasty
         public readonly float StarterReplacementWinsPerNine, RelieverReplacementWinsPerNine;
         public readonly bool HasLeagueSample;
         private readonly float _leagueWoba, _leagueEra, _fipConstant, _leagueRunsPerPA;
+        private readonly LeagueAnalytics _analytics;
         private readonly float _positionRunsPerPA, _stealRunsPerPA;
         private readonly Dictionary<string, FieldingLine> _fieldingByPosition = new();
 
         public LeagueWarModel(LeagueSeason season, LeagueAnalytics analytics = null)
         {
             analytics = analytics ?? new LeagueAnalytics(season);
+            _analytics=analytics;
             _leagueWoba = analytics.LeagueWoba;
             _leagueEra = analytics.LeagueEra;
             _fipConstant = analytics.FipConstant;
@@ -135,7 +265,7 @@ namespace BaseballDynasty
         public static bool HasPitching(SeasonPlayerRecord r) =>
             r != null && (r.PitchingGames > 0 || r.Pitching.Outs > 0);
 
-        public float BattingRuns(SeasonPlayerRecord r) => (r.Batting.WeightedOnBase - _leagueWoba) * r.Batting.PA / 1.20f;
+        public float BattingRuns(SeasonPlayerRecord r) => (r.Batting.WeightedOnBase - _leagueWoba) * r.Batting.PA / 1.20f - _analytics.BattingParkRuns(r.Batting);
         public float BaserunningRuns(SeasonPlayerRecord r) => RawStealRuns(r.Batting) - _stealRunsPerPA * r.Batting.PA;
         public float PositionalRuns(SeasonPlayerRecord r) => RawPositionRuns(r) - _positionRunsPerPA * r.Batting.PA;
         public static bool HasFielding(SeasonPlayerRecord r) => r != null && r.Batting.Defense != null &&
@@ -168,7 +298,7 @@ namespace BaseballDynasty
             var p = r.Pitching;
             // Algebraic FIP run difference: properly charges HR/BB/HBP even in a zero-out appearance.
             return (_leagueEra - _fipConstant) * p.Outs / 27f -
-                (13f * p.HR + 3f * (p.BB + p.HBP) - 2f * p.K) / 9f;
+                (13f * p.HR + 3f * (p.BB + p.HBP) - 2f * p.K) / 9f + _analytics.PitchingParkRuns(p);
         }
         public float BattingWar(SeasonPlayerRecord r) => !HasBatting(r) ? 0f :
             (BattingRuns(r) + BaserunningRuns(r) + FieldingRuns(r) + PositionalRuns(r) + BatterReplacementRuns(r)) / RunsPerWin;
@@ -227,13 +357,13 @@ namespace BaseballDynasty
         // Baseline BABIP is tuned to approximately .298 for neutral players. Fielding and speed
         // affect balls in play, while walks, strikeouts and home runs retain their separate rates.
         public static ContactHitRates ContactHits(float k, float bb, float hbp, float hr, float contact,
-            float stuff, float fielding, int speed, float platoon, bool home, float doubleWeight, float tripleWeight)
+            float stuff, float fielding, int speed, float platoon, bool home, float doubleWeight, float tripleWeight, float hitFactor = 1f)
         {
             float inPlay = Clamp(1f - k - bb - hbp - hr, 0f, 1f);
             float babip = Clamp(.298f + (contact - 68f) * .0030f - (stuff - 68f) * .0012f
                 - (fielding - 13f) * .0011f + (speed - 68f) * .0006f
                 + platoon + (home ? .008f : 0f), .15f, .46f);
-            float hit = inPlay * babip;
+            float hit = inPlay * Clamp(babip * hitFactor, .12f, .52f);
             float doubles = Math.Max(0f, doubleWeight);
             float triples = Math.Max(0f, tripleWeight);
             float total = .159f + doubles + triples;

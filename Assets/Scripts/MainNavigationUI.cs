@@ -110,7 +110,7 @@ namespace BaseballDynasty
         private int LeagueNavigationIndex()
         {
             if (_leagueTab == 0) return 1;
-            if (_leagueTab == 1 || (!_viewFutures && _leagueTab == 4)) return 0;
+            if (_leagueTab == 1 || _leagueTab == 10 || (!_viewFutures && _leagueTab == 4)) return 0;
             if (_leagueTab == 2 || _leagueTab == 3 || _leagueTab == 8 || _leagueTab == 9 || (_viewFutures && _leagueTab == 4)) return 2;
             return 3;
         }

@@ -274,6 +274,22 @@ public static class BaseballDynastyAnalyticsSmokeTest
             PlateAppearanceModel.DoublePlayChance(90, 90, 13) < PlateAppearanceModel.DoublePlayChance(50, 50, 13), "runner speed");
         var session = new GameSession();
         var season = session.League.Current;
+        var july=new DateTime(2027,7,15);
+        Check(ParkWeatherModel.RegionForCity("서울")==WeatherRegion.Capital&&ParkWeatherModel.RegionForCity("창원")==WeatherRegion.Busan&&
+            ParkWeatherModel.RegionForCity("대구")==WeatherRegion.Daegu&&ParkWeatherModel.RegionForCity("광주")==WeatherRegion.Jeolla&&
+            ParkWeatherModel.RegionForCity("대전")==WeatherRegion.Chungcheong,"five weather regions");
+        var environments=session.League.Clubs.Select(c=>ParkWeatherModel.Create(c,session.Facilities,july)).ToList();
+        Check(environments.Select(x=>x.Region).Distinct().Count()==5&&environments.Select(x=>x.ParkHR).Distinct().Count()>5,"stadium identity and regional weather");
+        var dome=environments.Single(x=>x.Dome);
+        Check(Near(dome.ParkHR,dome.EffectiveHR)&&Near(dome.ParkRuns,dome.EffectiveRuns)&&Near(dome.FatigueFactor,1f),"dome weather insulation");
+        var repeat=ParkWeatherModel.Create(session.League.Clubs[0],session.Facilities,july);
+        Check(Near(repeat.TemperatureC,environments[0].TemperatureC)&&Near(repeat.EffectiveRuns,environments[0].EffectiveRuns),"deterministic weather");
+        Check(Near(ParkWeatherModel.Create(session.League.Clubs[0],session.Facilities,july,true).ParkRuns,1f),"futures neutral park");
+        var moved=new GameSession();
+        moved.Facilities.Venues.Add(new VenueProject{City="대전",Name="대전 신구장",Start=july.AddYears(-2),Finish=july});
+        var oldPark=ParkWeatherModel.Create(moved.League.Clubs[0],moved.Facilities,july.AddDays(-1));
+        var newPark=ParkWeatherModel.Create(moved.League.Clubs[0],moved.Facilities,july);
+        Check(oldPark.City=="서울"&&newPark.Region==WeatherRegion.Chungcheong&&Near(newPark.ParkRuns,1f),"dated venue relocation");
         var empty = new LeagueAnalytics(season);
         Check(empty.Fip(new PitchingLine()) == 0f && empty.WrcPlus(new BattingLine()) == 0, "empty season");
         var emptyWar = new LeagueWarModel(season, empty);
@@ -286,6 +302,9 @@ public static class BaseballDynastyAnalyticsSmokeTest
             simulate.Invoke(session.League, new object[] { game, 11 });
             season.ApplyResult(game);
             Check(!game.Forfeit, "initial roster playable");
+            Check(game.Environment!=null&&game.Environment.EffectiveRuns>.5f&&game.Environment.EffectiveRuns<1.5f,"game environment snapshot");
+            Check(game.AwayBatters.Concat(game.HomeBatters).All(b=>Near(b.ParkRunDelta,b.PA*(game.Environment.EffectiveRuns-1f))),"actual batter park exposure");
+            Check(game.AwayPitchers.Concat(game.HomePitchers).All(p=>Near(p.ParkHrOutDelta,p.Outs*(game.Environment.EffectiveHR-1f))),"actual pitcher park exposure");
             void Side(System.Collections.Generic.List<BattingLine> bats, System.Collections.Generic.List<PitchingLine> opponents, int runs)
             {
                 Check(bats.Sum(x => x.R) == runs && opponents.Sum(x => x.R) == runs, "run conservation");
@@ -318,6 +337,13 @@ public static class BaseballDynastyAnalyticsSmokeTest
         var aggregate = new BattingLine();
         foreach (var record in season.Players.Values) aggregate.Add(record.Batting);
         Check(analytics.WrcPlus(aggregate) == 100, "league wRC+ baseline");
+        Check(Near(analytics.ParkAdjustedFip(total),total.ERA),"park adjusted league FIP remains centered");
+        var hitterA=new BattingLine{PA=600,AB=550,H=160,HR=20,BB=50,ParkRunDelta=-60};
+        var hitterB=new BattingLine{PA=600,AB=550,H=160,HR=20,BB=50,ParkRunDelta=60};
+        Check(analytics.WrcPlus(hitterA)>analytics.WrcPlus(hitterB),"same batting output pitcher park valued higher");
+        var armA=new PitchingLine{Outs=300,HR=10,BB=25,K=100,ER=40,ParkHrOutDelta=-30};
+        var armB=new PitchingLine{Outs=300,HR=10,BB=25,K=100,ER=40,ParkHrOutDelta=30};
+        Check(analytics.ParkAdjustedFip(armB)<analytics.ParkAdjustedFip(armA),"same pitching output hitter park valued higher");
         var war = new LeagueWarModel(season, analytics);
         var all = season.Players.Values.ToList();
         Check(all.Any(LeagueWarModel.HasFielding), "actual fielding tracked");
@@ -373,7 +399,14 @@ public static class BaseballDynastyAnalyticsSmokeTest
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV28ForTest(session));
         Check(legacy.League.Current.Players.Values.All(x=>x.Batting.Defense==null&&x.FieldingByPosition==null),"v28 migration has no fabricated fielding history");
         Check(legacy.League.Current.Players.Values.Sum(x=>x.Batting.H)==all.Sum(x=>x.Batting.H),"v28 retains batting history");
-        Debug.Log("Advanced analytics, individual fielding, WAR and save round trip passed.");
+        var savedGame=loaded.League.Current.Schedule.First(x=>x.Played);
+        var originalGame=season.Schedule.First(x=>x.Played);
+        Check(savedGame.Environment!=null&&Near(savedGame.Environment.EffectiveRuns,originalGame.Environment.EffectiveRuns)&&
+            savedGame.Environment.City==originalGame.Environment.City,"environment save roundtrip");
+        var v29=GameSaveStore.Decode(GameSaveStore.EncodeV29ForTest(session));
+        Check(v29.League.Current.Schedule.Where(x=>x.Played).All(x=>x.Environment==null)&&
+            v29.League.Current.Players.Values.All(x=>x.Batting.ParkRunDelta==0&&x.Pitching.ParkRunOutDelta==0&&x.Pitching.ParkHrOutDelta==0&&x.Pitching.ParkWalkOutDelta==0),"v29 migration neutral legacy exposure");
+        Debug.Log("Advanced analytics, individual fielding, park-weather WAR and save round trip passed.");
     }
 }
 #endif

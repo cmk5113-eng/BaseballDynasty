@@ -90,8 +90,8 @@ namespace BaseballDynasty
             int[] indices;
             if (group == 0)
             {
-                tabs = _viewFutures ? new[] { "정규시즌", "전체 경기 / 우리 경기" } : new[] { "정규시즌", "포스트시즌", "전체 경기 / 우리 경기" };
-                indices = _viewFutures ? new[] { 1, -1 } : new[] { 1, 4, -1 };
+                tabs = _viewFutures ? new[] { "정규시즌", "전체 경기 / 우리 경기", "구장·날씨" } : new[] { "정규시즌", "포스트시즌", "전체 경기 / 우리 경기", "구장·날씨" };
+                indices = _viewFutures ? new[] { 1, -1, 10 } : new[] { 1, 4, -1, 10 };
             }
             else if (group == 1) { tabs = new[] { _viewFutures ? "권역 순위" : "정규시즌 팀 순위" }; indices = new[] { 0 }; }
             else if (group == 2)
@@ -121,6 +121,7 @@ namespace BaseballDynasty
             }
             if (_leagueTab == 0 || _leagueTab == 7) DrawStandings(main.transform, season);
             else if (_leagueTab == 1) DrawLeagueGames(main.transform, season);
+            else if (_leagueTab == 10) DrawParkCenter(main.transform, season);
             else if (_leagueTab == 2) DrawStatistics(main.transform, season, false);
             else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
             else if (_leagueTab == 8) DrawWarRanking(main.transform, season);
@@ -214,10 +215,10 @@ namespace BaseballDynasty
                 played.Count(g => g.ResultFor(0) == 0) + "무" : played.Count + " / " + games.Count + "경기";
             TradeLabel(parent, summary, 22, _green, .77f, .66f, .965f, .718f, true);
             string[] heads = _leagueOwnOnly
-                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수" }
-                : new[] { "일자", "원정", "홈", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수" };
-            float[] bounds = _leagueOwnOnly ? new[] { 0, .10f, .29f, .38f, .49f, .56f, .65f, .81f, 1f }
-                : new[] { 0, .09f, .24f, .39f, .50f, .59f, .68f, .83f, 1f };
+                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수", "날씨" }
+                : new[] { "일자", "원정", "홈", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수", "날씨" };
+            float[] bounds = _leagueOwnOnly ? new[] { 0, .085f, .255f, .32f, .42f, .49f, .57f, .71f, .86f, 1f }
+                : new[] { 0, .08f, .215f, .35f, .45f, .53f, .61f, .74f, .86f, 1f };
             const int pageSize = 45;
             int pages = Math.Max(1, (games.Count + pageSize - 1) / pageSize);
             _leagueSchedulePage = Mathf.Clamp(_leagueSchedulePage, 0, pages - 1);
@@ -241,9 +242,27 @@ namespace BaseballDynasty
                 string[] values = { g.Date.ToString("MM.dd"), LeagueName(_leagueOwnOnly && home ? g.Away : _leagueOwnOnly ? g.Home : g.Away),
                     _leagueOwnOnly ? (home ? "홈" : "원정") : LeagueName(g.Home), score, result,
                     g.Played ? (_leagueOwnOnly && home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
-                    g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : ""), PlayerHonors.Match(g)?.Player.Name ?? "-" };
+                    g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : ""), PlayerHonors.Match(g)?.Player.Name ?? "-", _session.League.EnvironmentFor(g)?.WeatherShort ?? "-" };
                 var row = LeagueRow(content, i, own && (!_leagueOwnOnly || (g.Played && g.ResultFor(0) > 0)), g.Played ? (Action)(() => ShowBoxScore(g)) : null);
                 LeagueColumns(row.transform, values, bounds);
+            }
+        }
+
+        private void DrawParkCenter(Transform parent, LeagueSeason season)
+        {
+            var date=_session.Calendar.CurrentDate;
+            TradeLabel(parent,date.ToString("yyyy.MM.dd")+" · 현재 구장 및 가상 지역 날씨 · PF 100 = 중립",22,_muted,.035f,.66f,.965f,.718f);
+            string[] headers={"구단","연고지 / 권역","날씨","풍속","득점 PF","홈런 PF","비HR 안타","2루타 PF","3루타 PF"};
+            float[] bounds={0,.16f,.36f,.48f,.57f,.67f,.76f,.84f,.92f,1f};
+            var content=LeagueTable(parent,headers,bounds,_session.League.Clubs.Count,.65f);
+            for(int i=0;i<_session.League.Clubs.Count;i++)
+            {
+                var club=_session.League.Clubs[i];
+                var env=ParkWeatherModel.Create(club,_session.Facilities,date,season.IsFutures);
+                var row=LeagueRow(content,i,club.Id==0,()=>ShowModal("구장·날씨",env.Detail+"\n\n가상 기후이며, 우천 경기도 일정대로 진행합니다.","확인"));
+                LeagueColumns(row.transform,new[]{LeagueName(club),env.City+" / "+ParkWeatherModel.RegionName(env.Region),
+                    env.WeatherShort,env.WindMps.ToString("0.0")+"m/s",(env.ParkRuns*100).ToString("0"),(env.ParkHR*100).ToString("0"),
+                    (env.ParkHits*100).ToString("0"),(env.ParkDoubles*100).ToString("0"),(env.ParkTriples*100).ToString("0")},bounds);
             }
         }
 
@@ -255,14 +274,14 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent, _advancedLeagueStats ? "고급 기록" : "기본 기록", _panel2, _white,
                 new Vector2(.20f, .66f), new Vector2(.36f, .718f), Vector2.zero, Vector2.zero,
                 () => { _advancedLeagueStats = !_advancedLeagueStats; ShowLeague(); });
-            TradeLabel(parent, "열 제목 클릭: 정렬 / 다시 클릭: 역순 · 미집계 비율은 마지막", 19, _muted, .38f, .66f, .965f, .718f);
+            TradeLabel(parent, _advancedLeagueStats ? "열 제목 클릭: 정렬 · FIP*·ERA-·wRC+는 환경 보정" : "열 제목 클릭: 정렬 / 다시 클릭: 역순 · 미집계 비율은 마지막", 19, _muted, .38f, .66f, .965f, .718f);
             var analytics = new LeagueAnalytics(season);
             bool advanced = _advancedLeagueStats;
             var war = advanced ? new LeagueWarModel(season, analytics) : null;
             int group = (advanced ? 2 : 0) + (pitching ? 1 : 0);
             int column = _leagueStatColumn[group]; bool desc = _leagueStatDescending[group];
             string[] headers = advanced
-                ? (pitching ? new[] { "선수", "구단", "IP", "ERA", "FIP", "ERA-", "K/9", "BB/9", "HR/9", "K/BB", "~WAR" }
+                ? (pitching ? new[] { "선수", "구단", "IP", "ERA", "FIP*", "ERA-", "K/9", "BB/9", "HR/9", "K/BB", "~WAR" }
                     : new[] { "선수", "구단", "PA", "OBP", "SLG", "ISO", "BABIP", "BB%", "K%", "~wRC+", "~WAR" })
                 : (pitching ? new[] { "선수", "구단", "G", "GS", "IP", "W", "L", "SV", "HLD", "ERA", "WHIP", "K", "BB" }
                     : new[] { "선수", "구단", "G", "PA", "AVG", "HR", "RBI", "SB", "OPS", "~wRC+" });
@@ -295,7 +314,7 @@ namespace BaseballDynasty
                     values = new[] { r.Player.Name, club, r.BattingGames.ToString(), b.PA.ToString(), Rate(b.AVG, b.AB > 0, "0.000"), b.HR.ToString(),
                         b.RBI.ToString(), b.SB.ToString(), Rate(b.OPS, pa, "0.000"), pa ? analytics.WrcPlus(b).ToString() : "-" };
                 else if (pitching)
-                    values = new[] { r.Player.Name, club, p.IP, Rate(p.ERA, ip), Rate(analytics.Fip(p), ip),
+                    values = new[] { r.Player.Name, club, p.IP, Rate(p.ERA, ip), Rate(analytics.ParkAdjustedFip(p), ip),
                         Rate(analytics.EraMinus(p), ip && analytics.LeagueEra > 0, "0"), Rate(LeagueAnalytics.PerNine(p.K, p.Outs), ip),
                         Rate(LeagueAnalytics.PerNine(p.BB, p.Outs), ip), Rate(LeagueAnalytics.PerNine(p.HR, p.Outs), ip),
                         Rate(LeagueAnalytics.Ratio(p.K, p.BB), p.BB > 0), Rate(war.PitchingWar(r), LeagueWarModel.HasPitching(r)) };
@@ -326,7 +345,7 @@ namespace BaseballDynasty
             };
             if (pitching) return column switch
             {
-                2 => p.Outs, 3 => ip ? (double?)p.ERA : null, 4 => ip ? (double?)analytics.Fip(p) : null,
+                2 => p.Outs, 3 => ip ? (double?)p.ERA : null, 4 => ip ? (double?)analytics.ParkAdjustedFip(p) : null,
                 5 => ip && analytics.LeagueEra > 0 ? (double?)analytics.EraMinus(p) : null,
                 6 => ip ? (double?)LeagueAnalytics.PerNine(p.K, p.Outs) : null,
                 7 => ip ? (double?)LeagueAnalytics.PerNine(p.BB, p.Outs) : null,
@@ -429,7 +448,7 @@ namespace BaseballDynasty
             }
             LeagueColumns(LeagueRow(content,9,false).transform,new[]{"SP","대체 FIP",war.ReplacementFip(true).ToString("0.00")},bounds);
             LeagueColumns(LeagueRow(content,10,false).transform,new[]{"RP / CP","대체 FIP",war.ReplacementFip(false).ToString("0.00")},bounds);
-            TradeLabel(dialog.transform,"수비는 타구·송구 처리 기반 추정치이며, 구장·등판 중요도는 미반영합니다.",18,_muted,.035f,.01f,.76f,.055f);
+            TradeLabel(dialog.transform,"타구·송구 및 구장·날씨 보정 반영 / 구원 등판 중요도는 미반영합니다.",18,_muted,.035f,.01f,.76f,.055f);
             RuntimeUI.Button(dialog.transform,"닫기",_session.ClubColor,_white,new Vector2(.80f,.005f),new Vector2(.965f,.052f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
@@ -625,7 +644,7 @@ namespace BaseballDynasty
                 37, _white, 0.04f, 0.91f, 0.96f, 0.98f, true);
             string attendance = game.Business == null ? "" : "  ·  관중 " + game.Business.Attendance.ToString("N0") + "명" +
                 (game.Business.SoldOut ? " (매진)" : "") + "  /  입장수익 " + game.Business.TicketRevenueEok.ToString("0.00") + "억";
-            TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.IsFutures ? "퓨처스리그 · " + (game.AwayInnings.Count > 9 ? "승부치기 · " : "") : "") + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료") + attendance,
+            TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.IsFutures ? "퓨처스리그 · " + (game.AwayInnings.Count > 9 ? "승부치기 · " : "") : "") + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료") + attendance + (game.Environment==null?"":" · "+game.Environment.WeatherShort),
                 21, _muted, 0.04f, 0.86f, 0.96f, 0.91f);
             var honor = PlayerHonors.Match(game);
             TradeLabel(dialog.transform, honor == null ? "수훈선수 없음" : "★ 수훈선수  " + honor.Player.Name + " (" + LeagueName(_session.League.Clubs[honor.ClubId]) + ") · " + honor.Record,
@@ -664,6 +683,9 @@ namespace BaseballDynasty
             var tactics = RuntimeUI.Button(dialog.transform, game.TacticalReport == null ? "전술 기록 없음" : "감독 전술 로그", _panel2, _white,
                 new Vector2(0.37f, 0.026f), new Vector2(0.64f, 0.09f), Vector2.zero, Vector2.zero, () => ShowTacticsReport(game));
             tactics.interactable = game.TacticalReport != null;
+            var envButton=RuntimeUI.Button(dialog.transform,"구장·날씨",_panel2,_white,new Vector2(.65f,.026f),new Vector2(.81f,.09f),Vector2.zero,Vector2.zero,
+                ()=>ShowModal("구장·날씨",game.Environment?.Detail??"기상 기록이 없습니다.","확인"));
+            envButton.interactable=game.Environment!=null;
             RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white,
                 new Vector2(0.83f, 0.026f), new Vector2(0.96f, 0.09f), Vector2.zero, Vector2.zero, back ?? (Action)CloseModal);
         }
