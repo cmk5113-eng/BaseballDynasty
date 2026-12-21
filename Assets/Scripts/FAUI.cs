@@ -28,6 +28,7 @@ namespace BaseballDynasty
             ClearScreen();
             RecordTutorial(TutorialAction.FA);
             var market = _session.FreeAgents;
+            bool open = FAMarket.IsOpen(_session.Calendar.CurrentDate);
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(sidebar.transform, "BD", 48, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
@@ -46,7 +47,7 @@ namespace BaseballDynasty
             var main = RuntimeUI.Panel(_screen.transform, "FAMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
             TradeLabel(main.transform, market.WindowYear + " FA 시장", 40, _white, 0.035f, 0.88f, 0.65f, 0.97f, true);
-            TradeLabel(main.transform, "원소속 재계약 · 외부 FA 영입 · 보호선수 지정", 21, _muted, 0.035f, 0.83f, 0.75f, 0.88f);
+            TradeLabel(main.transform, open ? "계약 가능 · 12/1~다음 해 3/24" : "계약 기간 종료 · 12/1 재개 · 명단 열람 가능", 21, open ? _green : _muted, 0.035f, 0.83f, 0.75f, 0.88f);
             RuntimeUI.Button(main.transform, "FA 계약 내역", _panel2, _white,
                 new Vector2(0.78f, 0.88f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowFAHistory);
             AddMetricCard(main.transform, "공시 선수", market.DeclaredCount + "명", "미계약 " + market.Candidates.Count + "명", 0.035f, 0.70f, 0.255f, 0.81f);
@@ -97,7 +98,7 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, c.Player.Age + "세 / " + c.Player.ServiceSeasons + "년", 18, _muted, 0.45f, 0, 0.57f, 1);
                 TradeLabel(row.transform, FAExpiry(c, market), 18, _muted, 0.58f, 0, 0.73f, 1);
                 TradeLabel(row.transform, c.Asking.Years + "년 / " + FormatMoney(c.Asking.Maximum), 18, _white, 0.74f, 0, 0.90f, 1);
-                TradeLabel(row.transform, "협상 ▶", 19, _green, 0.90f, 0, 0.98f, 1);
+                TradeLabel(row.transform, open ? "협상 ▶" : "열람 ▶", 19, open ? _green : _muted, 0.90f, 0, 0.98f, 1);
             }
         }
 
@@ -126,6 +127,7 @@ namespace BaseballDynasty
             CloseModal();
             var c = _faCandidate;
             var market = _session.FreeAgents;
+            bool open = FAMarket.IsOpen(_session.Calendar.CurrentDate);
             _modalLayer.GetComponent<Image>().raycastTarget = true;
             _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "FANegotiation", _panel,
@@ -141,11 +143,11 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "선호: " + c.Preference + "  /  희망 " + FAMarket.OfferText(c.Asking) +
                 "  /  최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
 
-            var bid = market.BestRivalBid(c);
-            string bidText = bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + "의 제안: " + FAMarket.OfferText(bid.Offer);
+            var bid = market.BestRivalBid(_session.Calendar.CurrentDate, c);
+            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + "의 제안: " + FAMarket.OfferText(bid.Offer);
             TradeLabel(dialog.transform, bidText + "\n특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
                 21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
-            TradeLabel(dialog.transform, "계약 조건 제안  (단위: 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
+            TradeLabel(dialog.transform, open ? "계약 조건 제안  (단위: 억 원)" : "희망 계약 조건  (열람 전용 · 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
 
             _faYears = FAField(dialog.transform, "계약 기간 (년)", _faDraft.Years.ToString(CultureInfo.InvariantCulture), 0.045f, 0.18f);
             _faSalary = FAField(dialog.transform, "연봉", DecimalText(_faDraft.SalaryEok), 0.245f, 0.22f);
@@ -155,15 +157,18 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "옵션: 시즌 1군 등록 145일 이상 및 기량 평가 B 이상이면 지급 (경기 기록 시스템 전 임시 기준)",
                 19, _muted, 0.045f, 0.325f, 0.955f, 0.41f);
             foreach (var field in new[] { _faYears, _faSalary, _faBonus, _faOption })
+            {
+                field.interactable = open;
                 field.onValueChanged.AddListener(_ => UpdateFAPreview());
-            if (!c.IsOwn && FAMarket.ProtectionLimit(c) > 0)
+            }
+            if (open && !c.IsOwn && FAMarket.ProtectionLimit(c) > 0)
             {
                 RuntimeUI.Button(dialog.transform, "보호선수 (" + _faProtected.Count + "명)", _panel2, _white,
                     new Vector2(0.045f, 0.045f), new Vector2(0.30f, 0.12f), Vector2.zero, Vector2.zero,
                     () => { if (ReadFAOffer()) ShowFAProtection(); });
             }
-            RuntimeUI.Button(dialog.transform, "협상 요청", _session.ClubColor, _white,
-                new Vector2(0.60f, 0.045f), new Vector2(0.77f, 0.12f), Vector2.zero, Vector2.zero, ReviewFAOffer);
+            RuntimeUI.Button(dialog.transform, open ? "협상 요청" : "계약 불가", open ? _session.ClubColor : _panel2, _white,
+                new Vector2(0.60f, 0.045f), new Vector2(0.77f, 0.12f), Vector2.zero, Vector2.zero, ReviewFAOffer).interactable = open;
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.045f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
             UpdateFAPreview();
@@ -174,6 +179,11 @@ namespace BaseballDynasty
             => float.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out parsed) && !float.IsNaN(parsed) && !float.IsInfinity(parsed);
         private bool ReadFAOffer()
         {
+            if (!FAMarket.IsOpen(_session.Calendar.CurrentDate))
+            {
+                _faFeedback.text = FAMarket.ClosedMessage;
+                return false;
+            }
             if (!int.TryParse(_faYears.text, out int years) || years < 1 || years > 6 ||
                 !ParseFAAmount(_faSalary.text, out float salary) || salary < RosterManagement.MinimumSalaryEok || salary > 1000f ||
                 !ParseFAAmount(_faBonus.text, out float bonus) || bonus < 0 || bonus > 5000f ||
@@ -208,7 +218,7 @@ namespace BaseballDynasty
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
             var market = _session.FreeAgents;
-            string rejection = market.Review(_faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
+            string rejection = market.Review(_session.Calendar.CurrentDate, _faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
             if (rejection != null)
             {
                 _faFeedback.text = rejection;

@@ -186,12 +186,80 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Debug.Log("Player special skill triggers, position effects, eligibility, stacking cap and legacy save migration passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/FA Contract Window")]
+    public static void RunFAContractWindow()
+    {
+        const int year = 2027;
+        var deadline = FAMarket.DeadlineDate(year);
+        var opening = deadline.AddDays(1);
+        var nextWindow = FAMarket.OpeningDate(year);
+        Check(FAMarket.IsOpen(new DateTime(year, 1, 1)) &&
+            FAMarket.IsOpen(new DateTime(year, 2, 1)) && FAMarket.IsOpen(deadline) &&
+            FAMarket.IsOpen(nextWindow) && FAMarket.IsOpen(nextWindow.AddMonths(1)), "FA offseason window");
+        Check(!FAMarket.IsOpen(opening) && !FAMarket.IsOpen(new DateTime(year, 7, 1)) &&
+            !FAMarket.IsOpen(new DateTime(year, 10, 1)) && !FAMarket.IsOpen(nextWindow.AddDays(-1)), "FA season and postseason closed");
+        var calendar = new SeasonCalendar(year);
+        Check(calendar.GetSchedule(year).Single(m => m.Phase == SeasonPhase.FADeadline).Date == deadline, "FA calendar deadline");
+        while (calendar.CurrentDate < deadline)
+            calendar.AdvanceThrough(opening);
+        Check(calendar.CurrentDate == deadline && calendar.GetNextTurn().Date == opening, "fast progress cannot skip FA deadline");
+
+        var session = new GameSession();
+        var market = session.FreeAgents;
+        market.Candidates.Clear();
+        // Use players already removed from their old roster, as in a real FA declaration.
+        FACandidate DeclareForTest(TradeClub origin)
+        {
+            var roster = origin == null ? session.Roster : origin.Roster;
+            var p = roster.FirstTeam.First(x => !x.IsForeignPlayer);
+            roster.FirstTeam.Remove(p);
+            p.ContractYears = 0;
+            var c = new FACandidate { Player = p, Origin = origin, Grade = "C", PreviousSalaryEok = 1f,
+                Asking = new FAOffer { Years = 2, SalaryEok = 1f, BonusEok = 1f }, Preference = "원소속 선호" };
+            market.Candidates.Add(c);
+            return c;
+        }
+        var own = DeclareForTest(null);
+        var offer = new FAOffer { Years = 2, SalaryEok = 10f, BonusEok = 10f };
+        var none = Array.Empty<PlayerData>();
+        float cash = session.Finance.CashEok;
+        int history = market.History.Count;
+        foreach (var date in new[] { opening, opening.AddDays(1), new DateTime(year, 10, 1), nextWindow.AddDays(-1) })
+        {
+            Check(market.Review(date, own, offer, none, 70, session.Difficulty) == FAMarket.ClosedMessage, "closed review rejected");
+            Check(market.Sign(date, session.ClubName, own, offer, none, 70, session.Difficulty) == FAMarket.ClosedMessage, "closed signing rejected");
+            Check(market.BestRivalBid(date, own) == null, "closed rival offers");
+            market.Advance(date, session.ClubName);
+            Check(market.Candidates.Contains(own) && own.Player.ContractYears == 0 &&
+                market.History.Count == history && Near(session.Finance.CashEok, cash) &&
+                !RosterManagement.Players(session.Roster).Contains(own.Player), "closed market leaves contracts and finances unchanged");
+        }
+        Check(market.Sign(deadline, session.ClubName, own, offer, none, 70, session.Difficulty) == null &&
+            session.Roster.FirstTeam.Contains(own.Player) && own.Player.ContractYears == 2 &&
+            market.History.Count == history + 1 && !market.Candidates.Contains(own), "player may sign on last day");
+
+        var buyer = session.Trades.Clubs[0];
+        buyer.PayrollBudgetEok = 10000f;
+        buyer.CashEok = 320f;
+        var ai = DeclareForTest(buyer);
+        Check(market.BestRivalBid(deadline, ai) != null, "eligible rival bidder on deadline");
+        market.Advance(deadline, session.ClubName);
+        Check(!market.Candidates.Contains(ai) && ai.Player.ContractYears > 0 &&
+            market.History.Count == history + 2 && market.History.Last().Date == deadline, "AI signs before opening");
+        var remaining = DeclareForTest(buyer);
+        market.Advance(opening, session.ClubName);
+        Check(market.Candidates.Contains(remaining) && remaining.Player.ContractYears == 0 &&
+            market.History.Count == history + 2, "AI cannot sign from opening day");
+        Debug.Log("FA contract window, signing deadline, closed-market guards and AI signing passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Advanced Analytics")]
     public static void Run()
     {
         RunSpecialSkills();
         RunMilitaryAndCompensation();
         RunPlayerHonors();
+        RunFAContractWindow();
         var b = new BattingLine { PA = 115, AB = 100, H = 30, Doubles = 6, Triples = 1, HR = 3, K = 20, BB = 12, HBP = 1, SF = 2 };
         Check(Near(LeagueAnalytics.Iso(b), .17f), "ISO");
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");

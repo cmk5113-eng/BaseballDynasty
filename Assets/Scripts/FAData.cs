@@ -64,6 +64,10 @@ namespace BaseballDynasty
         private readonly Dictionary<TradeClub, int> _rivalAcquisitions = new();
         private int _ownAcquisitions;
         private int _lastSeasonClosed;
+        public const string ClosedMessage = "FA 계약 기간이 아닙니다. 12월 1일~다음 해 3월 24일에만 계약할 수 있습니다.";
+        public static DateTime OpeningDate(int year) => new DateTime(year, 12, 1);
+        public static DateTime DeadlineDate(int year) => new DateTime(year, 3, 24);
+        public static bool IsOpen(DateTime date) => date.Date >= OpeningDate(date.Year) || date.Date <= DeadlineDate(date.Year);
         public int WindowYear { get; private set; }
         public int DeclaredCount { get; private set; }
         public int ExternalLimit => DeclaredCount <= 10 ? 1 : DeclaredCount <= 20 ? 2 : DeclaredCount <= 30 ? 3 : 4;
@@ -295,8 +299,9 @@ namespace BaseballDynasty
             return score;
         }
 
-        public FABid BestRivalBid(FACandidate c)
+        public FABid BestRivalBid(DateTime date, FACandidate c)
         {
+            if (!IsOpen(date)) return null;
             FABid best = null;
             float bestScore = -1f;
             foreach (var club in _trade.Clubs)
@@ -317,11 +322,12 @@ namespace BaseballDynasty
             return best;
         }
 
-        public string Review(FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
+        public string Review(DateTime date, FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
         {
+            if (!IsOpen(date)) return ClosedMessage;
             string problem = Validate(c, null, offer, protection);
             if (problem != null) return problem;
-            var best = BestRivalBid(c);
+            var best = BestRivalBid(date, c);
             float score = Score(c, null, offer);
             float premium = DifficultyRules.FAPremium(difficulty);
             float floor = Score(c, c.Origin, c.Asking) * (0.93f + premium + PlayerAgent.FAThresholdAdjustment(c.Player) - Math.Max(0, negotiation - 50) * 0.0015f);
@@ -334,7 +340,7 @@ namespace BaseballDynasty
         public string Sign(DateTime date, string ownName, FACandidate c, FAOffer offer,
             IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
         {
-            string problem = Review(c, offer, protection, negotiation, difficulty);
+            string problem = Review(date, c, offer, protection, negotiation, difficulty);
             if (problem != null) return problem;
             Complete(date, ownName, c, null, offer, protection);
             return null;
@@ -343,6 +349,7 @@ namespace BaseballDynasty
         private void Complete(DateTime date, string ownName, FACandidate c, TradeClub buyer, FAOffer offer,
             IReadOnlyCollection<PlayerData> protection)
         {
+            if (!IsOpen(date)) throw new InvalidOperationException(ClosedMessage);
             bool manual = PlayerChoicePending(c, buyer);
             var eligible = manual ? ProtectionPool(buyer).Where(candidatePlayer => !(protection ?? Array.Empty<PlayerData>()).Contains(candidatePlayer)).ToList() : null;
             // If no player can be offered, cash-only can be settled immediately.
@@ -478,14 +485,14 @@ namespace BaseballDynasty
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억";
             }
-            else if ((date.Month == 2 && date.Day == 1) || (date.Month == 3 && date.Day >= 25))
+            else if (IsOpen(date) && (date.Date == new DateTime(date.Year, 2, 1) || date.Date == DeadlineDate(date.Year)))
             {
                 // 진행할 때 상대 구단들이 실제 계약한다. 원소속 FA도 경쟁 대상이다.
                 int limit = date.Month == 2 ? Math.Max(1, Candidates.Count / 3) : Candidates.Count;
                 foreach (var c in Candidates.OrderByDescending(p => p.Asking.Guaranteed).ToList())
                 {
                     if (limit <= 0) break;
-                    var bid = BestRivalBid(c);
+                    var bid = BestRivalBid(date, c);
                     if (bid == null) continue;
                     if (date.Month == 2 && Score(c, bid.Club, bid.Offer) < Score(c, c.Origin, c.Asking) * 0.90f) continue;
                     Complete(date, ownName, c, bid.Club, bid.Offer, RecommendedProtection(c, bid.Club));

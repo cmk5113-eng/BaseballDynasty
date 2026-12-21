@@ -20,7 +20,8 @@ namespace BaseballDynasty
         TradeDeadline,
         MonthlyTurn,
         ExpandedRoster,
-        GameTurn
+        GameTurn,
+        FADeadline
     }
 
     [Serializable]
@@ -54,14 +55,15 @@ namespace BaseballDynasty
             return new List<SeasonMilestone>
             {
                 new(SeasonPhase.SpringCamp, new DateTime(year, 2, 1), "스프링캠프", "새 시즌 준비를 위한 스프링캠프가 시작됩니다."),
-                new(SeasonPhase.OpeningDay, new DateTime(year, 3, 25), "정규시즌 개막", "정규시즌이 개막합니다."),
+                new(SeasonPhase.FADeadline, FAMarket.DeadlineDate(year), "FA 계약 마감일", "오늘까지 FA 계약을 체결할 수 있습니다. 개막일부터 FA 계약이 제한됩니다."),
+                new(SeasonPhase.OpeningDay, FAMarket.DeadlineDate(year).AddDays(1), "정규시즌 개막", "정규시즌이 개막합니다."),
                 new(SeasonPhase.AllStarBreak, new DateTime(year, 7, 15), "올스타 브레이크", "전반기가 종료되고 올스타 휴식기에 들어갑니다."),
                 new(SeasonPhase.TradeDeadline, new DateTime(year, 7, 31), "트레이드 마감일", "오늘까지 국내 선수 트레이드를 확정할 수 있습니다."),
                 new(SeasonPhase.ExpandedRoster, new DateTime(year, 8, 25), "확대 엔트리", "정규시즌 막바지 확대 엔트리를 운영합니다."),
                 new(SeasonPhase.Draft, DraftMarket.EventDate(year), "신인 드래프트", "다음 시즌 신인 선수 11라운드 지명을 진행합니다."),
                 new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
-                new(SeasonPhase.StoveLeague, new DateTime(year, 12, 1), "스토브리그", "FA·트레이드·외국인 계약이 집중되는 스토브리그가 시작됩니다.")
+                new(SeasonPhase.StoveLeague, FAMarket.OpeningDate(year), "스토브리그", "FA 계약 기간이 시작됩니다. 다음 해 3월 24일까지 FA 계약을 체결할 수 있습니다.")
             };
         }
 
@@ -995,7 +997,7 @@ namespace BaseballDynasty
                 0.355f, 0.40f, ShowForeignPlayerMarket, true);
             AddMarketCard(main.transform, "트레이드", "9개 상대 구단과 선수 교환", "단장 협상과 구단별 전력 보강 목표를 반영합니다.", 0.675f, 0.40f, OpenTradeMarket, true);
 
-            AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "보호선수 지정과 타 구단 영입 경쟁을 진행합니다.", 0.035f, 0.13f, OpenFAMarket, true);
+            AddMarketCard(main.transform, "FA 시장", "보상 등급과 장기계약 협상", "FA 계약 기간: 12월 1일~다음 해 3월 24일", 0.035f, 0.13f, OpenFAMarket, true);
             AddMarketCard(main.transform, "신인 드래프트", "10개 구단 / 11라운드", "200명의 유망주를 관찰하고 지명 및 계약합니다.", 0.355f, 0.13f, OpenDraftMarket, true);
             AddMarketCard(main.transform, "상대 구단 운영", "9개 경쟁 구단의 운영 동향", "전략·재정·재계약 포기·영입·구단 간 트레이드를 확인합니다.", 0.675f, 0.13f, OpenRivalCenter, true);
         }
