@@ -14,6 +14,56 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Player Popularity")]
+    public static void RunPlayerPopularity()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        var date = new DateTime(season.Year, 3, 25);
+        var own = s.League.Clubs[0]; var rival = s.League.Clubs[1];
+        var good = own.Roster.FirstTeam.First(p => !p.IsPitcher);
+        var poor = rival.Roster.FirstTeam.First(p => !p.IsPitcher);
+        float before = PlayerPopularity.Score(good), poorBefore = PlayerPopularity.Score(poor);
+        Check(good.Popularity == null || Near(before, good.Popularity.Score), "read does not mutate");
+        var game = new BallGame { Date = date, Away = own, Home = rival, AwayRuns = 6, HomeRuns = 0 };
+        game.AwayBatters.Add(new BattingLine { Player = good, Position = "DH", PA = 4, AB = 4, H = 3, HR = 2, RBI = 5, R = 3 });
+        game.HomeBatters.Add(new BattingLine { Player = poor, Position = "DH", PA = 4, AB = 4, K = 4 });
+        PlayerPopularity.ApplyGame(game);
+        Check(PlayerPopularity.Score(good) > before && PlayerPopularity.Score(poor) < poorBefore, "performance changes popularity");
+        Check(good.Popularity.LastReason == "수훈선수" && game.PopularitySettled, "match honor and settlement");
+        float after = PlayerPopularity.Score(good);
+        PlayerPopularity.ApplyGame(game);
+        Check(Near(after, PlayerPopularity.Score(good)), "no duplicate popularity");
+        PlayerPopularity.ApplyGame(new BallGame { Date = date, Away = own, Home = rival, Forfeit = true });
+        Check(Near(after, PlayerPopularity.Score(good)), "no forfeit rewards");
+        var ordinary = new PlayerData { Name = "일반", ContractYears = 1, Popularity = new PlayerPopularityData { Score = 50, Peak = 50 } };
+        var star = new PlayerData { Name = "스타", ContractYears = 1, SpecialSkills = PlayerSpecialSkill.Superstar, Popularity = new PlayerPopularityData { Score = 50, Peak = 50 } };
+        PlayerPopularity.Change(ordinary, 2, date, "수상"); PlayerPopularity.Change(star, 2, date, "수상");
+        Check(PlayerPopularity.Score(star) > PlayerPopularity.Score(ordinary), "superstar gains faster");
+        PlayerPopularity.Change(star, 1000, date, "수상");
+        Check(Near(PlayerPopularity.Score(star),100) && Near(PlayerPopularity.Peak(star),100),"popularity upper bound");
+        var roster = new RosterData();
+        roster.FirstTeam.Add(star);
+        Check(PlayerPopularity.MerchandiseMultiplier(roster) > 1 && PlayerPopularity.AttendanceBonus(roster) > 0,"star revenue");
+        roster.FirstTeam.Clear(); roster.SecondTeam.Add(star);
+        Check(Near(PlayerPopularity.MerchandiseMultiplier(roster),1),"reserve players do not change first-team merchandise");
+        PlayerPopularity.Change(star,-1000,date,"감소");
+        Check(Near(PlayerPopularity.Score(star),0) && Near(PlayerPopularity.Peak(star),100), "lower bound and peak");
+        var april=new DateTime(season.Year,4,1);
+        season.Schedule.Clear(); game.Played=true; season.Schedule.Add(game);
+        // The game itself is below the existing monthly MVP eligibility threshold.
+        var saved = GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
+        var loaded = saved.League.Clubs[0].Roster.FirstTeam.First(p => p.JerseyNumber == good.JerseyNumber);
+        Check(Near(PlayerPopularity.Score(loaded),PlayerPopularity.Score(good)) && Near(PlayerPopularity.Peak(loaded),PlayerPopularity.Peak(good)) &&
+            loaded.Popularity.LastReason == good.Popularity.LastReason && saved.League.Current.Schedule[0].PopularitySettled,"popularity saved with identity and game flag");
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV30ForTest(s));
+        var old=legacy.League.Clubs[0].Roster.FirstTeam.First(p=>p.JerseyNumber==good.JerseyNumber);
+        Check(old.Popularity==null && !legacy.League.Current.Schedule[0].PopularitySettled && Near(PlayerPopularity.Score(old),before),"v30 migration deterministic baseline without fabricated history");
+        PlayerPopularity.AdvanceCalendar(s.League,date,april);
+        Check(PlayerPopularity.Score(good)<after && good.Popularity.LastChangeDate==april,"monthly fame decay");
+        Debug.Log("Individual popularity, game honors, superstar, revenue, decay, save and legacy migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Player Honors and Interviews")]
     public static void RunPlayerHonors()
     {

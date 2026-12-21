@@ -46,7 +46,7 @@ namespace BaseballDynasty
             "팀이 뒤질 때 주요 능력 +4", "경기 전 순위가 더 높은 팀 상대 주요 능력 +4",
             "상대 1·2선발이 실제 투구할 때 컨택·파워·선구안 +5",
             "라이벌 강도 45 이상인 상대 팀과 경기 시 주요 능력 +4",
-            "타격 시 파워 +7", "7회 이후 2점차 이내 주요 능력 +5",
+            "타격 시 파워 +7", "7회 이후 2점차 이내 주요 능력 +5 / 인기도 상승량 +30%",
             "실제 수비 위치에 따라 외야 추가 진루 억제, 내야 병살, 포수 도루 저지 강화",
             "타격 시 컨택 +5·선구안 +2", "9회 이후 1~3점 리드에서 구원 등판 시 구위·제구 +7"
         };
@@ -290,6 +290,7 @@ namespace BaseballDynasty
         public int JerseyNumber;
         public bool Retired;
         public PlayerPsychology Psychology;
+        public PlayerPopularityData Popularity;
         public string Name;
         public int Age;
         public PlayerType Type;
@@ -459,6 +460,185 @@ namespace BaseballDynasty
 
             return string.Join("\n", notes);
         }
+    }
+
+    // Public fan recognition: independent of scouting grades and actual ability.
+    [Serializable]
+    public sealed class PlayerPopularityData
+    {
+        public float Score, Peak, LastChange;
+        public DateTime LastChangeDate, LastMajorAppearance;
+        public string LastReason;
+    }
+
+    public static class PlayerPopularity
+    {
+        private static float Clamp(float v, float min, float max) => Math.Max(min, Math.Min(max, v));
+        private static float Initial(PlayerData p)
+        {
+            int hash = GameRandom.StableHash((p.Name ?? "") + "|" + (p.Nationality ?? ""));
+            float variation = (uint)hash % 9 - 4f;
+            float experience = Math.Min(25f, Math.Max(0, p.ServiceSeasons) * 2.5f);
+            float salary = Math.Min(27f, (float)Math.Sqrt(Math.Max(0f, p.SalaryEok)) * 7f);
+            float draft = p.DraftOverall > 0 && p.DraftOverall <= 10 ? 6f : 0f;
+            return Clamp(12f + variation + experience + salary + draft +
+                (p.IsForeignPlayer ? 4f : 0f) + (PlayerSkillRules.Has(p, PlayerSpecialSkill.Superstar) ? 8f : 0f), 5f, 78f);
+        }
+        public static float Score(PlayerData p) => p.Popularity?.Score ?? Initial(p);
+        public static float Peak(PlayerData p) => p.Popularity?.Peak ?? Initial(p);
+        public static string Label(float score) => score >= 90 ? "전국구 슈퍼스타" : score >= 75 ? "리그 스타" :
+            score >= 60 ? "구단 간판" : score >= 45 ? "인기 선수" : score >= 25 ? "인지도 상승" : "신인·낮은 인지도";
+        public static string Display(PlayerData p) => Score(p).ToString("0.0") + " / 100 · " + Label(Score(p));
+        public static PlayerPopularityData Ensure(PlayerData p)
+        {
+            if (p.Popularity == null)
+            {
+                float initial = Initial(p);
+                p.Popularity = new PlayerPopularityData { Score = initial, Peak = initial, LastReason = "초기 인지도" };
+            }
+            return p.Popularity;
+        }
+
+        public static void Change(PlayerData p, float delta, DateTime date, string reason)
+        {
+            if (p == null || p.Retired || delta == 0f) return;
+            var data = Ensure(p);
+            if (delta > 0)
+            {
+                delta *= 1f - .004f * data.Score;
+                if (PlayerSkillRules.Has(p, PlayerSpecialSkill.Superstar)) delta *= 1.3f;
+            }
+            float next = Clamp(data.Score + delta, 0f, 100f);
+            if (Math.Abs(next - data.Score) < .0001f) return;
+            data.LastChange = next - data.Score;
+            data.Score = next;
+            data.Peak = Math.Max(data.Peak, next);
+            data.LastChangeDate = date;
+            data.LastReason = reason;
+        }
+
+        // Called once after the game's box score and business settlement, before standings
+        // aggregation. The flag prevents duplicate rewards when the same game is revisited.
+        public static void ApplyGame(BallGame game)
+        {
+            if (game == null || game.PopularitySettled) return;
+            game.PopularitySettled = true;
+            if (game.Forfeit) return;
+            var deltas = new Dictionary<PlayerData, float>();
+            void Add(PlayerData p, float delta)
+            {
+                if (p == null || p.Retired) return;
+                var data = Ensure(p);
+                if (!game.IsFutures) data.LastMajorAppearance = game.Date;
+                deltas.TryGetValue(p, out float prior);
+                deltas[p] = prior + delta;
+            }
+            foreach (var b in game.AwayBatters.Concat(game.HomeBatters))
+            {
+                if (b.PA == 0 && b.FieldingOuts == 0 && b.R == 0 && b.SB == 0) continue;
+                float defense = (b.Defense?.RangeRuns ?? 0f) + (b.Defense?.SecondaryRuns ?? 0f);
+                float value = (b.WeightedOnBase - .32f) * b.PA * .13f + b.HR * .08f + b.RBI * .014f +
+                    b.SB * .025f - b.CS * .025f + defense * .035f;
+                Add(b.Player, Clamp(value, -.18f, .40f));
+            }
+            foreach (var p in game.AwayPitchers.Concat(game.HomePitchers))
+            {
+                if (p.Pitches == 0 && p.Outs == 0 && p.R == 0) continue;
+                float value = (.155f * p.Outs - p.R) * .10f + p.K * .009f + p.W * .08f +
+                    p.Saves * .09f + p.Holds * .04f - p.L * .035f;
+                Add(p.Player, Clamp(value, -.25f, .40f));
+            }
+            var honor = game.IsFutures ? null : PlayerHonors.MatchResolved(game);
+            float exposure = game.IsFutures ? .15f : game.PostseasonStage != -1 ? 1.6f : 1f;
+            foreach (var pair in deltas)
+            {
+                bool standout = honor?.Player == pair.Key;
+                Change(pair.Key, (Clamp(pair.Value, -.30f, .50f) + (standout ? .16f : 0f)) * exposure,
+                    game.Date, standout ? "수훈선수" : game.IsFutures ? "퓨처스 경기" :
+                    game.PostseasonStage != -1 ? "포스트시즌 경기" : "정규시즌 경기");
+            }
+        }
+
+        public static bool Active(PlayerData p) => p != null && !p.Retired && p.ContractYears > 0;
+        public static void InitializeRosters(LeagueSimulation league)
+        {
+            foreach (var club in league.Clubs)
+                foreach (var p in club.Roster.FirstTeam.Concat(club.Roster.SecondTeam))
+                    if (Active(p)) Ensure(p);
+        }
+
+        // Dates are processed before any games on that day. This avoids different results
+        // between advancing by one game and advancing across multiple days.
+        public static void AdvanceCalendar(LeagueSimulation league, DateTime from, DateTime to)
+        {
+            if (from >= to) return;
+            var dates = new SortedSet<DateTime>();
+            for (var d = new DateTime(from.Year, from.Month, 1).AddMonths(1); d <= to; d = d.AddMonths(1)) dates.Add(d);
+            for (int year = from.Year; year <= to.Year; year++)
+            {
+                var allstar = PlayerHonors.AllStarDate(year);
+                if (from < allstar && allstar <= to) dates.Add(allstar);
+            }
+            foreach (var date in dates)
+            {
+                league.Business?.AdvanceTo(date);
+                if (date.Day == 1)
+                {
+                    var previous = date.AddMonths(-1);
+                    var players = league.Clubs.SelectMany(c => c.Roster.FirstTeam.Concat(c.Roster.SecondTeam)).Where(Active).Distinct();
+                    foreach (var p in players)
+                    {
+                        var data = Ensure(p);
+                        bool inSeason = previous.Month >= 3 && previous.Month <= 10;
+                        float fade = MilitaryRules.IsServing(p) ? 1.1f :
+                            !inSeason ? .30f : data.LastMajorAppearance >= previous ? .20f : .85f;
+                        Change(p, -fade, date, "월간 인지도 유지·감소");
+                    }
+                    var season = league.Seasons.FirstOrDefault(s => s.Year == previous.Year);
+                    var mvp = PlayerHonors.Monthly(season, previous.Month, date);
+                    if (mvp != null) Change(mvp.Player, 3.5f, date, "월간 MVP");
+                }
+                else
+                {
+                    var season = league.Seasons.FirstOrDefault(s => s.Year == date.Year);
+                    foreach (var star in PlayerHonors.AllStars(season, date)) Change(star.Player, 2.5f, date, "올스타 선정");
+                }
+            }
+        }
+
+        public static void AwardSeason(LeagueSeason season, DateTime date)
+        {
+            if (season.Awards == null) return;
+            // Don't stack every statistical title: the most prestigious award plus
+            // a small multiple-title bonus is enough.
+            foreach (var group in season.Awards.Awards.SelectMany(a => a.Winners.Select(w => (Player: w.Player, Category: a.Category)))
+                .Where(a => a.Player != null).GroupBy(a => a.Player))
+            {
+                float Weight(string category) => category == "정규시즌 MVP" ? 8f : category == "신인상" ? 5f :
+                    category.StartsWith("골든글러브", StringComparison.Ordinal) ? 3.5f : 2f;
+                var best = group.OrderByDescending(a => Weight(a.Category)).First();
+                Change(group.Key, Weight(best.Category) + Math.Min(2f, (group.Count() - 1) * .5f), date, best.Category);
+            }
+        }
+
+        public static float StarStrength(RosterData roster)
+        {
+            // Top three eligible first-team players: a single marketable star matters,
+            // but adding a full roster of stars can't multiply finances without limit.
+            if (roster == null) return 0f;
+            float a = 0, b = 0, c = 0;
+            foreach (var p in roster.FirstTeam)
+            {
+                if (!Active(p) || MilitaryRules.IsServing(p)) continue;
+                float score = Score(p);
+                if (score > a) { c = b; b = a; a = score; }
+                else if (score > b) { c = b; b = score; }
+                else if (score > c) c = score;
+            }
+            return Clamp((.5f * a + .3f * b + .2f * c - 40f) / 60f, 0f, 1f);
+        }
+        public static float MerchandiseMultiplier(RosterData roster) => 1f + .40f * StarStrength(roster);
+        public static float AttendanceBonus(RosterData roster) => .05f * StarStrength(roster);
     }
 
     public sealed class RosterData

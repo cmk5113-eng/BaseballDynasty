@@ -137,6 +137,7 @@ namespace BaseballDynasty
                 case 6: sorted = ByNumber(players, p => ScoutingStars.Get(_session, p, quality).Current, _rosterDescending); break;
                 case 7: sorted = ByNumber(players, p => ScoutingStars.Get(_session, p, quality).Potential, _rosterDescending); break;
                 case 8: sorted = ByNumber(players, p => RosterGames(p), _rosterDescending); break;
+                case 9: sorted = ByNumber(players, p => PlayerPopularity.Score(p), _rosterDescending); break;
                 default: sorted = ByNumber(players, p => p.JerseyNumber, _rosterDescending); break;
             }
             return sorted.ToList();

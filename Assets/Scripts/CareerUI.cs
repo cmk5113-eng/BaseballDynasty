@@ -198,7 +198,7 @@ namespace BaseballDynasty
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.Career);
             TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + " · 통산 ~WAR " + careerWar.ToString("0.00"), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
             TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / 현역·미계약" : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
-                "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate), 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
+                "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate) + "  ·  인기도 " + PlayerPopularity.Score(player).ToString("0.0") + " / 100 (최고 " + PlayerPopularity.Peak(player).ToString("0.0") + ")", 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
             AddMetricCard(dialog.transform, futures ? "2군 통산" : "1군 통산", totals.Seasons + "시즌", totals.Played ? totals.FirstYear + " ~ " + totals.LastYear : "경기 기록 없음", 0.035f, 0.70f, 0.245f, 0.84f);
             AddMetricCard(dialog.transform, "통산 경기", totals.Games + "G", player.IsPitcher ? "이닝 " + totals.Pitching.IP : "타석 " + totals.Batting.PA, 0.26f, 0.70f, 0.46f, 0.84f);
             AddMetricCard(dialog.transform, player.IsPitcher ? "통산 승리 / SV" : "통산 안타 / HR",

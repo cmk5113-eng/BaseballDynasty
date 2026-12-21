@@ -20,6 +20,8 @@ namespace BaseballDynasty
         private readonly bool[] _leagueStatDescending = { true, false, true, false };
         private int _fieldingSort = 7;
         private bool _fieldingDescending = true;
+        private int _popularitySort = 3;
+        private bool _popularityDescending = true;
 
         private void OpenLeague()
         {
@@ -96,8 +98,8 @@ namespace BaseballDynasty
             else if (group == 1) { tabs = new[] { _viewFutures ? "권역 순위" : "정규시즌 팀 순위" }; indices = new[] { 0 }; }
             else if (group == 2)
             {
-                tabs = _viewFutures ? new[] { "타자 기록", "투수 기록", "수비 기록", "유망주", "WAR 순위" } : new[] { "타자 기록", "투수 기록", "수비 기록", "WAR 순위" };
-                indices = _viewFutures ? new[] { 2, 3, 9, 4, 8 } : new[] { 2, 3, 9, 8 };
+                tabs = _viewFutures ? new[] { "타자 기록", "투수 기록", "수비 기록", "유망주", "WAR 순위" } : new[] { "타자 기록", "투수 기록", "수비 기록", "WAR 순위", "인기 순위" };
+                indices = _viewFutures ? new[] { 2, 3, 9, 4, 8 } : new[] { 2, 3, 9, 8, 11 };
             }
             else
             {
@@ -126,6 +128,7 @@ namespace BaseballDynasty
             else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
             else if (_leagueTab == 8) DrawWarRanking(main.transform, season);
             else if (_leagueTab == 9) DrawFieldingRanking(main.transform, season);
+            else if (_leagueTab == 11) DrawPopularityRanking(main.transform);
             else if (_viewFutures) DrawFuturesProspects(main.transform, season);
             else if (_leagueTab == 4) DrawPlayoff(main.transform, season);
             else if (_leagueTab == 5) DrawAwards(main.transform, season);
@@ -363,6 +366,44 @@ namespace BaseballDynasty
                 9 => pa ? (double?)analytics.WrcPlus(b) : null,
                 10 => LeagueWarModel.HasBatting(r) ? (double?)war.BattingWar(r) : null, _ => null
             };
+        }
+
+        private void DrawPopularityRanking(Transform parent)
+        {
+            RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
+                new Vector2(.035f,.66f), new Vector2(.19f,.718f), Vector2.zero,Vector2.zero,
+                () => { _leagueOwnOnly = !_leagueOwnOnly; ShowLeague(); });
+            TradeLabel(parent, _session.Calendar.CurrentDate.ToString("yyyy.MM.dd") + " 현재 · 현역 1·2군 · 기량과 별개 · 100점 만점", 20, _muted, .20f,.66f,.965f,.718f);
+            var pool = _session.League.Clubs.Where(c => !_leagueOwnOnly || c.Id == 0)
+                .SelectMany(c => c.Roster.FirstTeam.Concat(c.Roster.SecondTeam).Distinct()
+                    .Where(PlayerPopularity.Active).Select(p => (Club: c, Player: p))).ToList();
+            var ranks = pool.OrderByDescending(x => PlayerPopularity.Score(x.Player)).ThenBy(x => x.Player.Name)
+                .Select((x,i) => (Player: x.Player, Rank: i + 1)).ToDictionary(x => x.Player, x => x.Rank);
+            IEnumerable<(LeagueClub Club, PlayerData Player)> sorted =
+                _popularitySort == 0 ? ByNumber(pool, x => ranks[x.Player], _popularityDescending) :
+                _popularitySort == 1 ? ByText(pool, x => x.Player.Name, _popularityDescending) :
+                _popularitySort == 2 ? ByText(pool, x => LeagueName(x.Club), _popularityDescending) :
+                _popularitySort == 4 ? ByNumber(pool, x => PlayerPopularity.Peak(x.Player), _popularityDescending) :
+                _popularitySort == 5 ? ByNumber(pool, x => x.Player.Popularity?.LastChange, _popularityDescending) :
+                ByNumber(pool, x => PlayerPopularity.Score(x.Player), _popularityDescending);
+            var rows = sorted.ToList();
+            string[] headers = { "순위", "선수", "구단", "인기도", "최고", "최근 변동", "" };
+            float[] bounds = { 0,.07f,.25f,.42f,.55f,.65f,.77f,1f };
+            var content = LeagueTable(parent,headers,bounds,rows.Count,.65f,next =>
+            {
+                ChangeSort(ref _popularitySort,ref _popularityDescending,next,next >= 3);
+                ShowLeague();
+            },_popularitySort,_popularityDescending);
+            for(int i=0;i<rows.Count;i++)
+            {
+                var x=rows[i]; var p=x.Player;
+                bool futures = !x.Club.Roster.FirstTeam.Contains(p);
+                LeagueColumns(LeagueRow(content,i,x.Club.Id==0,()=>ShowCareerPlayer(p,futures)).transform,
+                    new[]{ranks[p].ToString(),p.Name,LeagueName(x.Club) + (futures ? " (2군)" : ""),
+                        PlayerPopularity.Score(p).ToString("0.0"),PlayerPopularity.Peak(p).ToString("0.0"),
+                        p.Popularity?.LastChangeDate > DateTime.MinValue ? p.Popularity.LastChange.ToString("+0.00;-0.00;0.00") : "-",
+                        PlayerPopularity.Label(PlayerPopularity.Score(p))},bounds);
+            }
         }
 
         private void DrawWarRanking(Transform parent, LeagueSeason season)

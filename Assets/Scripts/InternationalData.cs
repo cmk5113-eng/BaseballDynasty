@@ -230,6 +230,7 @@ namespace BaseballDynasty
                 {
                     var p=selected.Player;
                     AwardSelection(selected,kind,t.Rank,date);
+                    PlayerPopularity.Change(p, t.Rank == 1 ? 4.5f : t.Rank <= 3 ? 3.5f : 2f, date, Name(kind) + " 국가대표");
                     if(selected.ExemptionGranted){exemptions++;if(selected.ClubId==0)ownExemptions++;}
                     p.TrainingFatigue=Math.Min(100f,p.TrainingFatigue+12f);
                     var mood=ClubhouseData.Profile(p);mood.Morale=Math.Min(100f,mood.Morale+(t.Rank==1?6f:2f));

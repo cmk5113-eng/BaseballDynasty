@@ -73,7 +73,12 @@ namespace BaseballDynasty
         }
         public static PlayerHonor Match(BallGame game)
         {
-            if (game == null || !game.Played || game.Forfeit) return null;
+            return game == null || !game.Played ? null : MatchResolved(game);
+        }
+
+        internal static PlayerHonor MatchResolved(BallGame game)
+        {
+            if (game == null || game.Forfeit) return null;
             int winningId = game.AwayRuns == game.HomeRuns ? -1 : game.AwayRuns > game.HomeRuns ? game.Away.Id : game.Home.Id;
             var best = ChampionshipAwards.Collect(new[] { game }).Values
                 .Where(r => r.Player != null && (r.Batting.PA > 0 || r.Batting.R > 0 || r.Batting.SB > 0 || r.Pitching.Outs > 0 || r.Pitching.Pitches > 0)

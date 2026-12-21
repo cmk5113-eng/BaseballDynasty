@@ -281,7 +281,8 @@ namespace BaseballDynasty
         {
             month.FansEnd = club.FanCount; month.PopularityEnd = club.Popularity; month.LoyaltyEnd = club.Loyalty;
         }
-        private static float BaseMerchandise(ClubBusiness club) => 0.55f + club.FanCount / 250000f + club.Loyalty * 0.004f;
+        private float BaseMerchandise(ClubBusiness club) => (0.55f + club.FanCount / 250000f + club.Loyalty * 0.004f)
+            * PlayerPopularity.MerchandiseMultiplier(_league.Clubs[club.ClubId].Roster);
 
         public void AdvanceTo(DateTime until)
         {
@@ -350,11 +351,13 @@ namespace BaseballDynasty
                 if (FanPolicy == FanStrategy.Digital) demand += .015f;
             }
             demand += RivalryData.DemandBonus(_league,home.ClubId,away.ClubId,game.Date);
+            demand += PlayerPopularity.AttendanceBonus(game.Home.Roster) + .4f * PlayerPopularity.AttendanceBonus(game.Away.Roster);
             float referencePrice = 13000f * LeagueEconomy.RevenueIndex(game.Date.Year);
             float elasticity = price > referencePrice ? 1.15f : 0.65f;
             demand *= (float)Math.Pow(referencePrice / Math.Max(1, price), elasticity);
             int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));
             float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
+            merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster);
             if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
             return new MatchBusinessRecord {
                 Attendance = fans, Capacity = capacity, AverageTicketWon = price,

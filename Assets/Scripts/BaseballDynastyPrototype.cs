@@ -1977,8 +1977,8 @@ namespace BaseballDynasty
             var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
                 new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
 
-            string[] columns = { "#", "선수", "POS", "나이", "투타", "연봉", "종합", "잠재", "경기" };
-            float[] bounds = { 0, .055f, .23f, .30f, .37f, .45f, .55f, .73f, .91f, 1f };
+            string[] columns = { "#", "선수", "POS", "나이", "투타", "연봉", "종합", "잠재", "경기", "인기도" };
+            float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
             SortColumns(header.transform, columns, bounds, _rosterSort, _rosterDescending, index =>
             {
                 ChangeSort(ref _rosterSort, ref _rosterDescending, index, index >= 5);
@@ -2007,12 +2007,12 @@ namespace BaseballDynasty
             if (blank != null)
                 blank.text = "";
 
-            float[] bounds = { 0, .055f, .23f, .30f, .37f, .45f, .55f, .73f, .91f, 1f };
+            float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
             LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + player.Name,
-                player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, player.SalaryLabel, "", "", RosterGames(player).ToString() }, bounds);
+                player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, player.SalaryLabel, "", "", RosterGames(player).ToString(), PlayerPopularity.Score(player).ToString("0.0") }, bounds);
             var rating = ScoutingStars.Get(_session, player);
-            DrawScoutStars(row.transform, rating.Current, .56f, .14f, .72f, .86f);
-            DrawScoutStars(row.transform, rating.Potential, .74f, .14f, .90f, .86f);
+            DrawScoutStars(row.transform, rating.Current, .505f, .14f, .645f, .86f);
+            DrawScoutStars(row.transform, rating.Potential, .655f, .14f, .795f, .86f);
 
         }
 
@@ -2093,6 +2093,8 @@ namespace BaseballDynasty
             string body =
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  " + (player.ContractYears <= 0 ? "계약 만료 · 미계약" : "계약 " + player.ContractYears + "년") +
+                "\n인기도: " + PlayerPopularity.Display(player) + " · 최고 " + PlayerPopularity.Peak(player).ToString("0.0") +
+                (player.Popularity?.LastChangeDate > DateTime.MinValue ? "\n최근 변동 " + player.Popularity.LastChangeDate.ToString("MM.dd") + " " + player.Popularity.LastChange.ToString("+0.00;-0.00;0.00") + " · " + player.Popularity.LastReason : "") +
                 "\n병역: " + MilitaryRules.Label(player) +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년" + "\n대표팀 FA 잔여 포상 " + player.NationalFAPoints + "일") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +

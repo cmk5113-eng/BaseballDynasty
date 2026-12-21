@@ -181,6 +181,7 @@ namespace BaseballDynasty
                 if (series.Stage == 3)
                 {
                     Champion = series.Winner;
+                    if (series.Mvp?.Player != null) PlayerPopularity.Change(series.Mvp.Player, 7f, game.Date, "한국시리즈 MVP");
                     RunnerUp = series.Winner == series.Higher ? series.Lower : series.Higher;
                     report.Champion = Champion;
                     break;

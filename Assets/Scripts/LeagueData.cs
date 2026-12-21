@@ -136,6 +136,7 @@ namespace BaseballDynasty
         public LeagueClub Away, Home;
         public int AwayRuns, HomeRuns;
         public bool Played;
+        public bool PopularitySettled;
         public bool Forfeit;
         public bool IsFutures;
         public int PostseasonStage = -1;
@@ -360,6 +361,14 @@ namespace BaseballDynasty
         public LeagueAdvanceReport Advance(DateTime from, DateTime to)
         {
             var report = new LeagueAdvanceReport { From = from, To = to };
+            PlayerPopularity.InitializeRosters(this);
+            DateTime popularityCursor = from;
+            void AdvancePopularity(DateTime date)
+            {
+                if (date <= popularityCursor) return;
+                PlayerPopularity.AdvanceCalendar(this, popularityCursor, date);
+                popularityCursor = date;
+            }
             while (true)
             {
                 // 날짜순으로 두 리그를 함께 진행한다. 같은 날에는 1군을 우선 처리한다.
@@ -367,6 +376,7 @@ namespace BaseballDynasty
                     .Where(g => !g.Played && g.Date < to).OrderBy(g => g.Date).ThenBy(g => g.IsFutures ? 1 : 0).ToList();
                 foreach (var game in pending)
                 {
+                    AdvancePopularity(game.Date);
                     SimulateAndRecord(game, game.IsFutures ? 12 : 11);
                     if (game.IsFutures)
                     {
@@ -391,10 +401,14 @@ namespace BaseballDynasty
                 {
                     if (Current.Postseason == null) Current.Postseason = new PostseasonBracket(Current);
                     // 경기 엔진은 공유하되 정규시즌 기록과 포스트시즌 기록은 분리한다.
-                    Current.Postseason.AdvanceUntil(to, SimulateAndRecord, report);
+                    Current.Postseason.AdvanceUntil(to, (game, innings) => { AdvancePopularity(game.Date); SimulateAndRecord(game, innings); }, report);
                     if (Current.Awards == null && to >= new DateTime(Current.Year, 11, 20))
                     {
+                        var awardsDate = new DateTime(Current.Year, 11, 20);
+                        AdvancePopularity(awardsDate);
+                        Business?.AdvanceTo(awardsDate);
                         Current.Awards = new ChampionshipAwards(Current, Seasons);
+                        PlayerPopularity.AwardSeason(Current, awardsDate);
                         report.AwardsPublished = true;
                     }
                 }
@@ -403,6 +417,7 @@ namespace BaseballDynasty
                 Futures.StartSeason(Current.Year);
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear(); _lastGame.Clear();
             }
+            AdvancePopularity(to);
             Injuries?.AdvanceTo(to);
             Business?.AdvanceTo(to);
             if (report.OwnGames > 0) LatestReport = report;
@@ -670,7 +685,7 @@ namespace BaseballDynasty
         private void SimulateAndRecord(BallGame game, int maxInnings)
         {
             Injuries?.AdvanceTo(game.Date.AddDays(1));
-            if (!game.IsFutures) Business?.AdvanceTo(game.Date);
+            Business?.AdvanceTo(game.Date);
             Simulate(game, maxInnings);
             if (!game.Forfeit)
             {
@@ -678,6 +693,7 @@ namespace BaseballDynasty
                 foreach (var arm in game.AwayPitchers.Concat(game.HomePitchers)) _lastGame[arm.Player] = game.Date;
             }
             if (!game.IsFutures) Business?.RecordGame(game);
+            PlayerPopularity.ApplyGame(game);
             ClubhouseData.RecordGame(game, Injuries);
             Injuries?.RecordGame(game);
         }
