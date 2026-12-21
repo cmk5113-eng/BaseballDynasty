@@ -334,6 +334,18 @@ namespace BaseballDynasty
             var outfield = byPosition["OF"].OrderByDescending(s => Value(s, woba, era)).ThenBy(s => s.Player.Name).Take(3).ToList();
             for (int i = 0; i < 3; i++)
                 AddSingle("골든글러브 · 외야 " + (i + 1), i < outfield.Count ? outfield[i] : null);
+            // In-game defensive award: actual recorded position opportunities, not overall batting ability.
+            foreach(var pos in new[]{"C","1B","2B","3B","SS","LF","CF","RF"})
+            {
+                var eligible=all.Where(r=>r.FieldingByPosition!=null&&r.FieldingByPosition.ContainsKey(pos)&&
+                    r.PositionOuts.TryGetValue(pos,out int n)&&n>=900&&r.FieldingByPosition[pos].Chances+r.FieldingByPosition[pos].SecondaryChances>=40);
+                var winner=eligible.OrderByDescending(r=>r.FieldingByPosition[pos].RangeRuns+r.FieldingByPosition[pos].SecondaryRuns).
+                    ThenByDescending(r=>r.PositionOuts[pos]).ThenBy(r=>r.Player.Name).FirstOrDefault();
+                var award=new SeasonAward{Category="수비상 · "+pos,Record=winner==null?"규정 미충족":
+                    "수비 기여 "+(winner.FieldingByPosition[pos].RangeRuns+winner.FieldingByPosition[pos].SecondaryRuns).ToString("+0.0;-0.0;0.0")+"점"};
+                if(winner!=null)award.Winners.Add(winner);
+                Awards.Add(award);
+            }
         }
 
         public void AddSingle(string name, SeasonPlayerRecord winner)

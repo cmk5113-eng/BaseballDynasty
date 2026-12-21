@@ -2093,6 +2093,8 @@ namespace BaseballDynasty
             string body =
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  " + (player.ContractYears <= 0 ? "계약 만료 · 미계약" : "계약 " + player.ContractYears + "년") +
+                "\n야망: " + ContractRules.AmbitionLabel(player) + " · 만족도 " + ContractRules.AmbitionStatus(player) +
+                (player.ContractDetails?.Terms==null?"":"\n계약 세부 조건: "+ContractRules.TermsText(player.ContractDetails.Terms)) +
                 "\n인기도: " + PlayerPopularity.Display(player) + " · 최고 " + PlayerPopularity.Peak(player).ToString("0.0") +
                 (player.Popularity?.LastChangeDate > DateTime.MinValue ? "\n최근 변동 " + player.Popularity.LastChangeDate.ToString("MM.dd") + " " + player.Popularity.LastChange.ToString("+0.00;-0.00;0.00") + " · " + player.Popularity.LastReason : "") +
                 "\n구단 소속: " + TeamCulture.Tenure(player,_session.Calendar.CurrentDate).ToString("0.0") + "년" +
@@ -2159,14 +2161,16 @@ namespace BaseballDynasty
                 new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.045f, 0.84f), new Vector2(0.39f, 0.95f), Vector2.zero, Vector2.zero);
+                new Vector2(0.045f, 0.84f), new Vector2(0.30f, 0.95f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(dialog.transform, "심리 / 면담", _panel2, _white,
-                new Vector2(0.40f, 0.855f), new Vector2(0.57f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player, returnToList: returnToList));
+                new Vector2(0.31f, 0.855f), new Vector2(0.46f, 0.94f), Vector2.zero, Vector2.zero, () => ShowClubhousePlayer(player, returnToList: returnToList));
             RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
-                new Vector2(0.58f, 0.855f), new Vector2(0.74f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
+                new Vector2(0.47f, 0.855f), new Vector2(0.62f, 0.94f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
-                new Vector2(.75f, .855f), new Vector2(.955f, .94f), Vector2.zero, Vector2.zero,
+                new Vector2(.63f, .855f), new Vector2(.79f, .94f), Vector2.zero, Vector2.zero,
                 () => ShowRecentPlayerGames(player, 0, RememberModalScroll(() => ShowPlayerDetail(player, returnToList))));
+            RuntimeUI.Button(dialog.transform,"계약",_panel2,_white,new Vector2(.80f,.855f),new Vector2(.955f,.94f),Vector2.zero,Vector2.zero,
+                ()=>ShowPlayerContract(player,RememberModalScroll(()=>ShowPlayerDetail(player,returnToList))));
             var rating = ScoutingStars.Get(_session, player);
             TradeLabel(dialog.transform, "종합 기량", 20, _muted, .06f, .76f, .22f, .83f);
             DrawScoutStars(dialog.transform, rating.Current, .22f, .76f, .48f, .83f);

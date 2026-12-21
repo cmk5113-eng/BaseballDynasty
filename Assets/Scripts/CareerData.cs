@@ -222,6 +222,7 @@ namespace BaseballDynasty
             if (error != null) return error;
             if (!league.Clubs[clubId].Roster.ReserveRetiredNumber(number)) return "등번호 상태가 변경되었습니다.";
             JerseyHonors.Add(new JerseyHonor { Player = p, ClubId = clubId, Number = number, Date = date });
+            if (ContractRules.Ambition(p)==PlayerAmbitionKind.RetiredNumber) { var ambition=ContractRules.EnsureAmbition(p); ambition.Achieved=true; ambition.Satisfaction=100f; ambition.LastReport="영구결번 목표 달성"; }
             return null;
         }
 

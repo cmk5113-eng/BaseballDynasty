@@ -144,13 +144,19 @@ namespace BaseballDynasty
                 }));
             auto.interactable = pending.Any(p => !p.IsForeignPlayer);
             RuntimeUI.Button(dialog.transform, "협상 이력", _panel2, _white,
-                new Vector2(0.34f, 0.035f), new Vector2(0.59f, 0.12f), Vector2.zero, Vector2.zero, ShowSalaryOfferHistory);
+                new Vector2(0.32f, 0.035f), new Vector2(0.52f, 0.12f), Vector2.zero, Vector2.zero, ShowSalaryOfferHistory);
+            RuntimeUI.Button(dialog.transform,"연장 옵션",_panel2,_white,new Vector2(.54f,.035f),new Vector2(.75f,.12f),Vector2.zero,Vector2.zero,ShowContractOptionCenter);
             RuntimeUI.Button(dialog.transform, "운영 메뉴", _panel2, _white,
                 new Vector2(0.77f, 0.035f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
 
+        private PlayerData _renewalTermsPlayer;
+        private ContractTerms _renewalTerms;
+        private float? _renewalSalaryDraft;
+
         private void ShowPlayerRenewal(PlayerData player, string message = null, Action returnToList = null)
         {
+            if(_renewalTermsPlayer!=player){_renewalTermsPlayer=player;_renewalTerms=new ContractTerms();_renewalSalaryDraft=null;}
             var management = _session.RosterManagement;
             if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { (returnToList ?? (Action)ShowRenewalList)(); return; }
             var dialog = RosterDialog("PlayerRenewal", 0.17f, 0.10f);
@@ -163,12 +169,12 @@ namespace BaseballDynasty
                 : "기존 " + player.SalaryLabel + " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일";
             TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · " + requested,
                 foreign ? 20 : 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
+            TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 야망 " + ContractRules.AmbitionLabel(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
                 (quote.Rejections >= 3 ? "희망 조건만 수락" : "단장 및 구단주 협상력에 따라 조정 가능"),
                 22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.48f, 0.64f, true);
             var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.42f), new Vector2(0.48f, 0.54f), Vector2.zero, Vector2.zero);
-            input.text = (quote.Rejections > 0 ? quote.CounterEok : quote.AskingEok).ToString("0.00", CultureInfo.InvariantCulture);
+            input.text = (_renewalSalaryDraft ?? (quote.Rejections > 0 ? quote.CounterEok : quote.AskingEok)).ToString("0.00", CultureInfo.InvariantCulture);
             InputField bonusInput = null;
             if (foreign)
             {
@@ -184,6 +190,12 @@ namespace BaseballDynasty
                     (!foreign || (float.TryParse(bonusInput.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out bonus) &&
                         !float.IsNaN(bonus) && !float.IsInfinity(bonus) && bonus >= 0f && bonus <= 1000f));
             }
+            if(!foreign) RuntimeUI.Button(dialog.transform,"계약 세부 조건",_panel2,_white,new Vector2(.51f,.55f),new Vector2(.95f,.64f),Vector2.zero,Vector2.zero,()=>
+            {
+                if(!ReadOffer(out float amount,out _)){ShowPlayerRenewal(player,"유효한 연봉을 먼저 입력하세요.",returnToList);return;}
+                _renewalSalaryDraft=amount;
+                ShowContractTermsEditor(player,_renewalTerms,amount,0f,1,t=>{_renewalTerms=t;ShowPlayerRenewal(player,null,returnToList);},()=>ShowPlayerRenewal(player,null,returnToList));
+            });
             var preview = TradeLabel(dialog.transform, "", 20, _muted, foreign ? 0.05f : 0.51f, foreign ? 0.28f : 0.39f, 0.95f, foreign ? 0.42f : 0.55f);
             Action update = () =>
             {
@@ -201,7 +213,7 @@ namespace BaseballDynasty
                     return;
                 }
                 float total = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) - (player.ContractYears > 0 ? player.SalaryEok : 0f) + amount;
-                preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n선수단 연봉 예상 " + ExactEok(total);
+                preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n세부 성과급 연 " + ExactEok(_renewalTerms?.IncentiveTotal??0f) + " / " + ContractRules.ExtensionLabel(_renewalTerms?.Extension??ContractExtensionKind.None);
             };
             input.onValueChanged.AddListener(_ => update());
             if (foreign) bonusInput.onValueChanged.AddListener(_ => update());
@@ -214,9 +226,11 @@ namespace BaseballDynasty
                     if (!ReadOffer(out float salary, out float bonus))
                     { ShowPlayerRenewal(player, "유효한 계약 조건을 입력하세요.", returnToList); return; }
                     ShowConfirmModal(foreign ? "외국인 재계약 제안" : "연봉 제안", player.Name + " 선수에게 연봉 " + ExactEok(salary) +
-                        (foreign ? "\n계약금 " + ExactEok(bonus) + " · 총액 " + ExactEok(salary + bonus) : "") + "을 제안합니다.", "제안", () =>
+                        (foreign ? "\n계약금 " + ExactEok(bonus) + " · 총액 " + ExactEok(salary + bonus) : "\n"+ContractRules.TermsText(_renewalTerms)) + "을 제안합니다.", "제안", () =>
                     {
-                        string result = management.Renew(player, salary, bonus, RosterNegotiation, _session.Calendar.CurrentDate);
+                        _renewalSalaryDraft=null;
+                        string result = management.Renew(player, salary, bonus, RosterNegotiation, _session.Calendar.CurrentDate, foreign?null:_renewalTerms);
+                        if(result==null){_renewalTermsPlayer=null;_renewalTerms=null;}
                         string saved = AutoSaveReport();
                         if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList); return; }
                         if (player.IsForeignPlayer) RefreshPagePreservingScroll(ShowForeignPlayerMarket);

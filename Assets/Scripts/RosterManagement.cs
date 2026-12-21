@@ -380,6 +380,7 @@ namespace BaseballDynasty
                 float next = AskingSalary(p, season);
                 p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
                 p.SalaryEok = next; p.RenewalPendingSeason = 0; p.AnnualSigningBonusEok = 0f;
+                p.ContractDetails = null; p.FAAnnualOptionEok = 0f;
             }
         }
 
@@ -433,6 +434,7 @@ namespace BaseballDynasty
             float before = p.SalaryEok;
             ApplyForeignRenewal(p, salary, bonus);
             p.AnnualSigningBonusEok = bonus;
+            p.ContractDetails = null; p.FAAnnualOptionEok = 0f;
             if (p.RenewalPendingSeason > date.Year) { p.PriorSeasonSalaryEok = before; p.SalaryEffectiveSeason = p.RenewalPendingSeason; }
             else p.SalaryEffectiveSeason = date.Year;
             p.SalaryEok = salary;
@@ -469,10 +471,13 @@ namespace BaseballDynasty
         }
 
         public string Renew(PlayerData p, float salary, int negotiation, DateTime date) => Renew(p, salary, 0f, negotiation, date);
-        public string Renew(PlayerData p, float salary, float bonus, int negotiation, DateTime date)
+        public string Renew(PlayerData p, float salary, float bonus, int negotiation, DateTime date, ContractTerms terms = null)
         {
             string invalid = RenewalInputProblem(p, salary, bonus, date);
             if (invalid != null) return invalid;
+            invalid = ContractRules.Validate(p,terms,salary,0f,1);
+            if (invalid != null) return invalid;
+            int season = p.RenewalPendingSeason;
             var quote = RenewalQuote(p, negotiation);
             if (!MeetsRenewalQuote(salary, bonus, quote))
             {
@@ -483,6 +488,7 @@ namespace BaseballDynasty
                 return "계약금을 즉시 지급할 현금이 부족합니다.";
             SalaryNegotiations.Record(p, date, salary, quote, "합의", bonus);
             FinishRenewal(p, salary, date, bonus);
+            if(terms!=null) { ContractRules.Apply(p,terms,season,1,0f); History.Last().Detail += " · " + ContractRules.TermsText(terms); }
             if (p.IsForeignPlayer) ReviewOwn(date);
             return null;
         }

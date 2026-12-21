@@ -4,14 +4,400 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
+    public enum PlayerAmbitionKind { BigLeague, Championship, RetiredNumber, PlayingTime, Money }
+    public sealed class PlayerAmbitionState
+    {
+        public PlayerAmbitionKind Kind;
+        public float Satisfaction = 60f;
+        public int LastReviewedSeason;
+        public string LastReport = "시즌 평가 전";
+        public bool Achieved;
+    }
+
+    public enum ContractExtensionKind { None, Club, Player, Mutual, Performance }
+    public enum ContractMetric
+    {
+        Mvp, GoldenGlove, DefenseAward, TitleHolder, Championship, Games, Starts, PlateAppearances,
+        Hits, HomeRuns, Rbi, Runs, StolenBases, Average, Ops, Innings, Wins, Strikeouts, Saves, Holds, Era, Whip
+    }
+    public sealed class ContractIncentive
+    {
+        public ContractMetric Metric;
+        public float Threshold, AmountEok;
+    }
+    public sealed class ContractTerms
+    {
+        public bool StarterPromise, ChampionshipPromise;
+        public ContractExtensionKind Extension;
+        public float ExtensionSalaryEok;
+        public ContractMetric ExtensionMetric = ContractMetric.Games;
+        public float ExtensionThreshold = 90f;
+        public readonly List<ContractIncentive> Incentives = new();
+        public float IncentiveTotal => Incentives.Sum(x => x.AmountEok);
+    }
+    public sealed class ContractYearResult
+    {
+        public int Season;
+        public float PaidEok;
+        public string Report;
+    }
+    public sealed class PlayerContractDetails
+    {
+        public ContractTerms Terms;
+        public int StartSeason, GuaranteedEndSeason, LastSettledSeason;
+        public float BaseOptionEok;
+        public bool ChampionshipAchieved, ExtensionResolved, ExtensionExercised;
+        public int ClubOptionDecision; // 0 undecided, 1 exercise, -1 decline
+        public string ExtensionReport = "";
+        public readonly List<ContractYearResult> Results = new();
+    }
+
+    public static class ContractRules
+    {
+        private static float Clip(float x,float lo,float hi) => Math.Max(lo,Math.Min(hi,x));
+        private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        public static PlayerAmbitionKind Ambition(PlayerData p)
+        {
+            if (p.Ambition != null) return p.Ambition.Kind;
+            int hash=GameRandom.StableHash((p.Name??"")+"|"+(p.Nationality??"")+"|ambition");
+            int[] weights={p.Age<=28?32:12,25, p.Teamwork>=72?27:13, p.Age<=25?36:20,25};
+            int roll=(int)((uint)hash%(uint)weights.Sum());
+            for(int i=0;i<weights.Length;i++){if(roll<weights[i])return (PlayerAmbitionKind)i;roll-=weights[i];}
+            return PlayerAmbitionKind.Money;
+        }
+        public static PlayerAmbitionState EnsureAmbition(PlayerData p) =>
+            p.Ambition ??= new PlayerAmbitionState { Kind=Ambition(p) };
+        public static string AmbitionLabel(PlayerData p) => Ambition(p) switch
+        {
+            PlayerAmbitionKind.BigLeague=>"빅리그 진출", PlayerAmbitionKind.Championship=>"우승",
+            PlayerAmbitionKind.RetiredNumber=>"영구결번", PlayerAmbitionKind.PlayingTime=>"꾸준한 경기 출전", _=>"금전적 보상"
+        };
+        public static string AmbitionStatus(PlayerData p) => p.Ambition?.Achieved == true ? "목표 달성" :
+            ClubhouseData.MoraleLabel(p.Ambition?.Satisfaction ?? 60f);
+        public static string ExtensionLabel(ContractExtensionKind option) => option switch
+        {
+            ContractExtensionKind.Club=>"구단 옵션", ContractExtensionKind.Player=>"선수 옵션",
+            ContractExtensionKind.Mutual=>"상호 옵션", ContractExtensionKind.Performance=>"성과 자동 연장", _=>"없음"
+        };
+        public static string MetricLabel(ContractMetric m) => m switch
+        {
+            ContractMetric.Mvp=>"정규시즌 MVP", ContractMetric.GoldenGlove=>"골든글러브", ContractMetric.DefenseAward=>"수비상",
+            ContractMetric.TitleHolder=>"개인 타이틀", ContractMetric.Championship=>"한국시리즈 우승",
+            ContractMetric.Games=>"출장 경기", ContractMetric.Starts=>"선발 등판", ContractMetric.PlateAppearances=>"타석",
+            ContractMetric.Hits=>"안타", ContractMetric.HomeRuns=>"홈런", ContractMetric.Rbi=>"타점", ContractMetric.Runs=>"득점",
+            ContractMetric.StolenBases=>"도루", ContractMetric.Average=>"타율", ContractMetric.Ops=>"OPS",
+            ContractMetric.Innings=>"투구 이닝", ContractMetric.Wins=>"승리", ContractMetric.Strikeouts=>"탈삼진",
+            ContractMetric.Saves=>"세이브", ContractMetric.Holds=>"홀드", ContractMetric.Era=>"ERA", ContractMetric.Whip=>"WHIP", _=>"-"
+        };
+        public static bool IsAward(ContractMetric m) => (int)m <= (int)ContractMetric.Championship;
+        public static bool LowIsBetter(ContractMetric m) => m==ContractMetric.Era||m==ContractMetric.Whip;
+        public static bool Rate(ContractMetric m)=>m==ContractMetric.Average||m==ContractMetric.Ops||LowIsBetter(m);
+        public static float DefaultThreshold(ContractMetric m,PlayerData p) => m switch
+        {
+            ContractMetric.Games=>p.IsPitcher?(p.PrimaryPosition=="SP"?24f:45f):100f,
+            ContractMetric.Starts=>24f,ContractMetric.PlateAppearances=>400f,ContractMetric.Hits=>120f,
+            ContractMetric.HomeRuns=>20f,ContractMetric.Rbi=>70f,ContractMetric.Runs=>70f,ContractMetric.StolenBases=>20f,
+            ContractMetric.Average=>.300f,ContractMetric.Ops=>.800f,ContractMetric.Innings=>150f,ContractMetric.Wins=>10f,
+            ContractMetric.Strikeouts=>100f,ContractMetric.Saves=>20f,ContractMetric.Holds=>20f,ContractMetric.Era=>3.5f,ContractMetric.Whip=>1.2f,_=>0f
+        };
+        public static bool MetricAllowed(PlayerData p, ContractMetric m)
+        {
+            if(!Enum.IsDefined(typeof(ContractMetric),m)) return false;
+            if(m==ContractMetric.DefenseAward) return !p.IsPitcher && p.PrimaryPosition!="DH";
+            if(IsAward(m)||m==ContractMetric.Games) return true;
+            return p.IsPitcher ? m==ContractMetric.Starts||(int)m>=(int)ContractMetric.Innings :
+                (int)m>=(int)ContractMetric.PlateAppearances&&(int)m<=(int)ContractMetric.Ops;
+        }
+        public static ContractMetric[] Metrics(PlayerData p) => ((ContractMetric[])Enum.GetValues(typeof(ContractMetric))).Where(m=>MetricAllowed(p,m)).ToArray();
+        private static float MaxThreshold(ContractMetric m) => m switch
+        {
+            ContractMetric.Games=>144,ContractMetric.Starts=>60,ContractMetric.PlateAppearances=>800,
+            ContractMetric.Hits=>300,ContractMetric.HomeRuns=>100,ContractMetric.Rbi=>250,ContractMetric.Runs=>250,
+            ContractMetric.StolenBases=>150,ContractMetric.Average=>1,ContractMetric.Ops=>5,
+            ContractMetric.Innings=>300,ContractMetric.Wins=>40,ContractMetric.Strikeouts=>400,
+            ContractMetric.Saves=>70,ContractMetric.Holds=>70,ContractMetric.Era=>20,ContractMetric.Whip=>5,_=>0
+        };
+        public static bool ValidMetric(PlayerData p,ContractMetric m,float threshold) => MetricAllowed(p,m)&&Finite(threshold)&&
+            (IsAward(m)?threshold==0f:threshold>0f&&threshold<=MaxThreshold(m)&&(Rate(m)||m==ContractMetric.Innings||threshold==(float)Math.Floor(threshold)));
+        public static string ConditionLabel(ContractMetric m,float threshold) => MetricLabel(m)+(IsAward(m)?" 수상·달성":
+            " "+threshold.ToString(Rate(m)?"0.000":"0.##")+(LowIsBetter(m)?" 이하":" 이상"));
+        public static ContractTerms Clone(ContractTerms t)
+        {
+            if(t==null)return null;
+            var result=new ContractTerms{StarterPromise=t.StarterPromise,ChampionshipPromise=t.ChampionshipPromise,
+                Extension=t.Extension,ExtensionSalaryEok=t.ExtensionSalaryEok,ExtensionMetric=t.ExtensionMetric,ExtensionThreshold=t.ExtensionThreshold};
+            foreach(var x in t.Incentives) result.Incentives.Add(new ContractIncentive{Metric=x.Metric,Threshold=x.Threshold,AmountEok=x.AmountEok});
+            return result;
+        }
+        public static ContractTerms Recommend(PlayerData p,float salary)
+        {
+            var ambition=Ambition(p);
+            var t=new ContractTerms{StarterPromise=ambition==PlayerAmbitionKind.PlayingTime,ChampionshipPromise=ambition==PlayerAmbitionKind.Championship};
+            // AI and the initial counteroffer also use the new terms. Keep the guaranteed
+            // contract primary; the option year and incentive have limited expected value.
+            if(salary>=1f)
+            {
+                var metric=p.IsPitcher?(p.PrimaryPosition=="SP"?ContractMetric.Innings:p.PrimaryPosition=="CP"?ContractMetric.Saves:ContractMetric.Holds):ContractMetric.PlateAppearances;
+                t.Incentives.Add(new ContractIncentive{Metric=metric,Threshold=DefaultThreshold(metric,p),AmountEok=(float)Math.Round(salary*.08f,2)});
+                if(ambition==PlayerAmbitionKind.BigLeague||ambition==PlayerAmbitionKind.Money)t.Extension=ContractExtensionKind.Player;
+                else if(ambition==PlayerAmbitionKind.RetiredNumber)t.Extension=ContractExtensionKind.Mutual;
+                else if(p.Age>=32)t.Extension=ContractExtensionKind.Club;
+                if(t.Extension!=ContractExtensionKind.None)t.ExtensionSalaryEok=salary;
+            }
+            return t;
+        }
+        public static string Validate(PlayerData p,ContractTerms t,float salary,float baseOption,int years)
+        {
+            if(t==null)return null;
+            if(p.IsForeignPlayer)return "외국인 단년 계약은 기존 외국인 총액 규정으로 협상합니다.";
+            if(!Finite(salary)||salary<RosterManagement.MinimumSalaryEok||years<1||years>6||!Finite(baseOption)||baseOption<0f)return "유효하지 않은 기본 계약 조건입니다.";
+            if(t.Incentives.Count>6)return "연간 세부 성과급은 최대 6개까지 설정할 수 있습니다.";
+            foreach(var x in t.Incentives)
+                if(x==null||!ValidMetric(p,x.Metric,x.Threshold)||!Finite(x.AmountEok)||x.AmountEok<=0f)
+                    return "성과급 조건과 금액을 확인하세요. 타율·ERA·WHIP 등은 규정 타석/이닝을 적용합니다.";
+            if(t.Incentives.GroupBy(x=>x.Metric).Any(g=>g.Count()>1))return "동일한 성과급 지표는 하나만 지정할 수 있습니다.";
+            if(baseOption+t.IncentiveTotal>salary+.0001f)return "연간 기본 옵션과 세부 성과급 합계는 연봉 이하여야 합니다.";
+            if(!Enum.IsDefined(typeof(ContractExtensionKind),t.Extension))return "연장 옵션 유형이 잘못되었습니다.";
+            if(t.Extension!=ContractExtensionKind.None)
+            {
+                if(!Finite(t.ExtensionSalaryEok)||t.ExtensionSalaryEok<RosterManagement.MinimumSalaryEok||t.ExtensionSalaryEok>1000f||
+                    baseOption+t.IncentiveTotal>t.ExtensionSalaryEok+.0001f)return "연장 연봉은 0.33~1000억이며 연간 성과급 합계 이상이어야 합니다.";
+                if(t.Extension==ContractExtensionKind.Performance&&!ValidMetric(p,t.ExtensionMetric,t.ExtensionThreshold))
+                    return "자동 연장 성적 기준을 확인하세요.";
+            }
+            return null;
+        }
+        public static string TermsText(ContractTerms t)
+        {
+            if(t==null)return "기본 계약";
+            var parts=new List<string>();
+            if(t.StarterPromise)parts.Add("주전·주요 보직 약속");
+            if(t.ChampionshipPromise)parts.Add("보장 기간 내 우승 약속");
+            if(t.Incentives.Count>0)parts.Add("세부 성과급 "+t.Incentives.Count+"개 / 연 "+t.IncentiveTotal.ToString("0.00")+"억");
+            if(t.Extension!=ContractExtensionKind.None)parts.Add(ExtensionLabel(t.Extension)+" +1년 / "+t.ExtensionSalaryEok.ToString("0.00")+"억"+
+                (t.Extension==ContractExtensionKind.Performance?" ("+ConditionLabel(t.ExtensionMetric,t.ExtensionThreshold)+")":""));
+            return parts.Count==0?"별도 약속 없음":string.Join(" · ",parts);
+        }
+        public static void Apply(PlayerData p,ContractTerms t,int start,int years,float baseOption)
+        {
+            EnsureAmbition(p);
+            p.ContractDetails=t==null?null:new PlayerContractDetails{Terms=Clone(t),StartSeason=start,GuaranteedEndSeason=start+years-1,BaseOptionEok=baseOption};
+            p.FAAnnualOptionEok=baseOption+(t?.IncentiveTotal??0f);
+        }
+        public static bool ActiveDetails(PlayerData p,int year) => p.ContractDetails?.Terms!=null&&p.ContractYears>0&&
+            p.ContractDetails.StartSeason<=year&&year<=p.ContractDetails.GuaranteedEndSeason+(p.ContractDetails.ExtensionExercised?1:0);
+        public static float PreferenceFactor(PlayerData p,FAOffer offer,bool sameClub,bool contender,bool positionNeed)
+        {
+            var t=offer.Terms;
+            float factor=1f;
+            switch(Ambition(p))
+            {
+                case PlayerAmbitionKind.BigLeague:
+                    factor+=offer.Years<=2? .075f:offer.Years>=5?-.075f:0f;
+                    if(t?.Extension==ContractExtensionKind.Player)factor+=.04f;
+                    if(t?.Extension==ContractExtensionKind.Club)factor-=.04f;
+                    break;
+                case PlayerAmbitionKind.Championship:
+                    factor+=(contender? .07f:0f)+(t?.ChampionshipPromise==true? .055f:0f);break;
+                case PlayerAmbitionKind.RetiredNumber:
+                    factor+=(sameClub? .07f:0f)+Math.Min(.05f,(offer.Years-1)*.01f);break;
+                case PlayerAmbitionKind.PlayingTime:
+                    factor+=(positionNeed? .04f:0f)+(t?.StarterPromise==true? .085f:0f);break;
+                case PlayerAmbitionKind.Money:
+                    factor+=.04f*offer.Guaranteed/Math.Max(.33f,offer.Maximum);break;
+            }
+            return Clip(factor,.87f,1.18f);
+        }
+        public static bool WonAward(LeagueSeason season,PlayerData p,ContractMetric m)
+        {
+            if(season?.Awards==null)return false;
+            if(m==ContractMetric.Mvp)return season.Awards.Mvp?.Player==p;
+            return season.Awards.Awards.Any(a=>a.Winners.Any(w=>w.Player==p)&&
+                (m==ContractMetric.GoldenGlove?a.Category.StartsWith("골든글러브",StringComparison.Ordinal):
+                 m==ContractMetric.DefenseAward?a.Category.StartsWith("수비상",StringComparison.Ordinal):
+                 m==ContractMetric.TitleHolder&&TitleCategories.Contains(a.Category)));
+        }
+        private static readonly string[] TitleCategories={"타율","출루율","장타율","안타","홈런","타점","득점","도루","평균자책점","다승","승률","탈삼진","세이브","홀드"};
+        public static float? MetricValue(LeagueSeason season,PlayerData p,int clubId,ContractMetric m)
+        {
+            if(season==null||!season.Complete)return null;
+            var r=season.Record(p);
+            if(m==ContractMetric.Championship)return season.Postseason?.Champion?.Id==clubId&&r!=null&&
+                (r.LastClubId==clubId||r.ClubSplits?.ContainsKey(clubId)==true)?1f:0f;
+            if(IsAward(m))return WonAward(season,p,m)?1f:0f;
+            if(r==null)return null;
+            var b=r.Batting;var a=r.Pitching;
+            return m switch
+            {
+                ContractMetric.Games=>p.IsPitcher?r.PitchingGames:r.BattingGames,ContractMetric.Starts=>a.Starts,
+                ContractMetric.PlateAppearances=>b.PA,ContractMetric.Hits=>b.H,ContractMetric.HomeRuns=>b.HR,
+                ContractMetric.Rbi=>b.RBI,ContractMetric.Runs=>b.R,ContractMetric.StolenBases=>b.SB,
+                ContractMetric.Average=>b.PA>=ChampionshipAwards.QualifiedPA?(float?)b.AVG:null,
+                ContractMetric.Ops=>b.PA>=ChampionshipAwards.QualifiedPA?(float?)b.OPS:null,
+                ContractMetric.Innings=>a.Outs/3f,ContractMetric.Wins=>a.W,ContractMetric.Strikeouts=>a.K,
+                ContractMetric.Saves=>a.Saves,ContractMetric.Holds=>a.Holds,
+                ContractMetric.Era=>a.Outs>=ChampionshipAwards.QualifiedOuts?(float?)a.ERA:null,
+                ContractMetric.Whip=>a.Outs>=ChampionshipAwards.QualifiedOuts?(float?)a.WHIP:null,_=>null
+            };
+        }
+        public static bool Met(LeagueSeason season,PlayerData p,int clubId,ContractMetric m,float threshold)
+        {
+            var value=MetricValue(season,p,clubId,m);
+            return value.HasValue&&(IsAward(m)?value.Value>=1f:LowIsBetter(m)?value.Value<=threshold+.0001f:value.Value>=threshold-.0001f);
+        }
+        public static float Paid(PlayerData p,LeagueSeason season,int year,int clubId)
+        {
+            if(!ActiveDetails(p,year))return 0f;
+            var d=p.ContractDetails;
+            if(season==null||!season.Complete)return 0f;
+            float amount=p.RegistrationSeason==year&&p.RegistrationDays>=RosterManagement.RegistrationDaysPerSeason?d.BaseOptionEok:0f;
+            return amount+d.Terms.Incentives.Where(x=>Met(season,p,clubId,x.Metric,x.Threshold)).Sum(x=>x.AmountEok);
+        }
+        // Actual lineup/rotation usage, ignoring forfeits and unavailable games.
+        public static bool? RoleMet(LeagueSeason season,PlayerData p,int clubId,InjuryData injuries)
+        {
+            if(season==null||!season.Complete||clubId<0)return null;
+            var joined=p.ClubIdentity?.ClubId==clubId?p.ClubIdentity.Joined:default;
+            var games=season.Schedule.Where(g=>g.Played&&!g.Forfeit&&g.Involves(clubId)&&g.Date>=joined&&
+                !MilitaryRules.IsServing(p,g.Date)&&(injuries==null||!injuries.IsUnavailable(p,g.Date))).ToList();
+            if(games.Count<15)return null;
+            int count=0;
+            foreach(var g in games)
+            {
+                bool home=g.Home.Id==clubId;
+                if(p.IsPitcher)
+                {
+                    var arms=home?g.HomePitchers:g.AwayPitchers;
+                    if(arms.Any(a=>a.Player==p&&(p.PrimaryPosition!="SP"||a.Starts>0)))count++;
+                }
+                else
+                {
+                    var bats=home?g.HomeBatters:g.AwayBatters;
+                    if(bats.Any(b=>b.Player==p&&(b.EntryRole=="선발"||b.LineupSlot>0&&b.EntryInning==1)))count++;
+                }
+            }
+            return count>=Math.Ceiling(games.Count*(p.IsPitcher?(p.PrimaryPosition=="SP"? .15f:.27f):.58f));
+        }
+        private static void Mood(PlayerData p,float satisfaction,float unrest,string concern)
+        {
+            var m=ClubhouseData.Profile(p);
+            m.Morale=Clip(m.Morale+satisfaction,0f,100f);m.Unrest=Clip(m.Unrest+unrest,0f,100f);
+            if(unrest>0f&&!string.IsNullOrEmpty(concern))m.Concern=concern;
+            if(m.Unrest>=77f&&m.ManagerTrust<48f&&m.Role!=RoleExpectation.Development)m.TradeRequest=true;
+        }
+        public static void ReviewAmbition(PlayerData p,LeagueSeason season,int clubId,DateTime date,float bonus,InjuryData injuries)
+        {
+            if(season==null||!season.Complete||p.Retired||p.ContractYears<=0||MilitaryRules.IsServing(p,date))return;
+            var s=EnsureAmbition(p);if(s.LastReviewedSeason>=season.Year)return;s.LastReviewedSeason=season.Year;
+            var r=season.Record(p);bool champion=season.Postseason?.Champion?.Id==clubId;
+            bool? satisfied=null;string report="";
+            switch(s.Kind)
+            {
+                case PlayerAmbitionKind.BigLeague:
+                    satisfied=r!=null&&(p.IsPitcher?r.Pitching.Outs>=240&&r.Pitching.ERA<=3.8f||r.Pitching.Saves>=20:r.Batting.PA>=350&&r.Batting.OPS>=.82f);
+                    report=satisfied==true?"해외 진출에 유리한 성적":"빅리그 도전을 위한 성적 부족";
+                    if(p.ContractYears>=4&&p.ContractDetails?.Terms?.Extension!=ContractExtensionKind.Player){satisfied=false;report+=" · 장기 계약에 부담";}
+                    break;
+                case PlayerAmbitionKind.Championship:
+                    satisfied=champion; if(champion)s.Achieved=true;report=champion?"우승 목표 달성":"우승 목표 미달";break;
+                case PlayerAmbitionKind.RetiredNumber:
+                    satisfied=TeamCulture.Tenure(p,date)>=3f&&r!=null&&(p.IsPitcher?r.Pitching.Outs>=90:r.Batting.PA>=150);
+                    report=satisfied==true?"구단 역사에 기여 중":"구단 기록·장기 활약 필요";break;
+                case PlayerAmbitionKind.PlayingTime:
+                    bool? role=RoleMet(season,p,clubId,injuries);
+                    satisfied=role;report=role==true?"기대 출전 충족":role==false?"출전 기회 부족":"부상·기회 표본 부족";break;
+                default:
+                    satisfied=p.SalaryEok+bonus>=RosterManagement.AskingSalary(p,date.Year)*.95f;
+                    report=satisfied==true?"보상 수준 만족":"보상 수준 불만";break;
+            }
+            if(satisfied.HasValue)
+            {
+                s.Satisfaction=Clip(s.Satisfaction+(satisfied.Value?9f:-11f),0f,100f);
+                Mood(p,satisfied.Value?2f:-2.5f,satisfied.Value?-2f:4f,satisfied.Value?"":"야망 · "+report);
+            }
+            s.LastReport=report;
+        }
+
+        public static string Settle(PlayerData p,LeagueSeason season,int clubId,DateTime date,float paid,InjuryData injuries)
+        {
+            if(!ActiveDetails(p,date.Year))return "";
+            var d=p.ContractDetails;if(d.LastSettledSeason>=date.Year)return "";
+            d.LastSettledSeason=date.Year;
+            var lines=new List<string>();
+            if(d.BaseOptionEok>0f)lines.Add("등록 옵션 "+(p.RegistrationSeason==date.Year&&p.RegistrationDays>=RosterManagement.RegistrationDaysPerSeason?"충족":"미충족"));
+            foreach(var x in d.Terms.Incentives)lines.Add(ConditionLabel(x.Metric,x.Threshold)+" "+(Met(season,p,clubId,x.Metric,x.Threshold)?"충족":"미충족"));
+            if(d.Terms.StarterPromise)
+            {
+                var success=RoleMet(season,p,clubId,injuries);
+                lines.Add("주전 약속 "+(success==true?"충족":success==false?"미충족":"표본 부족·유예"));
+                if(success.HasValue)Mood(p,success.Value?3f:-8f,success.Value?-3f:14f,success.Value?"":"계약상 주전 약속 불이행");
+            }
+            if(d.Terms.ChampionshipPromise)
+            {
+                if(season?.Postseason?.Champion?.Id==clubId)d.ChampionshipAchieved=true;
+                if(d.ChampionshipAchieved)lines.Add("우승 약속 충족");
+                else if(p.ContractYears==1&&date.Year==d.GuaranteedEndSeason&&season?.Complete==true)
+                {lines.Add("우승 약속 불이행");Mood(p,-8f,16f,"계약 기간 내 우승 약속 불이행");}
+                else lines.Add("우승 약속 진행 중");
+            }
+            string report=string.Join(" / ",lines);
+            d.Results.Add(new ContractYearResult{Season=date.Year,PaidEok=paid,Report=report});
+            return report;
+        }
+
+        public static string DecisionProblem(PlayerData p,DateTime date)
+        {
+            var d=p.ContractDetails;
+            if(p.IsForeignPlayer||d?.Terms==null||d.ExtensionResolved||
+                (d.Terms.Extension!=ContractExtensionKind.Club&&d.Terms.Extension!=ContractExtensionKind.Mutual))
+                return "구단이 행사할 수 있는 연장 옵션이 없습니다.";
+            if(p.ContractYears!=1||d.GuaranteedEndSeason!=date.Year||date.Month==12)
+                return "보장 계약의 마지막 시즌 종료 전 결정할 수 있습니다.";
+            return null;
+        }
+        public static string Decide(PlayerData p,DateTime date,bool exercise)
+        {
+            string problem=DecisionProblem(p,date);if(problem!=null)return problem;
+            p.ContractDetails.ClubOptionDecision=exercise?1:-1;
+            return null;
+        }
+        public static bool TryExtension(PlayerData p,LeagueSeason season,int clubId,DateTime date,bool own,float aiPayroll,float aiBudget)
+        {
+            var d=p.ContractDetails;
+            if(p.IsForeignPlayer||p.Retired||p.ContractYears!=1||d?.Terms==null||d.ExtensionResolved||
+               d.Terms.Extension==ContractExtensionKind.None||date.Year<d.GuaranteedEndSeason)return false;
+            d.ExtensionResolved=true;
+            float salary=d.Terms.ExtensionSalaryEok;
+            float market=RosterManagement.AskingSalary(p,date.Year+1);
+            bool clubWants=own?d.ClubOptionDecision==1:
+                salary<=market*1.12f&&aiPayroll-p.SalaryEok+salary<=aiBudget;
+            bool playerWants=salary>=market*(Ambition(p)==PlayerAmbitionKind.BigLeague? .98f:.88f)&&
+                (p.Ambition?.Satisfaction??60f)>=30f;
+            bool exercised=d.Terms.Extension switch
+            {
+                ContractExtensionKind.Club=>clubWants,ContractExtensionKind.Player=>playerWants,
+                ContractExtensionKind.Mutual=>clubWants&&playerWants,
+                ContractExtensionKind.Performance=>Met(season,p,clubId,d.Terms.ExtensionMetric,d.Terms.ExtensionThreshold),_=>false
+            };
+            d.ExtensionReport=ExtensionLabel(d.Terms.Extension)+(exercised?" 행사 · 1년 연장":" 미행사 · 보장 계약 종료");
+            if(!exercised)return false;
+            d.ExtensionExercised=true;
+            p.PriorSeasonSalaryEok=p.SalaryEok;p.SalaryEffectiveSeason=date.Year+1;p.SalaryEok=salary;
+            p.ContractYears=1;p.RenewalPendingSeason=0;p.AnnualSigningBonusEok=0f;
+            return true;
+        }
+    }
+
     public sealed class FAOffer
     {
         public int Years;
         public float SalaryEok;
         public float BonusEok;
         public float OptionEok;
+        public ContractTerms Terms;
+        public float AnnualOptions => OptionEok + (Terms?.IncentiveTotal ?? 0f);
         public float Guaranteed => Years * SalaryEok + BonusEok;
-        public float Maximum => Guaranteed + Years * OptionEok;
+        public float Maximum => Guaranteed + Years * AnnualOptions + (Terms != null && Terms.Extension != ContractExtensionKind.None ? Terms.ExtensionSalaryEok + AnnualOptions : 0f);
     }
 
     public sealed class FACandidate
@@ -118,7 +504,8 @@ namespace BaseballDynasty
         private static float Ability(PlayerData p) => p.IsPitcher
             ? (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f
             : (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
-        private static float PaidOption(PlayerData p, int year) =>
+        private static float PaidOption(PlayerData p, int year, LeagueSeason season, int clubId) =>
+            p.ContractDetails != null ? ContractRules.Paid(p,season,year,clubId) :
             p.FAAnnualOptionEok > 0f && p.RegistrationSeason == year &&
             p.RegistrationDays >= RosterManagement.RegistrationDaysPerSeason && Ability(p) >= 68f ? p.FAAnnualOptionEok : 0f;
         private static float Round(float x) => (float)Math.Round(x, 1);
@@ -126,7 +513,8 @@ namespace BaseballDynasty
         private static bool IsRanked(PlayerData p) => !p.IsForeignPlayer && p.FAContractsSigned == 0;
         public string OriginName(FACandidate c, string ownName) => c.IsOwn ? ownName : c.Origin.Name;
         public static string OfferText(FAOffer offer) => offer.Years + "년 / 연봉 " + offer.SalaryEok.ToString("0.0") +
-            "억 / 계약금 " + offer.BonusEok.ToString("0.0") + "억 / 연간 옵션 " + offer.OptionEok.ToString("0.0") + "억";
+            "억 / 계약금 " + offer.BonusEok.ToString("0.0") + "억 / 연간 옵션 최대 " + offer.AnnualOptions.ToString("0.0") + "억" +
+            (offer.Terms == null ? "" : " · " + ContractRules.TermsText(offer.Terms));
 
         public static string FirstGrade(int local, int overall)
         {
@@ -163,7 +551,9 @@ namespace BaseballDynasty
                 float wageIndex = LeagueEconomy.SalaryIndex(WindowYear);
                 float annual = Round(Math.Max(0.8f * wageIndex, p.SalaryEok * 0.8f + Math.Max(0f, Ability(p) - 55f) * 0.20f * wageIndex));
                 int years = p.Age >= 35 ? 2 : p.Age >= 32 ? 3 : 4;
-                var offer = new FAOffer { Years = years, SalaryEok = annual, BonusEok = Round(annual * years * 0.32f), OptionEok = Round(annual * 0.15f) };
+                ContractRules.EnsureAmbition(p);
+                if (ContractRules.Ambition(p) == PlayerAmbitionKind.BigLeague && p.Age <= 31) years = Math.Min(2,years);
+                var offer = new FAOffer { Years = years, SalaryEok = annual, BonusEok = Round(annual * years * 0.32f), OptionEok = Round(annual * 0.15f), Terms = ContractRules.Recommend(p,annual) };
                 var preferences = new[] { "보장액 우선", "장기 계약", "원소속 선호", "즉시전력 대우" };
                 int style = (p.Teamwork + p.Age + p.Professionalism) % preferences.Length;
                 Candidates.Add(new FACandidate { Player = p, Origin = item.Club, Grade = grade, PreviousSalaryEok = p.SalaryEok,
@@ -268,6 +658,8 @@ namespace BaseballDynasty
                 !Finite(offer.OptionEok) || offer.SalaryEok < RosterManagement.MinimumSalaryEok || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
                 offer.OptionEok < 0f || offer.OptionEok > offer.SalaryEok)
                 return "계약은 1~6년, 연봉 0.33억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
+            string termsProblem = ContractRules.Validate(c.Player,offer.Terms,offer.SalaryEok,offer.OptionEok,offer.Years);
+            if (termsProblem != null) return termsProblem;
             if (buyer != null && PendingCompensations.Any(p => p.Buyer == buyer)) return "기존 FA 보상 확정 후 다음 FA를 영입할 수 있습니다.";
             if (buyer != c.Origin)
             {
@@ -284,19 +676,30 @@ namespace BaseballDynasty
             if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
                 return "보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다.";
             if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
-            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.OptionEok - (compensation.Player?.SalaryEok ?? 0f)
+            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.AnnualOptions - (compensation.Player?.SalaryEok ?? 0f)
                 > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
             return null;
         }
 
         private float Score(FACandidate c, TradeClub buyer, FAOffer offer)
         {
-            float score = offer.Guaranteed + offer.Years * offer.OptionEok * PlayerAgent.OptionWeight(c.Player);
+            float score = offer.Guaranteed + offer.Years * offer.AnnualOptions * PlayerAgent.OptionWeight(c.Player);
+            if (offer.Terms != null && offer.Terms.Extension != ContractExtensionKind.None)
+            {
+                float expected = offer.Terms.Extension == ContractExtensionKind.Player ? .45f : offer.Terms.Extension == ContractExtensionKind.Club ? .12f : .25f;
+                score += Math.Min(offer.Terms.ExtensionSalaryEok, offer.SalaryEok * 1.4f) * expected;
+            }
             if (c.Preference == "장기 계약") score *= 1f + 0.035f * (offer.Years - 1);
             if (c.Preference == "보장액 우선") score += offer.BonusEok * 0.12f;
             if (c.Preference == "원소속 선호" && buyer == c.Origin) score *= 1.12f;
             if (c.Preference == "즉시전력 대우" && buyer != null && buyer.PriorityPosition == c.Player.PrimaryPosition) score *= 1.10f;
-            return score;
+            var league = _finance.DifficultySession?.League;
+            int id = buyer == null ? 0 : league?.Clubs.FirstOrDefault(x=>x.Rival==buyer)?.Id ?? -1;
+            var ranked = league?.LastCompleted?.Ranked();
+            bool contender = ranked != null && ranked.Take(4).Any(x=>x.Club.Id==id);
+            bool need = buyer != null ? buyer.PriorityPosition == c.Player.PrimaryPosition :
+                Roster(buyer).FirstTeam.Count(p=>p.PrimaryPosition==c.Player.PrimaryPosition) <= 1;
+            return score * ContractRules.PreferenceFactor(c.Player,offer,buyer==c.Origin,contender,need);
         }
 
         public FABid BestRivalBid(DateTime date, FACandidate c)
@@ -313,8 +716,11 @@ namespace BaseballDynasty
                     Years = c.Asking.Years,
                     SalaryEok = Round(c.Asking.SalaryEok * interest),
                     BonusEok = Round(c.Asking.BonusEok * interest),
-                    OptionEok = c.Asking.OptionEok
+                    OptionEok = c.Asking.OptionEok,
+                    Terms = ContractRules.Clone(c.Asking.Terms)
                 };
+                if(offer.Terms!=null&&offer.Terms.Extension!=ContractExtensionKind.None)
+                    offer.Terms.ExtensionSalaryEok=Math.Max(RosterManagement.MinimumSalaryEok,Round(offer.Terms.ExtensionSalaryEok*interest));
                 if (Validate(c, club, offer, RecommendedProtection(c, club)) != null) continue;
                 float score = Score(c, club, offer);
                 if (score > bestScore) { bestScore = score; best = new FABid { Club = club, Offer = offer }; }
@@ -390,7 +796,7 @@ namespace BaseballDynasty
             p.PriorSeasonSalaryEok = 0f;
             p.AnnualSigningBonusEok = offer.BonusEok / offer.Years;
             p.SalaryEok = offer.SalaryEok;
-            p.FAAnnualOptionEok = offer.OptionEok;
+            ContractRules.Apply(p,offer.Terms,WindowYear,offer.Years,offer.OptionEok);
             p.FAProtectionExemptSeason = WindowYear;
             Roster(buyer).AddToFirstTeam(p);
             Candidates.Remove(c);
@@ -413,13 +819,16 @@ namespace BaseballDynasty
                 _ownAcquisitions = 0; _rivalAcquisitions.Clear();
                 var newlyEligible = new List<(PlayerData Player, TradeClub Club)>();
                 float ownOptions = 0f;
+                var season = league?.Seasons.FirstOrDefault(x=>x.Year==date.Year);
                 foreach (var club in Teams())
                 {
                     var roster = Roster(club);
+                    int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
+                    var paidOptions = Players(roster).Distinct().ToDictionary(p=>p,p=>!p.IsForeignPlayer && !MilitaryRules.IsServing(p,date) && p.ContractYears>0 && p.SalaryEffectiveSeason<=date.Year ? PaidOption(p,date.Year,season,clubId) : 0f);
                     // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
                     roster.DomesticCapSettledSeason = date.Year;
                     roster.DomesticCapSettledEok = Players(roster).Where(p => FinanceData.DomesticCapEligible(p, date.Year))
-                        .Select(p => FinanceData.DomesticCapAmount(p, date.Year) + PaidOption(p, date.Year))
+                        .Select(p => FinanceData.DomesticCapAmount(p, date.Year) + paidOptions[p])
                         .OrderByDescending(amount => amount).Take(40).Sum();
                     // First, second and subsequent consecutive foreign soft-cap violations.
                     int excess = Math.Max(0, ForeignPlayerMarket.UsedUsd(roster, date.Year, false) -
@@ -431,10 +840,10 @@ namespace BaseballDynasty
                         ChangeCash(club, -fine);
                         if (club == null) _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, fine, "외국인 샐러리캡 초과 제재금");
                     }
-                    int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
                     foreach (var p in Players(roster).ToList())
                     {
-                        if (p.DraftEntrySeason > date.Year) continue;
+                        if (p.DraftEntrySeason > date.Year || p.SalaryEffectiveSeason > date.Year) continue;
+                        ContractRules.ReviewAmbition(p,season,clubId,date,paidOptions[p],league?.Injuries);
                         if (p.IsForeignPlayer)
                         {
                             // Every foreign (including Asian-quota) contract is for one season.
@@ -455,21 +864,32 @@ namespace BaseballDynasty
                         }
                         if (MilitaryRules.IsServing(p, date))
                         {
+                            if(p.ContractDetails!=null && p.ContractDetails.StartSeason<=date.Year && p.ContractYears>0) p.ContractDetails.GuaranteedEndSeason++;
                             p.Age++;
                             RosterManagement.CreditRegistrationSeason(p, date.Year);
                             continue; // preserve the remaining contract and registration record during service
                         }
-                        float paid = PaidOption(p, date.Year);
+                        float paid = paidOptions[p];
+                        string contractReport=ContractRules.Settle(p,season,clubId,date,paid,league?.Injuries);
+                        if (!string.IsNullOrEmpty(contractReport) && club == null)
+                            History.Add(new FARecord{Date=date,Headline=p.Name+" 계약 성과 정산",Detail=ownName+" · "+contractReport+" / 지급 "+paid.ToString("0.00")+"억"});
                         ChangeCash(club, -paid);
                         if (club == null)
                         {
                             ownOptions += paid;
-                            _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, paid, "FA 성과급 · " + p.Name);
+                            _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, paid, "선수 계약 성과급 · " + p.Name);
                         }
                         p.FARankingSalaryHistory.Add(p.SalaryEok + paid);
                         if (p.FARankingSalaryHistory.Count > 3) p.FARankingSalaryHistory.RemoveAt(0);
                         p.Age++;
                         RosterManagement.CreditRegistrationSeason(p, date.Year);
+                        if (ContractRules.TryExtension(p,season,clubId,date,club==null,club==null?0f:Payroll(club),club?.PayrollBudgetEok??0f))
+                        {
+                            History.Add(new FARecord{Date=date,Headline=p.Name+" 연장 옵션 행사",Detail=(club==null?ownName:club.Name)+" · "+p.ContractDetails.ExtensionReport+" / 연봉 "+p.SalaryEok.ToString("0.00")+"억"});
+                            continue;
+                        }
+                        if (p.ContractYears==1 && p.ContractDetails?.ExtensionResolved==true && !p.ContractDetails.ExtensionExercised && club==null)
+                            History.Add(new FARecord{Date=date,Headline=p.Name+" 연장 옵션 종료",Detail=ownName+" · "+p.ContractDetails.ExtensionReport});
                         p.ContractYears = Math.Max(0, p.ContractYears - 1);
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
@@ -513,7 +933,7 @@ namespace BaseballDynasty
                     limit--;
                 }
             }
-            int signed = History.Count - before;
+            int signed = date.Month == 12 ? 0 : History.Count - before;
             return close + (signed > 0 ? "\n\nAI 구단 FA 계약 " + signed + "건 체결 (FA 거래 내역에서 확인)" : "") +
                 (PendingCompensations.Count > 0 ? "\nFA 보상 직접 선택 대기 " + PendingCompensations.Count + "건 (선수수급 → FA 시장)" : "");
         }

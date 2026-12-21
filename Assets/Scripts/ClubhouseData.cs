@@ -538,6 +538,7 @@ namespace BaseballDynasty
                 foreach (var p in RosterManagement.Players(team.Roster).Where(p => !p.Retired))
                 {
                     var m = Profile(p);
+                    ContractRules.EnsureAmbition(p);
                     bool first = team.Roster.FirstTeam.Contains(p);
                     if (m.ClubId != team.Id)
                     {

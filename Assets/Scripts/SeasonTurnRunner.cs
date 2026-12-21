@@ -74,6 +74,12 @@ namespace BaseballDynasty
             s.Clubhouse.CaptureRosters(s, previousDate);
             var milestone = s.Calendar.AdvanceThrough(planned.Date);
             var leagueReport = s.League.Advance(previousDate, milestone.Date);
+            var optionReminder = new DateTime(milestone.Date.Year,11,20);
+            if(previousDate<optionReminder && milestone.Date>=optionReminder)
+            {
+                var pending=RosterManagement.Players(s.Roster).Where(p=>ContractRules.DecisionProblem(p,optionReminder)==null&&p.ContractDetails.ClubOptionDecision==0).ToList();
+                if(pending.Count>0)s.Newsroom.Publish(optionReminder,NewsCategory.Club,"계약 연장 옵션 결정 필요",pending.Count+"명: "+string.Join(", ",pending.Take(6).Select(p=>p.Name))+" · 11월 30일까지 연봉 협상 > 연장 옵션에서 결정하세요.",0,true);
+            }
             var completedFacilities = s.Facilities.AdvanceTo(milestone.Date);
             s.Business.Own.Capacity = s.Facilities.StadiumCapacityAt(milestone.Date);
             var venue = s.Facilities.VenueAt(milestone.Date);

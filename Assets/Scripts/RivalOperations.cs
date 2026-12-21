@@ -306,7 +306,7 @@ namespace BaseballDynasty
             var p = c.Candidate.Player;
             club.CashEok -= c.Salary * .2f;
             p.SalaryEok = c.Salary; p.PriorSeasonSalaryEok = 0f; p.SalaryEffectiveSeason = date.Year;
-            p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
+            p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f; p.ContractDetails = null;
             p.AnnualSigningBonusEok = c.Salary * .2f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트라이아웃 영입";
             club.Roster.AddToSecondTeam(p); s.Tryouts.Supply.MarkSigned(p, date); s.Tryouts.Remove(c.Candidate);
@@ -331,7 +331,7 @@ namespace BaseballDynasty
             club.CashEok -= ForeignPlayerMarket.UsdToEok(c.Bonus);
             p.SalaryEok = ForeignPlayerMarket.UsdToEok(c.Total - c.Bonus);
             p.SalaryEffectiveSeason = date.Year; p.PriorSeasonSalaryEok = 0f;
-            p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
+            p.ContractYears = 1; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f; p.ContractDetails = null;
             p.IsForeignPlayer = true; p.IsAsianQuota = c.Candidate.IsAsianQuota; p.ForeignContractTotalUsd = c.Total;
             p.ForeignRenewals = 0; p.ForeignAsianRenewalLimitUsd = 0; p.AnnualSigningBonusEok = 0f;
             p.SalaryEffectiveSeason = ForeignPlayerMarket.ContractSeason(date);

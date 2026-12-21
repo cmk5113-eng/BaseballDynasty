@@ -14,6 +14,66 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Contract Terms and Ambitions")]
+    public static void RunContractTerms()
+    {
+        var s=new GameSession();
+        var p=s.Roster.FirstTeam.First(x=>!x.IsPitcher&& !x.IsForeignPlayer);
+        var season=s.League.Current; int year=season.Year;
+        var date=new DateTime(year,12,1);
+        p.MilitaryState=MilitaryDuty.Completed;p.PrimaryPosition="CF";p.SalaryEok=10f;p.SalaryEffectiveSeason=year;p.ContractYears=1;p.RenewalPendingSeason=0;
+        p.RegistrationSeason=year;p.RegistrationDays=145;
+        p.Ambition=new PlayerAmbitionState{Kind=PlayerAmbitionKind.PlayingTime,Satisfaction=60};
+        season.Schedule.Clear();
+        var record=new SeasonPlayerRecord{Player=p,BattingGames=110,LastClubId=0};
+        record.Batting.Player=p;record.Batting.PA=500;record.Batting.AB=450;record.Batting.H=150;record.Batting.HR=30;
+        record.Batting.RBI=90;record.Batting.R=80;record.PositionOuts["CF"]=2000;
+        record.FieldingByPosition=new System.Collections.Generic.Dictionary<string,FieldingLine>{{"CF",new FieldingLine{Chances=180,RangeRuns=14f,SecondaryRuns=3f}}};
+        season.Players[p]=record;
+        var awards=new ChampionshipAwards(season,s.League.Seasons);
+        typeof(LeagueSeason).GetProperty(nameof(LeagueSeason.Awards)).SetValue(season,awards);
+        Check(ContractRules.Met(season,p,0,ContractMetric.HomeRuns,30)&&!ContractRules.Met(season,p,0,ContractMetric.HomeRuns,31),"classic stat thresholds");
+        Check(ContractRules.Met(season,p,0,ContractMetric.Average,.300f)&&ContractRules.Met(season,p,0,ContractMetric.DefenseAward,0),"qualified batting and defensive award");
+        Check(ContractRules.WonAward(season,p,ContractMetric.Mvp)&&ContractRules.WonAward(season,p,ContractMetric.TitleHolder),"MVP and title incentives");
+        record.Batting.PA=100;
+        Check(!ContractRules.Met(season,p,0,ContractMetric.Average,.300f),"small sample rate excluded");
+        record.Batting.PA=500;
+        var terms=new ContractTerms{StarterPromise=false,ChampionshipPromise=true,Extension=ContractExtensionKind.Performance,ExtensionSalaryEok=11f,ExtensionMetric=ContractMetric.HomeRuns,ExtensionThreshold=25f};
+        terms.Incentives.Add(new ContractIncentive{Metric=ContractMetric.HomeRuns,Threshold=25f,AmountEok=1.5f});
+        terms.Incentives.Add(new ContractIncentive{Metric=ContractMetric.Mvp,Threshold=0f,AmountEok=2f});
+        terms.Incentives.Add(new ContractIncentive{Metric=ContractMetric.DefenseAward,Threshold=0f,AmountEok=1f});
+        terms.Incentives.Add(new ContractIncentive{Metric=ContractMetric.Hits,Threshold=200f,AmountEok=1f});
+        Check(ContractRules.Validate(p,terms,10f,1f,1)==null,"valid detailed offer");
+        var bad=ContractRules.Clone(terms);bad.Incentives.Add(new ContractIncentive{Metric=ContractMetric.HomeRuns,Threshold=10f,AmountEok=1f});
+        Check(ContractRules.Validate(p,bad,10f,1f,1)!=null,"duplicate condition validation");
+        var offer=new FAOffer{Years=1,SalaryEok=10f,OptionEok=1f,Terms=terms};
+        Check(Near(offer.AnnualOptions,6.5f)&&Near(offer.Maximum,34f),"maximum includes optional year and all options");
+        ContractRules.Apply(p,terms,year,1,1f);
+        terms.Incentives.Clear();
+        Check(p.ContractDetails.Terms.Incentives.Count==4,"signed terms cloned");
+        float paid=ContractRules.Paid(p,season,year,0);
+        Check(Near(paid,5.5f),"only achieved clauses paid");
+        float unrest=ClubhouseData.Profile(p).Unrest;
+        ContractRules.Settle(p,season,0,date,paid,null);
+        Check(ClubhouseData.Profile(p).Unrest>unrest&&p.ContractDetails.Results.Count==1,"failed championship promise");
+        ContractRules.Settle(p,season,0,date,paid,null);
+        Check(p.ContractDetails.Results.Count==1,"settlement idempotent");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
+        var rp=restored.Roster.FirstTeam.First(x=>x.JerseyNumber==p.JerseyNumber);
+        Check(rp.Ambition.Kind==PlayerAmbitionKind.PlayingTime&&rp.ContractDetails.Results.Count==1&&
+            Near(rp.ContractDetails.Results[0].PaidEok,paid)&&rp.ContractDetails.Terms.Incentives.Count==4,"contract save roundtrip");
+        var old=GameSaveStore.Decode(GameSaveStore.EncodeV32ForTest(s));
+        var op=old.Roster.FirstTeam.First(x=>x.JerseyNumber==p.JerseyNumber);
+        Check(op.ContractDetails==null&&Near(op.FAAnnualOptionEok,p.FAAnnualOptionEok),"v32 legacy options retained");
+        Check(ContractRules.TryExtension(p,season,0,date,true,0,0)&&p.ContractYears==1&&p.SalaryEffectiveSeason==year+1&&Near(p.SalaryEok,11f),"performance triggered extension");
+        Check(!ContractRules.TryExtension(p,season,0,date,true,0,0),"option consumed once");
+        var clubTerms=new ContractTerms{Extension=ContractExtensionKind.Club,ExtensionSalaryEok=12f};
+        p.ContractYears=1;ContractRules.Apply(p,clubTerms,year,1,0f);
+        Check(ContractRules.Decide(p,new DateTime(year,11,20),true)==null&&ContractRules.TryExtension(p,season,0,date,true,0,0),"manual club option");
+        var f=new PlayerData{IsForeignPlayer=true};Check(ContractRules.Validate(f,clubTerms,10,0,1)!=null,"no foreign multi-year option");
+        Debug.Log("Contract incentives, ambitions, award thresholds, promises, extension options and save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Team Culture and Mentoring")]
     public static void RunTeamCulture()
     {

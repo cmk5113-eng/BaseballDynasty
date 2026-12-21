@@ -108,7 +108,7 @@ namespace BaseballDynasty
         private void BeginFANegotiation(FACandidate c)
         {
             _faCandidate = c;
-            _faDraft = new FAOffer { Years = c.Asking.Years, SalaryEok = c.Asking.SalaryEok, BonusEok = c.Asking.BonusEok, OptionEok = c.Asking.OptionEok };
+            _faDraft = new FAOffer { Years = c.Asking.Years, SalaryEok = c.Asking.SalaryEok, BonusEok = c.Asking.BonusEok, OptionEok = c.Asking.OptionEok, Terms = ContractRules.Clone(c.Asking.Terms) ?? new ContractTerms() };
             _faProtected.Clear();
             if (!c.IsOwn) _faProtected.AddRange(_session.FreeAgents.RecommendedProtection(c));
             ShowFANegotiation();
@@ -140,11 +140,10 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, market.OriginName(c, _session.ClubName) + "  ·  " + c.Player.PrimaryPosition + "  ·  " +
                 c.Player.Age + "세  ·  만료일 " + FAExpiry(c, market) + "  ·  이전 연봉 " + FormatMoney(c.PreviousSalaryEok) + "  ·  " + (injury == null ? eval : injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("M/d")),
                 22, _muted, 0.045f, 0.84f, 0.95f, 0.90f);
-            TradeLabel(dialog.transform, "선호: " + c.Preference + "  /  희망 " + FAMarket.OfferText(c.Asking) +
-                "  /  최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
+            TradeLabel(dialog.transform, "야망: " + ContractRules.AmbitionLabel(c.Player) + " · " + c.Preference + " / 희망 " + c.Asking.Years + "년 · 최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
 
             var bid = market.BestRivalBid(_session.Calendar.CurrentDate, c);
-            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + "의 제안: " + FAMarket.OfferText(bid.Offer);
+            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + " 제안: " + bid.Offer.Years + "년 / 최대 " + FormatMoney(bid.Offer.Maximum);
             TradeLabel(dialog.transform, bidText + "\n특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
                 21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
             TradeLabel(dialog.transform, open ? "계약 조건 제안  (단위: 억 원)" : "희망 계약 조건  (열람 전용 · 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
@@ -152,10 +151,16 @@ namespace BaseballDynasty
             _faYears = FAField(dialog.transform, "계약 기간 (년)", _faDraft.Years.ToString(CultureInfo.InvariantCulture), 0.045f, 0.18f);
             _faSalary = FAField(dialog.transform, "연봉", DecimalText(_faDraft.SalaryEok), 0.245f, 0.22f);
             _faBonus = FAField(dialog.transform, "일시 계약금", DecimalText(_faDraft.BonusEok), 0.485f, 0.22f);
-            _faOption = FAField(dialog.transform, "연간 성과 옵션", DecimalText(_faDraft.OptionEok), 0.725f, 0.23f);
+            _faOption = FAField(dialog.transform, "연 등록 옵션", DecimalText(_faDraft.OptionEok), 0.725f, 0.23f);
             _faFeedback = TradeLabel(dialog.transform, "", 21, _muted, 0.045f, 0.145f, 0.955f, 0.325f);
-            TradeLabel(dialog.transform, "옵션: 시즌 1군 등록 145일 이상 및 기량 평가 B 이상이면 지급 (경기 기록 시스템 전 임시 기준)",
-                19, _muted, 0.045f, 0.325f, 0.955f, 0.41f);
+            TradeLabel(dialog.transform, "등록 145일 기본 옵션 · 세부 성과급 " + _faDraft.Terms.IncentiveTotal.ToString("0.00") + "억 / " + ContractRules.ExtensionLabel(_faDraft.Terms.Extension),
+                19, _muted, 0.045f, 0.325f, 0.69f, 0.41f);
+            RuntimeUI.Button(dialog.transform,"세부 조건",_session.ClubColor,_white,new Vector2(.71f,.33f),new Vector2(.955f,.41f),Vector2.zero,Vector2.zero,()=>
+            {
+                if(!ReadFAOffer())return;
+                ShowContractTermsEditor(c.Player,_faDraft.Terms,_faDraft.SalaryEok,_faDraft.OptionEok,_faDraft.Years,
+                    t=>{_faDraft.Terms=t;ShowFANegotiation();},ShowFANegotiation);
+            }).interactable=open;
             foreach (var field in new[] { _faYears, _faSalary, _faBonus, _faOption })
             {
                 field.interactable = open;
@@ -174,7 +179,7 @@ namespace BaseballDynasty
             UpdateFAPreview();
         }
 
-        private static string DecimalText(float value) => value.ToString("0.0", CultureInfo.InvariantCulture);
+        private static string DecimalText(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
         private static bool ParseFAAmount(string value, out float parsed)
             => float.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out parsed) && !float.IsNaN(parsed) && !float.IsInfinity(parsed);
         private bool ReadFAOffer()
@@ -192,17 +197,19 @@ namespace BaseballDynasty
                 _faFeedback.text = "1~6년, 연봉 0.33억 이상, 계약금 0 이상 및 연봉 이하의 연간 옵션을 입력하세요.";
                 return false;
             }
-            _faDraft = new FAOffer { Years = years, SalaryEok = salary, BonusEok = bonus, OptionEok = option };
+            _faDraft = new FAOffer { Years = years, SalaryEok = salary, BonusEok = bonus, OptionEok = option, Terms = _faDraft.Terms ?? new ContractTerms() };
             return true;
         }
 
         private void UpdateFAPreview()
         {
             if (!ReadFAOffer()) return;
+            string termsProblem=ContractRules.Validate(_faCandidate.Player,_faDraft.Terms,_faDraft.SalaryEok,_faDraft.OptionEok,_faDraft.Years);
+            if(termsProblem!=null){_faFeedback.text=termsProblem;return;}
             var comp = _session.FreeAgents.Compensation(_faCandidate, null, _faProtected);
             int year = _session.FreeAgents.WindowYear;
             float max = _session.Finance.GetDomesticCapPayroll(_session.Roster, year, true, comp.Player,
-                _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.OptionEok);
+                _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.AnnualOptions);
             float limit = LeagueEconomy.PayrollThreshold(year);
             _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) +
                 "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
@@ -233,9 +240,180 @@ namespace BaseballDynasty
                     if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
+                    string saved=AutoSaveReport();
                     RefreshPagePreservingScroll(ShowFAMarket);
-                    ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다.", "확인");
+                    ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다." + saved, "확인");
                 });
+        }
+
+        private InputField ContractInput(Transform parent,float value,float left,float bottom,float right,float top,Action<float> update)
+        {
+            var field=RuntimeUI.Input(parent,"값",new Vector2(left,bottom),new Vector2(right,top),Vector2.zero,Vector2.zero);
+            field.text=float.IsNaN(value)?"":value.ToString("0.###",CultureInfo.InvariantCulture);
+            field.onValueChanged.AddListener(v=>
+            {
+                bool valid=float.TryParse(v,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out float n)&&!float.IsNaN(n)&&!float.IsInfinity(n);
+                update(valid?n:float.NaN);
+            });
+            return field;
+        }
+
+        private void ShowContractMetricPicker(PlayerData player,Action<ContractMetric> selected,Action back)
+        {
+            var dialog=RosterDialog("ContractMetricPicker",.17f,.07f);
+            TradeLabel(dialog.transform,"성과 지표 선택",35,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"수상 및 타이틀 · 클래식 스탯 · 투타 유형에 맞는 지표",21,_muted,.035f,.83f,.965f,.905f);
+            var metrics=ContractRules.Metrics(player);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"ContractMetricRows",new Vector2(.035f,.12f),new Vector2(.965f,.81f),Vector2.zero,Vector2.zero,Mathf.Max(500f,metrics.Length*60f));
+            for(int i=0;i<metrics.Length;i++)
+            {
+                var m=metrics[i];float y=-i*60f;
+                RuntimeUI.Button(content,ContractRules.MetricLabel(m),_panel2,_white,new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-55f),new Vector2(0,y),()=>selected(m));
+            }
+            RuntimeUI.Button(dialog.transform,"취소",_panel2,_white,new Vector2(.70f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back);
+        }
+
+        private void ShowContractTermsEditor(PlayerData player,ContractTerms current,float salary,float baseOption,int years,Action<ContractTerms> apply,Action cancel)
+        {
+            var draft=ContractRules.Clone(current)??new ContractTerms();
+            void Draw()
+            {
+                var dialog=RosterDialog("ContractTerms",.095f,.035f);
+                TradeLabel(dialog.transform,player.Name+" · 세부 계약 조건",35,_white,.035f,.925f,.965f,.99f,true);
+                TradeLabel(dialog.transform,"야망 "+ContractRules.AmbitionLabel(player)+" · 연봉 "+ExactEok(salary)+" · 등록 옵션 "+ExactEok(baseOption)+
+                    " · 세부 성과급은 연봉 이하 한도",20,_muted,.035f,.86f,.965f,.92f);
+                RuntimeUI.Button(dialog.transform,"주전 약속: "+(draft.StarterPromise?"수락":"없음"),draft.StarterPromise?_session.ClubColor:_panel2,_white,
+                    new Vector2(.035f,.785f),new Vector2(.48f,.85f),Vector2.zero,Vector2.zero,()=>{draft.StarterPromise=!draft.StarterPromise;Draw();});
+                RuntimeUI.Button(dialog.transform,"계약 기간 내 우승 약속: "+(draft.ChampionshipPromise?"수락":"없음"),draft.ChampionshipPromise?_session.ClubColor:_panel2,_white,
+                    new Vector2(.50f,.785f),new Vector2(.965f,.85f),Vector2.zero,Vector2.zero,()=>{draft.ChampionshipPromise=!draft.ChampionshipPromise;Draw();});
+                RuntimeUI.Button(dialog.transform,"연장: "+ContractRules.ExtensionLabel(draft.Extension),_panel2,_white,
+                    new Vector2(.035f,.71f),new Vector2(.34f,.775f),Vector2.zero,Vector2.zero,()=>
+                    {
+                        draft.Extension=(ContractExtensionKind)(((int)draft.Extension+1)%5);
+                        if(draft.Extension!=ContractExtensionKind.None&&(draft.ExtensionSalaryEok<=0f||float.IsNaN(draft.ExtensionSalaryEok)))draft.ExtensionSalaryEok=salary;
+                        if(draft.Extension==ContractExtensionKind.Performance&&!ContractRules.ValidMetric(player,draft.ExtensionMetric,draft.ExtensionThreshold))
+                        {draft.ExtensionMetric=ContractMetric.Games;draft.ExtensionThreshold=ContractRules.DefaultThreshold(ContractMetric.Games,player);}
+                        Draw();
+                    });
+                if(draft.Extension!=ContractExtensionKind.None)
+                {
+                    TradeLabel(dialog.transform,"+1년 연봉(억)",19,_muted,.35f,.71f,.49f,.775f);
+                    ContractInput(dialog.transform,draft.ExtensionSalaryEok,.49f,.71f,.63f,.775f,v=>draft.ExtensionSalaryEok=v);
+                    if(draft.Extension==ContractExtensionKind.Performance)
+                    {
+                        RuntimeUI.Button(dialog.transform,ContractRules.MetricLabel(draft.ExtensionMetric),_panel2,_white,
+                            new Vector2(.645f,.71f),new Vector2(.83f,.775f),Vector2.zero,Vector2.zero,()=>
+                                ShowContractMetricPicker(player,m=>{draft.ExtensionMetric=m;draft.ExtensionThreshold=ContractRules.DefaultThreshold(m,player);Draw();},Draw));
+                        if(!ContractRules.IsAward(draft.ExtensionMetric))
+                            ContractInput(dialog.transform,draft.ExtensionThreshold,.84f,.71f,.965f,.775f,v=>draft.ExtensionThreshold=v);
+                        else TradeLabel(dialog.transform,"달성",19,_muted,.84f,.71f,.965f,.775f);
+                    }
+                    else TradeLabel(dialog.transform,"최종 보장연도 12월 결산 시 판정",19,_muted,.65f,.71f,.965f,.775f);
+                }
+                TradeLabel(dialog.transform,"매년 성과급 지급 기준",23,_white,.035f,.645f,.42f,.705f,true);
+                TradeLabel(dialog.transform,"수상 / 기준 수치(이상·이하) / 금액(억)",18,_muted,.43f,.645f,.78f,.705f);
+                RuntimeUI.Button(dialog.transform,"+ 성과급",_panel2,_white,new Vector2(.80f,.645f),new Vector2(.965f,.705f),Vector2.zero,Vector2.zero,()=>
+                {
+                    if(draft.Incentives.Count>=6)return;
+                    var unused=ContractRules.Metrics(player).Where(m=>draft.Incentives.All(v=>v.Metric!=m)).ToArray();
+                    if(unused.Length==0)return;
+                    var m=unused[0];draft.Incentives.Add(new ContractIncentive{Metric=m,Threshold=ContractRules.DefaultThreshold(m,player),AmountEok=Math.Max(.01f,Math.Min(1f,salary*.1f))});Draw();
+                }).interactable=draft.Incentives.Count<6;
+                for(int i=0;i<draft.Incentives.Count;i++)
+                {
+                    var clause=draft.Incentives[i];
+                    float top=.635f-i*.073f,bottom=top-.063f;
+                    RuntimeUI.Button(dialog.transform,ContractRules.MetricLabel(clause.Metric),_panel2,_white,new Vector2(.035f,bottom),new Vector2(.32f,top),Vector2.zero,Vector2.zero,()=>
+                        ShowContractMetricPicker(player,m=>{clause.Metric=m;clause.Threshold=ContractRules.DefaultThreshold(m,player);Draw();},Draw));
+                    if(ContractRules.IsAward(clause.Metric))TradeLabel(dialog.transform,"달성",20,_muted,.34f,bottom,.56f,top);
+                    else
+                    {
+                        ContractInput(dialog.transform,clause.Threshold,.34f,bottom,.49f,top,v=>clause.Threshold=v);
+                        TradeLabel(dialog.transform,ContractRules.LowIsBetter(clause.Metric)?"이하":"이상",18,_muted,.50f,bottom,.57f,top);
+                    }
+                    ContractInput(dialog.transform,clause.AmountEok,.59f,bottom,.79f,top,v=>clause.AmountEok=v);
+                    RuntimeUI.Button(dialog.transform,"삭제",_panel2,_white,new Vector2(.81f,bottom),new Vector2(.965f,top),Vector2.zero,Vector2.zero,()=>{draft.Incentives.Remove(clause);Draw();});
+                }
+                var notice=TradeLabel(dialog.transform,"동일 지표 중복 불가 · 비율 성적은 규정 타석/이닝 · 약속 불이행 시 불만 발생",19,_muted,.035f,.105f,.965f,.18f);
+                var save=RuntimeUI.Button(dialog.transform,"조건 적용",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.48f,.095f),Vector2.zero,Vector2.zero,()=>
+                {
+                    var problem=ContractRules.Validate(player,draft,salary,baseOption,years);
+                    if(problem!=null){notice.text=problem;return;}
+                    apply(ContractRules.Clone(draft));
+                });
+                RuntimeUI.Button(dialog.transform,"취소",_panel2,_white,new Vector2(.51f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,cancel);
+            }
+            Draw();
+        }
+
+        private void ShowContractOptionCenter()
+        {
+            var date=_session.Calendar.CurrentDate;
+            var dialog=RosterDialog("ContractOptionCenter",.10f,.06f);
+            TradeLabel(dialog.transform,"계약 연장 옵션 관리",35,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"최종 보장 시즌 종료 전에 구단·상호 옵션 결정 / 12월 1일 결산 / 미결정 구단 옵션은 미행사",20,_muted,.035f,.83f,.965f,.905f);
+            var rows=RosterManagement.Players(_session.Roster).Where(p=>p.ContractDetails?.Terms!=null&&
+                p.ContractDetails.Terms.Extension!=ContractExtensionKind.None&&p.ContractYears>0)
+                .OrderBy(p=>p.ContractDetails.ExtensionResolved).ThenBy(p=>p.ContractYears).ThenBy(p=>p.Name).ToList();
+            float[] bounds={0,.20f,.35f,.55f,.69f,.84f,1f};
+            var content=CareerTable(dialog.transform,new[]{"선수","남은 기간","연장 유형","연장 연봉","결정","기한"},bounds,rows.Count,.81f);
+            for(int i=0;i<rows.Count;i++)
+            {
+                var p=rows[i];var d=p.ContractDetails;
+                LeagueColumns(LeagueRow(content,i,ContractRules.DecisionProblem(p,date)==null,()=>ShowPlayerContract(p,RememberModalScroll(ShowContractOptionCenter))).transform,
+                    new[]{p.Name,p.ContractYears+"년",ContractRules.ExtensionLabel(d.Terms.Extension),ExactEok(d.Terms.ExtensionSalaryEok),
+                    d.ExtensionResolved?(d.ExtensionExercised?"행사 완료":"미행사"):d.ClubOptionDecision>0?"행사":d.ClubOptionDecision<0?"미행사":"미결정/자동",
+                    d.GuaranteedEndSeason+"년 11/30"},bounds);
+            }
+            if(rows.Count==0)TradeLabel(content,"연장 옵션이 포함된 활동 계약이 없습니다.",23,_muted,.035f,.83f,.965f,.99f);
+            RuntimeUI.Button(dialog.transform,"연봉 협상",_panel2,_white,new Vector2(.73f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,ShowRenewalList);
+        }
+
+        private void ShowPlayerContract(PlayerData player,Action back)
+        {
+            var date=_session.Calendar.CurrentDate;
+            var d=player.ContractDetails;
+            var dialog=RosterDialog("PlayerContract",.12f,.06f);
+            TradeLabel(dialog.transform,player.Name+" · 계약 및 야망",35,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"야망 "+ContractRules.AmbitionLabel(player)+" · 만족 "+ContractRules.AmbitionStatus(player)+
+                " / "+(player.Ambition?.LastReport??"시즌 평가 전"),22,_muted,.035f,.83f,.965f,.905f);
+            AddMetricCard(dialog.transform,"보장 잔여 기간",player.ContractYears>0?player.ContractYears+"년":"만료",player.SalaryLabel,.035f,.70f,.33f,.82f);
+            AddMetricCard(dialog.transform,"연간 성과급 한도",ExactEok(player.FAAnnualOptionEok),"실제 조건 충족 시 지급",.35f,.70f,.65f,.82f);
+            AddMetricCard(dialog.transform,"연장 옵션",d?.Terms==null?"없음":ContractRules.ExtensionLabel(d.Terms.Extension),
+                d?.Terms==null||d.Terms.Extension==ContractExtensionKind.None?"-":ExactEok(d.Terms.ExtensionSalaryEok)+" / 1년",.67f,.70f,.965f,.82f);
+            var text=new System.Collections.Generic.List<string>();
+            if(d?.Terms==null)
+                text.Add(player.FAAnnualOptionEok>0?"기존 계약: 등록일 및 기존 기량 기준 성과 옵션":"별도로 체결된 세부 조건이 없습니다.");
+            else
+            {
+                text.Add("보장 계약: "+d.StartSeason+"~"+d.GuaranteedEndSeason+"년"+(d.ExtensionExercised?" · +1년 연장 행사":""));
+                text.Add("주전 약속: "+(d.Terms.StarterPromise?"약속 있음":"없음")+"  /  우승 약속: "+(d.Terms.ChampionshipPromise?(d.ChampionshipAchieved?"달성":"진행 중"):"없음"));
+                if(d.BaseOptionEok>0f)text.Add("등록 145일: "+ExactEok(d.BaseOptionEok));
+                foreach(var x in d.Terms.Incentives)text.Add(ContractRules.ConditionLabel(x.Metric,x.Threshold)+" · "+ExactEok(x.AmountEok));
+                if(d.Terms.Extension!=ContractExtensionKind.None)
+                {
+                    text.Add("연장: "+ContractRules.ExtensionLabel(d.Terms.Extension)+(d.Terms.Extension==ContractExtensionKind.Performance?
+                        " / "+ContractRules.ConditionLabel(d.Terms.ExtensionMetric,d.Terms.ExtensionThreshold):""));
+                    text.Add(d.ExtensionResolved?d.ExtensionReport:"구단 결정: "+(d.ClubOptionDecision>0?"행사":d.ClubOptionDecision<0?"미행사":"미결정"));
+                }
+                foreach(var result in d.Results.AsEnumerable().Reverse())text.Add(result.Season+"년 정산: "+ExactEok(result.PaidEok)+"\n"+result.Report);
+            }
+            var report=RuntimeUI.ScrollArea(dialog.transform,"ContractReport",new Vector2(.035f,.17f),new Vector2(.965f,.68f),Vector2.zero,Vector2.zero,Mathf.Max(500f,text.Sum(line=>Mathf.Max(2,Mathf.CeilToInt(line.Length/48f)))*34f));
+            RuntimeUI.Label(report,string.Join("\n\n",text),23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
+            bool own=_session.RosterManagement.Owns(player);
+            string problem=ContractRules.DecisionProblem(player,date);
+            if(own&&problem==null)
+            {
+                RuntimeUI.Button(dialog.transform,"연장 행사",_session.ClubColor,_white,new Vector2(.035f,.035f),new Vector2(.32f,.12f),Vector2.zero,Vector2.zero,()=>
+                {
+                    ShowConfirmModal("연장 옵션 결정","최종 시즌 결산에 연장 의사를 반영합니다. 상호 옵션은 선수도 동의해야 합니다.","행사",()=>
+                    {ContractRules.Decide(player,date,true);AutoSaveReport();ShowPlayerContract(player,back);});
+                });
+                RuntimeUI.Button(dialog.transform,"연장 미행사",_panel2,_white,new Vector2(.34f,.035f),new Vector2(.62f,.12f),Vector2.zero,Vector2.zero,()=>
+                    {ContractRules.Decide(player,date,false);AutoSaveReport();ShowPlayerContract(player,back);});
+            }
+            else TradeLabel(dialog.transform,problem??"타구단 옵션은 열람만 가능합니다.",19,_muted,.035f,.035f,.65f,.12f);
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.69f,.035f),new Vector2(.965f,.12f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
 
         private void ShowFAProtection()

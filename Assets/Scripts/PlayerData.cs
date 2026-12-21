@@ -292,6 +292,8 @@ namespace BaseballDynasty
         public PlayerPsychology Psychology;
         public PlayerPopularityData Popularity;
         public PlayerClubIdentity ClubIdentity;
+        public PlayerAmbitionState Ambition;
+        public PlayerContractDetails ContractDetails;
         public string Name;
         public int Age;
         public PlayerType Type;

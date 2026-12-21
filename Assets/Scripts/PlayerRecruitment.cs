@@ -26,6 +26,8 @@ namespace BaseballDynasty
             p.ContractYears = 1;
             p.RenewalPendingSeason = 0;
             p.FAAnnualOptionEok = 0f;
+            p.ContractDetails = null;
+            ContractRules.EnsureAmbition(p);
             p.AnnualSigningBonusEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " " + movement;
         }
