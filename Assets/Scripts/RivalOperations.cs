@@ -259,7 +259,13 @@ namespace BaseballDynasty
         public void RecordRenewal(DateTime date, int clubId, PlayerData player)
         {
             if (clubId <= 0) return;
-            Record(date, clubId, "외국인 재계약", player.Name + " · 1년 / 총액 $" + player.ForeignContractTotalUsd.ToString("N0"), player);
+            Record(date, clubId, "외국인 재계약", player.Name + " · 1년 / 연봉 " + player.SalaryEok.ToString("0.00") + "억 / 계약금 " + player.AnnualSigningBonusEok.ToString("0.00") + "억 / 총액 $" + player.ForeignContractTotalUsd.ToString("N0"), player);
+        }
+
+        public void RecordRenewalDeclined(DateTime date, int clubId, PlayerData player)
+        {
+            if (clubId <= 0) return;
+            Record(date, clubId, "재계약 포기", player.Name + " · 외국인 재계약 조건 미충족 / 계약 종료", player);
         }
 
         public void RecordFA(DateTime date, int clubId, FACandidate candidate, FAOffer offer)

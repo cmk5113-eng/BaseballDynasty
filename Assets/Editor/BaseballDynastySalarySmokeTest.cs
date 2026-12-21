@@ -56,11 +56,22 @@ public static class BaseballDynastySalarySmokeTest
         Check(domestic.ContractYears == 1 && keep.ContractYears == 0 && expire.ContractYears == 0, "domestic delegation never auto-renews foreigners");
 
         int renewalCount = keep.ForeignRenewals;
-        float offer = management.RenewalQuote(keep, 70).AskingEok;
-        Check(management.Renew(keep, offer, 70, opening) != null, "foreign renewal closed at opening");
-        Check(management.Renew(keep, offer, 70, deadline) == null && keep.ContractYears == 1 &&
+        var renewal = management.RenewalQuote(keep, 70);
+        float offer = renewal.AskingEok, bonus = renewal.AskingBonusEok;
+        float beforeCash = s.Finance.CashEok;
+        Check(bonus > 0f && management.Renew(keep, offer, bonus, 70, opening) != null, "foreign renewal closed at opening");
+        Check(management.ReviewRenewal(keep, offer, 0f, 70, deadline) != null && s.Finance.CashEok == beforeCash, "insufficient signing bonus rejected without payment");
+        Check(management.Renew(keep, offer, bonus, 70, deadline) == null && keep.ContractYears == 1 &&
             keep.RenewalPendingSeason == 0 && keep.ForeignRenewals == renewalCount + 1, "explicit Asian-quota renewal for one season");
-        Check(ForeignPlayerMarket.UsedUsd(s.Roster, year + 1, true) > 0, "signed foreign contract counts toward cap");
+        Check(Math.Abs(s.Finance.CashEok - (beforeCash - bonus)) < .001f &&
+            Math.Abs(keep.AnnualSigningBonusEok - bonus) < .001f &&
+            ForeignPlayerMarket.UsedUsd(s.Roster, year + 1, true) == ForeignPlayerMarket.EokToUsd(offer + bonus), "signing bonus paid once and included in cap");
+        Check(management.Renew(keep, offer, bonus, 70, deadline) != null && Math.Abs(s.Finance.CashEok - (beforeCash - bonus)) < .001f, "cannot pay twice");
+        var roundtrip = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(roundtrip.RosterManagement.SalaryNegotiations.Offers.Any(o => o.Player.Name == keep.Name && o.Outcome == "합의" &&
+            Math.Abs(o.OfferedBonusEok - bonus) < .001f), "bonus negotiation survives save roundtrip");
+        var v26 = GameSaveStore.Decode(GameSaveStore.EncodeV26ForTest(s), 26);
+        Check(v26.RosterManagement.SalaryNegotiations.Offers.Any(o => o.Player.Name == keep.Name && o.OfferedBonusEok == 0f), "v26 history migrates with no bonus fields");
         float cash = s.Finance.CashEok;
         int slots = s.Roster.GetRegularForeignCount();
         Check(management.DeclineForeignRenewal(decline, close) == null && !management.Owns(decline) &&
@@ -82,6 +93,58 @@ public static class BaseballDynastySalarySmokeTest
         Check(pending.ContractYears == 0 && pending.RenewalPendingSeason == year &&
             !restored.Roster.FirstTeam.Contains(pending), "legacy pending foreign restored as unsigned");
         Debug.Log("Annual foreign contract expiry, renewal, release, cap and save migration passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
+    public static void RunForeignPerformanceQuotes()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        season.Schedule.Clear(); // synthetic completed season; controlled league baselines
+        PlayerData Fixture(string name, PlayerType type, string position, bool asian = false)
+        {
+            var p = new PlayerData { Name = name, Type = type, PrimaryPosition = position, Age = 29, IsForeignPlayer = true, IsAsianQuota = asian,
+                SalaryEok = asian ? 2f : 10f, ForeignContractTotalUsd = asian ? 200000 : 900000, RenewalPendingSeason = season.Year + 1 };
+            season.Players.Add(p, new SeasonPlayerRecord { Player = p });
+            return p;
+        }
+        var star = Fixture("우수 외국인 타자", PlayerType.Batter, "1B");
+        var weak = Fixture("부진 외국인 타자", PlayerType.Batter, "1B");
+        var tiny = Fixture("소표본 외국인 타자", PlayerType.Batter, "1B");
+        var asian = Fixture("우수 아시아쿼터 타자", PlayerType.Batter, "1B", true);
+        void Bat(PlayerData p, int pa, int ab, int hits, int hr, int walks, int runs)
+        {
+            var b = season.Players[p].Batting;
+            b.PA = pa; b.AB = ab; b.H = hits; b.HR = hr; b.BB = walks; b.R = runs;
+        }
+        Bat(star, 500, 440, 160, 35, 60, 90);
+        Bat(weak, 500, 470, 85, 4, 30, 25);
+        Bat(tiny, 10, 9, 5, 2, 1, 4);
+        Bat(asian, 500, 440, 160, 35, 60, 90);
+        var ace = Fixture("우수 외국인 투수", PlayerType.Pitcher, "SP");
+        var poor = Fixture("부진 외국인 투수", PlayerType.Pitcher, "SP");
+        var reliever = Fixture("우수 외국인 불펜", PlayerType.Pitcher, "RP");
+        void Pitch(PlayerData p, int outs, int er) { var line = season.Players[p].Pitching; line.Outs = outs; line.ER = er; }
+        Pitch(ace, 450, 40); Pitch(poor, 450, 100); Pitch(reliever, 150, 13);
+        var data = new SalaryNegotiationData();
+        SalaryQuote Quote(PlayerData p) => data.Quote(p, s.League, 70);
+        var good = Quote(star); var bad = Quote(weak);
+        Check(good.AskingTotalEok > bad.AskingTotalEok && good.AskingBonusEok > bad.AskingBonusEok &&
+            good.AskingBonusEok > Quote(tiny).AskingBonusEok && good.Evidence.Contains("wRC+"), "batting performance and playing time influence bonus");
+        Check(Quote(ace).AskingBonusEok > Quote(poor).AskingBonusEok && Quote(ace).Evidence.Contains("ERA") &&
+            Quote(reliever).AskingBonusEok > Quote(poor).AskingBonusEok, "ERA and role-adjusted innings influence bonus");
+        var asianQuote = Quote(asian);
+        Check(ForeignPlayerMarket.EokToUsd(asianQuote.AskingTotalEok) <= ForeignPlayerMarket.AsianRenewalLimit(asian) &&
+            asianQuote.AskingBonusEok > 0f, "Asian total cap includes signing bonus");
+        Check(good.MinimumBonusEok <= good.CounterBonusEok && good.CounterBonusEok <= good.AskingBonusEok && good.MinimumBonusEok > 0f,
+            "bonus negotiation bounds");
+        var club = new TradeClub { Name = "AI 재계약 테스트", Roster = new RosterData(), CashEok = 100f, Negotiation = 70 };
+        club.Roster.AddToSecondTeam(star);
+        Check(RosterManagement.TryRenewRivalForeign(club, star, s.League, FAMarket.OpeningDate(season.Year)) &&
+            Math.Abs(club.CashEok - (100f - good.AskingBonusEok)) < .001f &&
+            star.ForeignContractTotalUsd == ForeignPlayerMarket.EokToUsd(good.AskingTotalEok) &&
+            star.ContractYears == 1, "AI pays the same observed-performance contract demand");
+        Debug.Log("Foreign performance-sensitive renewal quotes passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Salary Negotiation Smoke Test")]
@@ -118,6 +181,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(ReferenceEquals(restored.RosterManagement.RenewalLeague, restored.League), "league reference");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
+        RunForeignPerformanceQuotes();
         RunForeignExpiry();
         Debug.Log("Salary negotiation smoke test passed.");
     }

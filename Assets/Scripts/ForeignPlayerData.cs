@@ -283,7 +283,17 @@ namespace BaseballDynasty
             if (p.ContractYears <= 0 || p.RenewalPendingSeason > 0) return 0;
             return p.ForeignContractTotalUsd > 0 ? p.ForeignContractTotalUsd : EokToUsd(p.SalaryEok);
         }
-        public static int AsianRenewalLimit(PlayerData p) => EokToUsd(p.SalaryEok) + RenewalIncreaseUsd;
+        public static int PreviousContractUsd(PlayerData p) => p.ForeignContractTotalUsd > 0
+            ? p.ForeignContractTotalUsd : EokToUsd(p.SalaryEok + Math.Max(0f, p.AnnualSigningBonusEok));
+        public static int AsianRenewalLimit(PlayerData p) => (int)Math.Min(int.MaxValue, (long)PreviousContractUsd(p) + RenewalIncreaseUsd);
+        public static int RenewalTotalLimitUsd(RosterData roster, PlayerData p, int year) => p.IsAsianQuota
+            ? Math.Max(LimitUsd(roster, year, true), AsianRenewalLimit(p))
+            : LimitUsd(roster, year, false) + RenewalIncreaseUsd * (p.ForeignRenewals + 1);
+        public static bool CanRenewAsian(RosterData roster, PlayerData p, int year, float totalEok)
+        {
+            int totalUsd = EokToUsd(totalEok);
+            return totalUsd <= AsianRenewalLimit(p) && (long)UsedUsd(roster, year, true) + totalUsd <= RenewalTotalLimitUsd(roster, p, year);
+        }
         public static float AsianRenewalMaxEok(PlayerData p) =>
             (float)(Math.Floor(UsdToEok(AsianRenewalLimit(p)) * 100d + .0001d) / 100d);
         private static IEnumerable<PlayerData> ForeignPlayers(RosterData roster, bool asian) =>

@@ -444,10 +444,13 @@ namespace BaseballDynasty
                             p.ContractYears = 0;
                             if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
                             if (operations != null && league != null && operations.TryNonRenewal(p, club, clubId, league, date, tryouts)) continue;
-                            RosterManagement.CloseExpiredContract(p, club == null, WindowYear);
-                            if (club == null && roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p))
-                                roster.SecondTeam.Add(p);
-                            else if (club != null && operations != null) operations.RecordRenewal(date, clubId, p);
+                            RosterManagement.CloseExpiredContract(p, true, WindowYear);
+                            if (club == null)
+                            {
+                                if (roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p)) roster.SecondTeam.Add(p);
+                            }
+                            else if (RosterManagement.TryRenewRivalForeign(club, p, league, date)) operations?.RecordRenewal(date, clubId, p);
+                            else operations?.RecordRenewalDeclined(date, clubId, p);
                             continue;
                         }
                         if (MilitaryRules.IsServing(p, date))
