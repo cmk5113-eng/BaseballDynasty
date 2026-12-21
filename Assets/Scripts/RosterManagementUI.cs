@@ -62,7 +62,9 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "퓨처스리그", _panel2, _white,
                 new Vector2(0.05f, 0.025f), new Vector2(0.33f, 0.10f), Vector2.zero, Vector2.zero, OpenFutures);
             RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white,
-                new Vector2(0.36f, 0.025f), new Vector2(0.64f, 0.10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
+                new Vector2(0.36f, 0.025f), new Vector2(0.57f, 0.10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
+            RuntimeUI.Button(dialog.transform, "팀 문화", _panel2, _white,
+                new Vector2(.59f,.025f), new Vector2(.75f,.10f), Vector2.zero,Vector2.zero, OpenCultureCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowRoster));
         }
@@ -77,7 +79,7 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "컨디션", RosterManagement.ConditionLabel(player), "일정 진행에 따라 변화", 0.05f, 0.62f, 0.33f, 0.77f);
             AddMetricCard(dialog.transform, "최근 훈련", player.LatestTrainingReport, "수치 대신 정성 평가", 0.36f, 0.62f, 0.64f, 0.77f);
             AddMetricCard(dialog.transform, "훈련 중점", RosterManagement.FocusLabel(player), "코치 훈련 배분", 0.67f, 0.62f, 0.95f, 0.77f);
-            TradeLabel(dialog.transform, player.GetVisibleSummary() + "\n" + player.GetScoutingComment(), 22, _muted, 0.05f, 0.40f, 0.95f, 0.60f);
+            TradeLabel(dialog.transform, player.GetVisibleSummary() + "\n" + player.GetScoutingComment() + "\n멘토: " + (TeamCulture.Mentoring(_session.Roster,player)?.Mentor.Name ?? "미지정"), 22, _muted, 0.05f, 0.40f, 0.95f, 0.60f);
             TradeLabel(dialog.transform, "개인별 훈련 요청", 25, _white, 0.05f, 0.31f, 0.95f, 0.39f, true);
             var choices = RosterManagement.FocusOptions(player);
             for (int i = 0; i < choices.Length; i++)

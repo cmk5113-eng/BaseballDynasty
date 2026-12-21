@@ -49,6 +49,7 @@ namespace BaseballDynasty
         private bool TrySaveCurrent(int slot, out string error)
         {
             if (_session == null) { error = "현재 운영 중인 구단이 없습니다."; return false; }
+            _session.Clubhouse.CaptureRosters(_session, _session.Calendar.CurrentDate);
             _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
             _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
             return GameSaveStore.TrySave(slot, _session, out error);

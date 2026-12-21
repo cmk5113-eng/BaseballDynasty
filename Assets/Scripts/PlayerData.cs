@@ -291,6 +291,7 @@ namespace BaseballDynasty
         public bool Retired;
         public PlayerPsychology Psychology;
         public PlayerPopularityData Popularity;
+        public PlayerClubIdentity ClubIdentity;
         public string Name;
         public int Age;
         public PlayerType Type;
@@ -645,6 +646,7 @@ namespace BaseballDynasty
     {
         public readonly List<PlayerData> FirstTeam = new();
         public readonly List<PlayerData> SecondTeam = new();
+        public RosterCulture Culture;
         public List<int> RetiredNumbers = new();
         public int ForeignReleasedSeason, ForeignReleasedRegularUsd, ForeignReleasedRegularAllowanceUsd, ForeignReleasedAsianUsd;
         public int ForeignCapViolationStreak;

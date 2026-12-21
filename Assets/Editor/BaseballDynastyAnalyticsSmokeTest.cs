@@ -14,6 +14,62 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Team Culture and Mentoring")]
+    public static void RunTeamCulture()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var roster=s.Roster;
+        var c=roster.Culture;
+        Check(c!=null && c.Members.Count>0 && c.Relationships.Count>0,"initial culture populated");
+        Check(s.League.Clubs.All(x=>x.Roster.Culture!=null),"ten clubs initialized");
+        var mentor=roster.FirstTeam.First(p=>!p.IsPitcher);
+        var pupil=roster.SecondTeam.First(p=>!p.IsPitcher);
+        mentor.Age=34; mentor.ContractYears=2; mentor.MilitaryState=MilitaryDuty.Completed;
+        mentor.SpecialSkills=PlayerSpecialSkill.SprayHitter;
+        pupil.Age=21; pupil.ContractYears=2; pupil.MilitaryState=MilitaryDuty.Exempt; pupil.SpecialSkills=PlayerSpecialSkill.None;
+        mentor.ClubIdentity.Joined=date.AddYears(-10); mentor.ClubIdentity.EstimatedTenure=false;
+        mentor.Popularity=new PlayerPopularityData { Score=82f, Peak=82f };
+        Check(TeamCulture.FranchiseLevel(mentor,date)==2 && Near(TeamCulture.FranchiseMerchandise(roster,date),1.1f),"club legend and merchandise");
+        Check(TeamCulture.AssignMentor(roster,mentor,pupil,date)==null,"mentoring assigned");
+        Check(TeamCulture.AssignMentor(roster,mentor,pupil,date)!=null,"one mentor per pupil");
+        Check(TeamCulture.TrainingFactor(roster,pupil,date,date.AddMonths(1),null)>1f,"growth multiplier");
+        var relation=TeamCulture.Relation(roster,mentor,pupil);
+        Check(relation!=null && ReferenceEquals(relation,TeamCulture.Relation(roster,pupil,mentor)),"symmetric identity");
+        relation.Affinity=20f;
+        Check(TeamCulture.Mediate(s,relation,date)==null && relation.Affinity>20f &&
+            TeamCulture.Mediate(s,relation,date)!=null,"mediation and cooldown");
+        var captain=roster.FirstTeam.First(p=>p!=c.Captain && TeamCulture.CaptainEligible(roster,p,date));
+        Check(TeamCulture.AppointCaptain(s,captain,date)==null && c.Captain==captain,"manual captain");
+        Check(TeamCulture.CaptainProblem(s,roster.FirstTeam.First(p=>p!=captain&&TeamCulture.CaptainEligible(roster,p,date)),date)!=null,"captain change cooldown");
+        var pair=TeamCulture.Mentoring(roster,pupil);
+        pair.Months=5;pair.SkillProgress=5.95f;
+        TeamCulture.Advance(s,date,date.AddMonths(1));
+        Check(pair.Months==6 && pupil.ClubIdentity.LearnedMentorSkill && PlayerSkillRules.Has(pupil,PlayerSpecialSkill.SprayHitter),"rare bounded skill transfer");
+        TeamCulture.Advance(s,date,date.AddMonths(1));
+        Check(pair.Months==6,"monthly processing idempotent");
+        var loaded=GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
+        var lc=loaded.Roster.Culture;
+        var lp=loaded.Roster.SecondTeam.First(p=>p.JerseyNumber==pupil.JerseyNumber);
+        var lm=loaded.Roster.FirstTeam.First(p=>p.JerseyNumber==mentor.JerseyNumber);
+        Check(ReferenceEquals(TeamCulture.Mentoring(loaded.Roster,lp).Mentor,lm) && TeamCulture.FranchiseLevel(lm,date)==2 &&
+            lp.ClubIdentity.LearnedMentorSkill && lc.Captain.JerseyNumber==captain.JerseyNumber,"saved player references");
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV31ForTest(s));
+        Check(legacy.Roster.Culture!=null && legacy.Roster.Culture.Members.Count>0 &&
+            legacy.Roster.Culture.Mentors.Count==0 && !legacy.Roster.SecondTeam.First(p=>p.JerseyNumber==pupil.JerseyNumber).ClubIdentity.LearnedMentorSkill,
+            "v31 migration no fabricated mentorship");
+        float priorFans=s.Business.Own.Fans, priorLoyalty=s.Business.Own.Loyalty;
+        roster.FirstTeam.Remove(mentor);
+        s.League.Clubs[1].Roster.AddToSecondTeam(mentor);
+        s.Clubhouse.CaptureRosters(s,date);
+        Check(s.Business.Own.Fans<priorFans && s.Business.Own.Loyalty<priorLoyalty,"franchise departure reaction");
+        float fans=s.Business.Own.Fans;
+        s.Clubhouse.CaptureRosters(s,date);
+        Check(Near(fans,s.Business.Own.Fans) && mentor.ClubIdentity.ClubId==1 && Near(TeamCulture.Tenure(mentor,date),0f) &&
+            TeamCulture.Mentoring(roster,pupil)==null && roster.Culture.Relationships.All(r=>r.Other(mentor)==null),"transfer cleans links and applies backlash once");
+        Debug.Log("Team culture, relationships, captaincy, mentoring, franchise departure, and save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Player Popularity")]
     public static void RunPlayerPopularity()
     {

@@ -216,7 +216,7 @@ namespace BaseballDynasty
                     var intensity = Development.Effective(p);
                     string before = p.GetVisibleSummary();
                     int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive,
-                        growthBoost * DevelopmentData.GrowthFactor(intensity), recovery, DevelopmentData.LoadDelta(intensity),
+                        growthBoost * DevelopmentData.GrowthFactor(intensity) * TeamCulture.TrainingFactor(_own,p,cursor,end,Injuries), recovery, DevelopmentData.LoadDelta(intensity),
                         (end - cursor).Days / 30.4375f, PlayerAging.Burden(p, Injuries, cursor));
                     if (MilitaryRules.IsServing(p, end)) p.LatestTrainingReport = p.MilitarySangmu ? "상무 복무 · 별도 육성" : "군 복무 중";
                     else if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중" + (delta < 0 ? " · 기량 저하 관찰" : "");
@@ -233,7 +233,7 @@ namespace BaseballDynasty
                         {
                             int healthyDays = MilitaryRules.TrainingDays(p, cursor, end, Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days);
                             Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive,
-                                Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f, calendarMonths: (end - cursor).Days / 30.4375f,
+                                (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f) * TeamCulture.TrainingFactor(club.Roster,p,cursor,end,Injuries), calendarMonths: (end - cursor).Days / 30.4375f,
                                 injuryBurden: PlayerAging.Burden(p, Injuries, cursor));
                             if (MilitaryRules.IsServing(p, end)) p.LatestTrainingReport = p.MilitarySangmu ? "상무 복무 · 별도 육성" : "군 복무 중";
                             else if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";

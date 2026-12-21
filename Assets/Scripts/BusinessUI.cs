@@ -53,7 +53,7 @@ namespace BaseballDynasty
             var own = business.Own; var annual = business.YearTotals(year);
             AddMetricCard(parent, "팬 규모", own.FanCount.ToString("N0") + "명", "추정 팬 기반", 0.035f, 0.64f, 0.245f, 0.77f);
             AddMetricCard(parent, "인기도 / 충성도", own.Popularity.ToString("0") + " / " + own.Loyalty.ToString("0"),
-                "선수 상품 보정 +" + ((PlayerPopularity.MerchandiseMultiplier(_session.Roster) - 1f) * 100f).ToString("0.0") + "%", 0.265f, 0.64f, 0.475f, 0.77f);
+                "선수 상품 보정 +" + ((PlayerPopularity.MerchandiseMultiplier(_session.Roster) * TeamCulture.FranchiseMerchandise(_session.Roster, _session.Calendar.CurrentDate) - 1f) * 100f).ToString("0.0") + "%", 0.265f, 0.64f, 0.475f, 0.77f);
             AddMetricCard(parent, "시즌 홈 관중", annual.Attendance.ToString("N0") + "명", annual.HomeGames + "경기 / 매진 " + annual.Sellouts + "회", 0.495f, 0.64f, 0.705f, 0.77f);
             AddMetricCard(parent, "평균 관중 / 점유율", annual.AverageAttendance.ToString("N0"), (annual.Occupancy * 100f).ToString("0.0") + "% / " + own.Capacity.ToString("N0") + "석", 0.725f, 0.64f, 0.965f, 0.77f);
             TradeLabel(parent, year + "년 홈경기 실적 · 스타 관중 수요 +" + (PlayerPopularity.AttendanceBonus(_session.Roster) * 100f).ToString("0.0") + "%p", 22, _white, 0.035f, 0.565f, 0.75f, 0.625f, true);

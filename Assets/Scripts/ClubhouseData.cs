@@ -38,6 +38,393 @@ namespace BaseballDynasty
         public string Kind, Detail;
     }
 
+    // Identity follows the player, while relationships, captaincy and mentorship belong to a club.
+    public sealed class PlayerClubIdentity
+    {
+        public int ClubId = -1;
+        public DateTime Joined;
+        public bool EstimatedTenure, LearnedMentorSkill;
+    }
+
+    public sealed class TeammateRelationship
+    {
+        public PlayerData A, B;
+        public float Affinity;
+        public DateTime Since, LastMediation;
+        public PlayerData Other(PlayerData p) => A == p ? B : B == p ? A : null;
+    }
+
+    public sealed class MentorPair
+    {
+        public PlayerData Mentor, Pupil;
+        public DateTime Assigned;
+        public int Months;
+        public float SkillProgress;
+        public string LastReport = "멘토링 시작";
+    }
+
+    public sealed class RosterCulture
+    {
+        public readonly List<PlayerData> Members = new();
+        public readonly List<TeammateRelationship> Relationships = new();
+        public readonly List<MentorPair> Mentors = new();
+        public PlayerData Captain;
+        public DateTime CaptainSince, LastManualCaptainChange;
+        public int LastMonth;
+    }
+
+    public static class TeamCulture
+    {
+        private static float Clip(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
+        public static bool Member(PlayerData p, DateTime date) => p != null && !p.Retired &&
+            (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && p.DraftEntrySeason <= date.Year;
+        private static bool Active(PlayerData p, DateTime date) => Member(p, date) && p.ContractYears > 0 && !MilitaryRules.IsServing(p);
+        public static RosterCulture Ensure(RosterData roster) => roster.Culture ??= new RosterCulture();
+        public static float Tenure(PlayerData p, DateTime date) => p.ClubIdentity == null || p.ClubIdentity.ClubId < 0 || p.ClubIdentity.Joined == default ?
+            0f : Math.Max(0f, (float)(date.Date - p.ClubIdentity.Joined.Date).TotalDays / 365.2425f);
+        public static int FranchiseLevel(PlayerData p, DateTime date)
+        {
+            if (p.ClubIdentity == null || p.ClubIdentity.ClubId < 0 || p.ClubIdentity.Joined == default) return 0;
+            var joined = p.ClubIdentity.Joined;
+            float fame = PlayerPopularity.Score(p);
+            return date >= joined.AddYears(10) && fame >= 75f ? 2 :
+                (date >= joined.AddYears(5) && fame >= 60f || date >= joined.AddYears(8) && fame >= 50f) ? 1 : 0;
+        }
+        public static string FranchiseLabel(PlayerData p, DateTime date) => FranchiseLevel(p, date) == 2 ? "구단 레전드" :
+            FranchiseLevel(p, date) == 1 ? "프랜차이즈 스타" : Tenure(p, date) >= 5f ? "장기 소속" : "일반 선수";
+
+        private static DateTime FirstKnownJoin(GameSession s, LeagueClub club, PlayerData p, DateTime date, out bool estimated)
+        {
+            estimated = false;
+            // Existing records identify consecutive seasons spent in the current club.
+            DateTime join = date.Date;
+            bool found = false;
+            foreach (var year in s.League.Seasons.AsEnumerable().Reverse())
+            {
+                var r = year.Record(p);
+                if (r == null)
+                {
+                    if (year.Year == date.Year) continue;
+                    break;
+                }
+                if (r.LastClubId != club.Id) break;
+                found = true;
+                join = new DateTime(year.Year, 1, 1);
+                if (r.ClubSplits != null && r.ClubSplits.Keys.Any(id => id != club.Id)) break;
+            }
+            if (found)
+            {
+                // Only season-level tenure can be recovered from a legacy save.
+                estimated = true;
+                if (p.DraftEntrySeason > 0 && join.Year < p.DraftEntrySeason) join = new DateTime(p.DraftEntrySeason, 1, 1);
+                return join < date ? join : date.Date;
+            }
+            // Fictional opening rosters have no pre-game transactional history.
+            if (s.League.Seasons.Count == 1 && s.League.Current.GamesPlayed == 0 && p.DraftEntrySeason <= 0)
+            {
+                int years = Math.Max(0, Math.Min(6, Math.Min(p.ServiceSeasons, p.Age - 19)));
+                estimated = years > 0;
+                return date.Date.AddYears(-years);
+            }
+            return date.Date;
+        }
+
+        private static int PairHash(PlayerData a, PlayerData b, int salt = 0)
+        {
+            // Symmetric, deterministic and independent of the game's match RNG.
+            string an = (a.Name ?? "") + "|" + a.Nationality, bn = (b.Name ?? "") + "|" + b.Nationality;
+            if (StringComparer.Ordinal.Compare(an, bn) > 0) { string temp = an; an = bn; bn = temp; }
+            return GameRandom.StableHash(an + "|" + bn + "|" + salt);
+        }
+        private static float NaturalAffinity(PlayerData a, PlayerData b)
+        {
+            float noise = (uint)PairHash(a, b) % 57 - 28f;
+            float affinity = 50f + noise + (a.Teamwork + b.Teamwork - 140f) * .11f;
+            if (Math.Abs(a.Age - b.Age) <= 3) affinity += 5f;
+            if (a.IsPitcher == b.IsPitcher) affinity += 3f;
+            if (a.PrimaryPosition == b.PrimaryPosition && Math.Abs(a.Age - b.Age) <= 5) affinity -= 9f;
+            if (a.IsForeignPlayer && b.IsForeignPlayer && a.Nationality == b.Nationality) affinity += 5f;
+            var pa=ClubhouseData.Profile(a).Personality; var pb=ClubhouseData.Profile(b).Personality;
+            if (pa == PlayerPersonality.TeamOriented || pb == PlayerPersonality.TeamOriented) affinity += 4f;
+            if (pa == PlayerPersonality.Ambitious && pb == PlayerPersonality.Ambitious && a.PrimaryPosition == b.PrimaryPosition) affinity -= 5f;
+            return Clip(affinity, 12f, 88f);
+        }
+        public static string RelationLabel(float affinity) => affinity >= 80f ? "절친·강한 신뢰" : affinity >= 65f ? "친밀" :
+            affinity >= 40f ? "보통" : affinity >= 25f ? "경쟁·긴장" : "갈등";
+        public static TeammateRelationship Relation(RosterData roster, PlayerData a, PlayerData b) =>
+            roster.Culture?.Relationships.FirstOrDefault(r => r.A == a && r.B == b || r.A == b && r.B == a);
+        public static string MediationProblem(GameSession s, TeammateRelationship pair, DateTime date)
+        {
+            if (pair == null || s.Roster.Culture == null || !s.Roster.Culture.Relationships.Contains(pair) ||
+                !Active(pair.A,date) || !Active(pair.B,date)) return "현재 활동 중인 우리 구단 선수의 관계만 중재할 수 있습니다.";
+            if (pair.Affinity >= 65f) return "이미 관계가 양호합니다.";
+            if (pair.LastMediation != default && (date - pair.LastMediation).Days < 45) return "동일 관계 중재는 45일마다 가능합니다.";
+            return s.Clubhouse.TalkProblem(s,pair.A,date,ClubhouseTalk.Mediate);
+        }
+        public static string Mediate(GameSession s, TeammateRelationship pair, DateTime date)
+        {
+            if (date.Date != s.Calendar.CurrentDate.Date) return "현재 날짜에만 중재할 수 있습니다.";
+            string error = MediationProblem(s,pair,date); if (error != null) return error;
+            error = s.Clubhouse.Talk(s,pair.A,date,ClubhouseTalk.Mediate,out _);
+            if (error != null) return error;
+            pair.LastMediation = date.Date;
+            pair.Affinity = Clip(pair.Affinity + 9f,0f,100f);
+            var mood = ClubhouseData.Profile(pair.B);
+            mood.Unrest = Clip(mood.Unrest - 3f,0f,100f);
+            Record(s,date,0,pair.A,"선수 관계 중재",pair.A.Name + " · " + pair.B.Name + " / " + RelationLabel(pair.Affinity));
+            return null;
+        }
+        private static TeammateRelationship Link(RosterData roster, PlayerData a, PlayerData b, DateTime date)
+        {
+            var existing = Relation(roster, a, b);
+            if (existing != null) return existing;
+            var r = new TeammateRelationship { A = a, B = b, Affinity = NaturalAffinity(a, b), Since = date.Date };
+            Ensure(roster).Relationships.Add(r);
+            return r;
+        }
+        private static void SeedRelations(RosterData roster, List<PlayerData> players, IEnumerable<PlayerData> newcomers, DateTime date)
+        {
+            // Sparse, meaningful pairs instead of every possible combination. Each player gets
+            // a potential friend and a potential competitor, plus explicitly assigned mentors.
+            foreach (var p in newcomers)
+            {
+                var peers = players.Where(q => q != p).Select(q => (Player: q, Affinity: NaturalAffinity(p,q))).ToList();
+                if (peers.Count == 0) continue;
+                Link(roster, p, peers.OrderByDescending(q => q.Affinity).First().Player, date);
+                if (peers.Count > 1) Link(roster, p, peers.OrderBy(q => q.Affinity).First().Player, date);
+            }
+        }
+
+        public static float Leadership(PlayerData p) => Clip(p.Teamwork * .40f + p.Professionalism * .35f +
+            Math.Min(20f, Math.Max(0, p.ServiceSeasons) * 2.5f + Math.Max(0, p.Age - 25)) +
+            PlayerPopularity.Score(p) * .05f, 0f, 100f);
+        public static string LeadershipLabel(PlayerData p) => Leadership(p) >= 80f ? "탁월" : Leadership(p) >= 65f ? "우수" :
+            Leadership(p) >= 50f ? "보통" : "성장 필요";
+        public static bool CaptainEligible(RosterData roster, PlayerData p, DateTime date) =>
+            p != null && roster.FirstTeam.Contains(p) && Active(p,date) && p.Age >= 24;
+        public static string CaptainProblem(GameSession s, PlayerData p, DateTime date)
+        {
+            if (!CaptainEligible(s.Roster,p,date)) return "24세 이상 활동 중인 1군 선수만 주장에 선임할 수 있습니다.";
+            var c = s.Roster.Culture;
+            if (c?.Captain == p) return "이미 주장입니다.";
+            if (c != null && c.LastManualCaptainChange != default && (date - c.LastManualCaptainChange).TotalDays < 30 &&
+                CaptainEligible(s.Roster,c.Captain,date)) return "주장 교체는 30일 간격으로 가능합니다.";
+            return null;
+        }
+        private static void Record(GameSession s, DateTime date, int id, PlayerData p, string kind, string detail)
+        {
+            s.Clubhouse.History.Add(new ClubhouseEvent { Date = date, ClubId = id, Player = p, Kind = kind, Detail = detail });
+        }
+        public static string AppointCaptain(GameSession s, PlayerData p, DateTime date)
+        {
+            if (date.Date != s.Calendar.CurrentDate.Date) return "현재 날짜에만 선임할 수 있습니다.";
+            string error = CaptainProblem(s,p,date);
+            if (error != null) return error;
+            var c = Ensure(s.Roster);
+            c.Captain = p; c.CaptainSince = c.LastManualCaptainChange = date.Date;
+            Record(s,date,0,p,"주장 선임",p.Name + " · 새 주장으로 선임");
+            return null;
+        }
+        public static bool MentorEligible(PlayerData p, DateTime date) => Active(p,date) && (p.Age >= 30 || p.Age >= 27 && p.ServiceSeasons >= 7);
+        public static bool PupilEligible(PlayerData p, DateTime date) => Active(p,date) && p.Age <= 25;
+        public static MentorPair Mentoring(RosterData roster, PlayerData p) => roster.Culture?.Mentors.FirstOrDefault(m => m.Pupil == p);
+        private static bool PairValid(RosterData roster, MentorPair pair, DateTime date) =>
+            pair.Mentor != pair.Pupil && RosterManagement.Players(roster).Contains(pair.Mentor) &&
+            RosterManagement.Players(roster).Contains(pair.Pupil) && MentorEligible(pair.Mentor,date) && PupilEligible(pair.Pupil,date) &&
+            pair.Mentor.IsPitcher == pair.Pupil.IsPitcher;
+        public static string MentorProblem(RosterData roster, PlayerData mentor, PlayerData pupil, DateTime date)
+        {
+            if (!PairValid(roster,new MentorPair { Mentor = mentor, Pupil = pupil },date)) return "같은 구단·투타 유형, 활동 중인 베테랑과 25세 이하 선수가 필요합니다.";
+            var c = roster.Culture;
+            if (c != null && c.Mentors.Any(m => m.Pupil == pupil)) return "이미 멘토가 지정되어 있습니다.";
+            if (c != null && c.Mentors.Count(m => m.Mentor == mentor) >= 2) return "멘토 한 명당 최대 2명까지 담당할 수 있습니다.";
+            return null;
+        }
+        public static string AssignMentor(RosterData roster, PlayerData mentor, PlayerData pupil, DateTime date)
+        {
+            string error = MentorProblem(roster,mentor,pupil,date); if (error != null) return error;
+            Ensure(roster).Mentors.Add(new MentorPair { Mentor = mentor, Pupil = pupil, Assigned = date.Date });
+            Link(roster,mentor,pupil,date);
+            return null;
+        }
+        public static bool RemoveMentor(RosterData roster, PlayerData pupil) =>
+            roster.Culture != null && roster.Culture.Mentors.RemoveAll(m => m.Pupil == pupil) > 0;
+        public static int AutoMentors(RosterData roster, DateTime date)
+        {
+            int count = 0;
+            var players = RosterManagement.Players(roster).ToList();
+            foreach (var pupil in players.Where(p => PupilEligible(p,date)).OrderBy(p=>p.Age))
+            {
+                var mentor = players.Where(p => MentorProblem(roster,p,pupil,date) == null)
+                    .OrderByDescending(p => Leadership(p) + (Relation(roster,p,pupil)?.Affinity ?? NaturalAffinity(p,pupil)) * .25f).FirstOrDefault();
+                if (mentor != null && AssignMentor(roster,mentor,pupil,date) == null) count++;
+            }
+            return count;
+        }
+
+        // Capture at progression boundaries. Snapshot removals before additions so simultaneous
+        // trades between clubs never lose the previous club's identity or fan reaction.
+        public static void Capture(GameSession s, DateTime date)
+        {
+            foreach (var club in s.League.Clubs)
+            {
+                var roster = club.Roster;
+                var c = Ensure(roster);
+                var members = RosterManagement.Players(roster).Where(p => Member(p,date)).Distinct().ToList();
+                var departed = c.Members.Where(p => !members.Contains(p)).ToList();
+                foreach (var p in departed)
+                {
+                    int level = FranchiseLevel(p,date);
+                    if (level > 0 && !p.Retired)
+                    {
+                        s.Business?.FranchiseDeparture(club.Id,date,level);
+                        Record(s,date,club.Id,p,"프랜차이즈 스타 이탈",p.Name + " · 팬층 이탈 및 충성도 하락");
+                    }
+                    else if (level > 0) Record(s,date,club.Id,p,"프랜차이즈 은퇴",p.Name + " · 팬들의 감사");
+                    if (p.ClubIdentity != null && p.ClubIdentity.ClubId == club.Id) p.ClubIdentity.ClubId = -1;
+                }
+            }
+            foreach (var club in s.League.Clubs)
+            {
+                var roster = club.Roster; var c = Ensure(roster);
+                var members = RosterManagement.Players(roster).Where(p => Member(p,date)).Distinct().ToList();
+                var added = members.Where(p => !c.Members.Contains(p)).ToList();
+                foreach (var p in members)
+                {
+                    if (p.ClubIdentity == null)
+                    {
+                        var join = FirstKnownJoin(s,club,p,date,out bool estimated);
+                        p.ClubIdentity = new PlayerClubIdentity { ClubId = club.Id, Joined = join, EstimatedTenure = estimated };
+                    }
+                    else if (p.ClubIdentity.ClubId != club.Id)
+                    {
+                        p.ClubIdentity.ClubId = club.Id; p.ClubIdentity.Joined = date.Date; p.ClubIdentity.EstimatedTenure = false;
+                    }
+                }
+                c.Relationships.RemoveAll(r => !members.Contains(r.A) || !members.Contains(r.B));
+                c.Mentors.RemoveAll(m => !PairValid(roster,m,date));
+                SeedRelations(roster,members,added,date);
+                c.Members.Clear(); c.Members.AddRange(members);
+                if (!CaptainEligible(roster,c.Captain,date))
+                {
+                    var old = c.Captain;
+                    c.Captain = roster.FirstTeam.Where(p => CaptainEligible(roster,p,date)).OrderByDescending(Leadership).FirstOrDefault();
+                    c.CaptainSince = c.Captain == null ? default : date.Date;
+                    if (c.Captain != null && c.Captain != old && c.LastMonth != 0) Record(s,date,club.Id,c.Captain,"주장 선임",c.Captain.Name + " · 라커룸 리더 선임");
+                }
+                if (club.Id != 0 && added.Count > 0) AutoMentors(roster,date);
+            }
+        }
+
+        public static float Chemistry(RosterData roster, bool farm)
+        {
+            var c = roster.Culture; if (c == null) return 0f;
+            var group = farm ? roster.SecondTeam : roster.FirstTeam;
+            var pairs = c.Relationships.Where(r => group.Contains(r.A) && group.Contains(r.B) &&
+                r.A.ContractYears > 0 && r.B.ContractYears > 0 && !MilitaryRules.IsServing(r.A) && !MilitaryRules.IsServing(r.B)).ToList();
+            float relation = pairs.Count == 0 ? 0f : pairs.Average(r => (r.Affinity - 50f) * .07f + (r.Affinity < 30f ? -2f : 0f));
+            float captain = !farm && c.Captain != null && group.Contains(c.Captain) && c.Captain.ContractYears > 0 && !MilitaryRules.IsServing(c.Captain) ?
+                (Leadership(c.Captain) - 45f) * .10f + (ClubhouseData.Profile(c.Captain).Morale - 60f) * .035f : 0f;
+            return Clip(relation + captain,-5f,7f);
+        }
+        public static float TrainingFactor(RosterData roster, PlayerData pupil, DateTime from, DateTime to, InjuryData injuries)
+        {
+            var pair = Mentoring(roster,pupil);
+            if (pair == null || !PairValid(roster,pair,from) || pair.Assigned >= to) return 1f;
+            float healthy = injuries == null ? 1f : Clip(injuries.HealthyDays(pair.Mentor,from,to) / (float)Math.Max(1,(to-from).Days),0f,1f);
+            float overlap = Clip((float)(to - (pair.Assigned > from ? pair.Assigned : from)).TotalDays / Math.Max(1,(to-from).Days),0f,1f);
+            float affinity = Relation(roster,pair.Mentor,pupil)?.Affinity ?? 50f;
+            return 1f + Clip(.05f + Leadership(pair.Mentor) * .0012f + (affinity - 50f) * .0012f,.03f,.18f) * healthy * overlap;
+        }
+
+        private static PlayerSpecialSkill Teachable(MentorPair m)
+        {
+            var p = m.Pupil;
+            var options = p.IsPitcher ? new[] { PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.Closer } :
+                new[] { PlayerSpecialSkill.LeftPitcherKiller, PlayerSpecialSkill.Slugger, PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.LaserThrow, PlayerSpecialSkill.AceKiller };
+            int bits = (int)p.SpecialSkills, count = 0;
+            while (bits > 0) { count += bits & 1; bits >>= 1; }
+            if (count >= 3) return PlayerSpecialSkill.None;
+            return options.FirstOrDefault(skill => PlayerSkillRules.Has(m.Mentor,skill) && !PlayerSkillRules.Has(p,skill) &&
+                (skill != PlayerSpecialSkill.Closer || p.PrimaryPosition == "CP") && (skill != PlayerSpecialSkill.LaserThrow || p.PrimaryPosition != "DH"));
+        }
+        public static bool CanLearnSkill(MentorPair pair) => pair != null && pair.Pupil.ClubIdentity?.LearnedMentorSkill != true &&
+            Teachable(pair) != PlayerSpecialSkill.None;
+        public static void Advance(GameSession s, DateTime from, DateTime to)
+        {
+            for (var date = new DateTime(from.Year,from.Month,1).AddMonths(1); date <= to; date = date.AddMonths(1))
+            {
+                int month = date.Year * 12 + date.Month;
+                foreach (var club in s.League.Clubs)
+                {
+                    var roster = club.Roster; var c = Ensure(roster);
+                    if (c.LastMonth >= month) continue;
+                    c.LastMonth = month;
+                    foreach (var r in c.Relationships)
+                    {
+                        if (!Active(r.A,date) || !Active(r.B,date)) continue;
+                        bool sameGroup = roster.FirstTeam.Contains(r.A) == roster.FirstTeam.Contains(r.B);
+                        var a = ClubhouseData.Profile(r.A); var b = ClubhouseData.Profile(r.B);
+                        float tension = sameGroup && r.A.PrimaryPosition == r.B.PrimaryPosition ? (a.Unrest + b.Unrest) * .020f : 0f;
+                        float delta = (NaturalAffinity(r.A,r.B) - r.Affinity) * .045f + (uint)PairHash(r.A,r.B,month) % 7 - 3f +
+                            (sameGroup ? .45f : -.25f) + (a.Morale + b.Morale - 120f) * .012f - tension;
+                        float before = r.Affinity;
+                        r.Affinity = Clip(r.Affinity + delta,0f,100f);
+                        if (before >= 25f && r.Affinity < 25f) Record(s,date,club.Id,r.A,"선수 간 갈등",r.A.Name + " · " + r.B.Name + " 관계 악화");
+                        if (before < 80f && r.Affinity >= 80f) Record(s,date,club.Id,r.A,"선수 간 신뢰",r.A.Name + " · " + r.B.Name + " 친밀도 상승");
+                    }
+                    foreach (var p in c.Members.Where(p => Active(p,date)))
+                    {
+                        var peers = c.Relationships.Where(r => r.Other(p) != null && Active(r.Other(p),date)).ToList();
+                        float impact = peers.Count == 0 ? 0f : peers.Average(r => Clip((r.Affinity - 50f) * .045f,-2f,1.5f));
+                        if (c.Captain != null && CaptainEligible(roster,c.Captain,date) && roster.FirstTeam.Contains(p))
+                            impact += Clip((Leadership(c.Captain)-50f)*.035f,-.4f,1.4f);
+                        var mood = ClubhouseData.Profile(p);
+                        mood.Morale = Clip(mood.Morale + impact,0f,100f);
+                        if (peers.Any(r=>r.Affinity < 25f))
+                        {
+                            mood.Unrest = Clip(mood.Unrest + 1.5f,0f,100f);
+                            if (string.IsNullOrEmpty(mood.Concern)) mood.Concern = "동료 관계 갈등";
+                        }
+                    }
+                    foreach (var pair in c.Mentors.Where(m => PairValid(roster,m,date)).ToList())
+                    {
+                        if ((date - pair.Assigned).Days < 28) continue;
+                        var start = date.AddMonths(-1);
+                        if (s.Injuries != null && (s.Injuries.HealthyDays(pair.Mentor,start,date) < 14 || s.Injuries.HealthyDays(pair.Pupil,start,date) < 14))
+                        { pair.LastReport = "부상·재활로 교류 제한"; continue; }
+                        pair.Months++;
+                        var relation = Link(roster,pair.Mentor,pair.Pupil,date);
+                        relation.Affinity = Clip(relation.Affinity + 2.5f,0f,100f);
+                        var mood = ClubhouseData.Profile(pair.Pupil);
+                        mood.Morale = Clip(mood.Morale + 1.2f,0f,100f);
+                        pair.LastReport = "훈련 조언 및 적응 지원";
+                        var skill = Teachable(pair);
+                        if (pair.Pupil.ClubIdentity != null && !pair.Pupil.ClubIdentity.LearnedMentorSkill && skill != PlayerSpecialSkill.None)
+                        {
+                            pair.SkillProgress = Math.Min(6f,pair.SkillProgress + .35f + Leadership(pair.Mentor) * .004f + relation.Affinity * .002f);
+                            if (pair.Months >= 6 && pair.SkillProgress >= 6f)
+                            {
+                                pair.Pupil.SpecialSkills |= skill;
+                                pair.Pupil.ClubIdentity.LearnedMentorSkill = true;
+                                pair.LastReport = "특수능력 전수 완료: " + PlayerSkillRules.Text(pair.Pupil);
+                                Record(s,date,club.Id,pair.Pupil,"멘토링 특수능력 습득",pair.Mentor.Name + " → " + pair.Pupil.Name + " · " + pair.LastReport);
+                            }
+                        }
+                    }
+                    if (club.Id != 0) AutoMentors(roster,date);
+                }
+            }
+        }
+
+        public static float FranchiseMerchandise(RosterData roster, DateTime date)
+        {
+            if (roster == null) return 1f;
+            int level = roster.FirstTeam.Where(p => Active(p,date)).Select(p => FranchiseLevel(p,date)).DefaultIfEmpty(0).Max();
+            return 1f + .05f * level;
+        }
+    }
+
     public sealed class ClubhouseData
     {
         public readonly List<ClubhouseEvent> History = new();
@@ -117,7 +504,7 @@ namespace BaseballDynasty
                 return m.Morale * .49f + m.ManagerTrust * .28f + p.Teamwork * .23f - m.Unrest * .14f;
             });
             if (!farm) result += Leaders(roster).Count(p => Profile(p).Morale >= 67f) * 1.15f;
-            return Clip(result, 0f, 100f);
+            return Clip(result + TeamCulture.Chemistry(roster, farm), 0f, 100f);
         }
         public static float CohesionModifier(RosterData roster, bool farm) => Clip((Cohesion(roster, farm) - 63f) * .023f, -.75f, .75f);
 
@@ -144,6 +531,7 @@ namespace BaseballDynasty
         // Sync only at real game boundaries (and after ownership changes), never while calculating scores.
         public void CaptureRosters(GameSession session, DateTime date)
         {
+            TeamCulture.Capture(session, date);
             foreach (var team in session.League.Clubs)
             {
                 string manager = ManagerKey(session, team);

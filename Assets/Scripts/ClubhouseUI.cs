@@ -20,7 +20,6 @@ namespace BaseballDynasty
         {
             var s = _session; var date = s.Calendar.CurrentDate;
             var roster = RosterManagement.Players(s.Roster).Where(p => !p.Retired && p.DraftEntrySeason <= date.Year).ToList();
-            var leaders = ClubhouseData.Leaders(s.Roster);
             int concerns = roster.Count(p => ClubhouseData.Profile(p).Unrest >= 35f);
             int requests = roster.Count(p => ClubhouseData.Profile(p).TradeRequest);
             var dialog = RosterDialog("Clubhouse", .075f, .045f);
@@ -31,8 +30,8 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "2군 팀 케미스트리", ClubhouseData.Cohesion(s.Roster, true).ToString("0") + " / 100",
                 "육성 분위기", .265f, .735f, .48f, .865f);
             AddMetricCard(dialog.transform, "선수 불만", concerns + "명", "이적 요청 " + requests + "명", .495f, .735f, .71f, .865f);
-            AddMetricCard(dialog.transform, "라커룸 리더", leaders.Count == 0 ? "-" : string.Join(" · ", leaders.Select(p => p.Name)),
-                "베테랑 리더 그룹", .725f, .735f, .965f, .865f);
+            AddMetricCard(dialog.transform, "주장", s.Roster.Culture?.Captain?.Name ?? "공석",
+                s.Roster.Culture?.Captain == null ? "자동 선임 대기" : "리더십 " + TeamCulture.LeadershipLabel(s.Roster.Culture.Captain), .725f, .735f, .965f, .865f);
 
             RuntimeUI.Button(dialog.transform, "선수별 상태", _clubhouseTab == 0 ? s.ClubColor : _panel2, _white,
                 new Vector2(.035f, .66f), new Vector2(.185f, .725f), Vector2.zero, Vector2.zero,
@@ -57,7 +56,8 @@ namespace BaseballDynasty
                     ShowClubhouseCenter();
                 }));
             meeting.interactable = meetingProblem == null;
-            TradeLabel(dialog.transform, "개별 면담 " + s.Clubhouse.TalksRemaining(date) + " / 4회 남음", 19, _muted, .53f, .66f, .745f, .725f);
+            RuntimeUI.Button(dialog.transform, "팀 문화", _session.ClubColor, _white,
+                new Vector2(.53f,.66f),new Vector2(.745f,.725f),Vector2.zero,Vector2.zero,OpenCultureCenter);
             if (_clubhouseTab == 0)
             {
                 var players = roster.Where(p => _clubhouseFilter == 0 || _clubhouseFilter == 1 && s.Roster.FirstTeam.Contains(p) ||
@@ -94,6 +94,177 @@ namespace BaseballDynasty
                 19, _muted, .035f, .025f, .76f, .095f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .095f),
                 Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private int _cultureTab;
+        private string _cultureNotice = "";
+
+        private void OpenCultureCenter()
+        {
+            _cultureTab = 0; _cultureNotice = "";
+            ShowCultureCenter();
+        }
+
+        private void ShowCultureCenter()
+        {
+            var s = _session; var date = s.Calendar.CurrentDate;
+            s.Clubhouse.CaptureRosters(s,date);
+            var c = TeamCulture.Ensure(s.Roster);
+            var dialog = RosterDialog("TeamCulture", .075f,.045f);
+            TradeLabel(dialog.transform,"선수단 문화",36,_white,.035f,.92f,.965f,.985f,true);
+            string[] tabs = { "프랜차이즈 스타", "인간관계", "주장", "멘토링" };
+            for (int i=0;i<tabs.Length;i++)
+            {
+                int selected=i; float left=.035f+i*.235f;
+                RuntimeUI.Button(dialog.transform,tabs[i],_cultureTab==i?s.ClubColor:_panel2,_white,
+                    new Vector2(left,.83f),new Vector2(left+.22f,.91f),Vector2.zero,Vector2.zero,
+                    ()=>{_cultureTab=selected;_cultureNotice="";ShowCultureCenter();});
+            }
+            if (_cultureTab == 0)
+            {
+                int stars=c.Members.Count(p=>TeamCulture.FranchiseLevel(p,date)>0);
+                TradeLabel(dialog.transform, "구단 상징 선수 " + stars + "명 · 상품 매출 추가 +" +
+                    ((TeamCulture.FranchiseMerchandise(s.Roster,date)-1f)*100f).ToString("0")+"% · 장기 소속과 인기도에 따라 선정",
+                    20,_muted,.035f,.745f,.965f,.825f);
+                var rows=c.Members.OrderByDescending(p=>TeamCulture.FranchiseLevel(p,date)).ThenByDescending(p=>TeamCulture.Tenure(p,date))
+                    .ThenByDescending(PlayerPopularity.Score).ToList();
+                float[] bounds={0,.22f,.32f,.48f,.67f,.82f,1f};
+                var content=CareerTable(dialog.transform,new[]{"선수","나이","연속 소속","구단 내 위상","인기도","역할"},bounds,rows.Count,.735f);
+                for(int i=0;i<rows.Count;i++)
+                {
+                    var p=rows[i];
+                    LeagueColumns(LeagueRow(content,i,TeamCulture.FranchiseLevel(p,date)>0,
+                        ()=>ShowPlayerDetail(p,RememberModalScroll(ShowCultureCenter))).transform,
+                        new[]{p.Name,p.Age.ToString(),TeamCulture.Tenure(p,date).ToString("0.0")+"년"+(p.ClubIdentity?.EstimatedTenure==true?"*":""),
+                        TeamCulture.FranchiseLabel(p,date),PlayerPopularity.Score(p).ToString("0.0"),c.Captain==p?"주장":s.Roster.FirstTeam.Contains(p)?"1군":"2군"},bounds);
+                }
+                TradeLabel(dialog.transform,"* 기존 소속 기간 추정 · 이탈 시 팬 충성도 및 팬 수 감소",19,_muted,.035f,.025f,.74f,.095f);
+            }
+            else if (_cultureTab == 1)
+            {
+                int friends=c.Relationships.Count(r=>r.Affinity>=65f), conflicts=c.Relationships.Count(r=>r.Affinity<25f);
+                TradeLabel(dialog.transform,"친밀 관계 "+friends+"쌍 / 갈등 "+conflicts+"쌍 · 선수 쌍을 눌러 관계 중재",21,_muted,.035f,.745f,.965f,.825f);
+                var rows=c.Relationships.OrderBy(r=>r.Affinity).ToList();
+                DrawRelationRows(dialog.transform,rows.ToArray(),.735f,ShowCultureCenter);
+            }
+            else if (_cultureTab == 2)
+            {
+                TradeLabel(dialog.transform,c.Captain==null?"현재 주장 공석":("현재 주장 "+c.Captain.Name+" · 리더십 "+TeamCulture.LeadershipLabel(c.Captain)+
+                    " · 선임 "+c.CaptainSince.ToString("yyyy.MM.dd")),24,_white,.035f,.745f,.965f,.825f,true);
+                var rows=s.Roster.FirstTeam.Where(p=>TeamCulture.CaptainEligible(s.Roster,p,date)).OrderByDescending(p=>p==c.Captain)
+                    .ThenByDescending(TeamCulture.Leadership).ToList();
+                float[] bounds={0,.23f,.33f,.50f,.68f,.84f,1f};
+                var content=CareerTable(dialog.transform,new[]{"선수","나이","리더십","소속 기간","사기","상태"},bounds,rows.Count,.735f);
+                for(int i=0;i<rows.Count;i++)
+                {
+                    var p=rows[i]; string problem=TeamCulture.CaptainProblem(s,p,date);
+                    LeagueColumns(LeagueRow(content,i,p==c.Captain,()=>
+                    {
+                        if(problem!=null){_cultureNotice=problem;ShowCultureCenter();return;}
+                        ShowConfirmModal("주장 선임",p.Name+"을 주장으로 선임할까요? 주장은 1군 팀 케미스트리와 사기에 영향을 줍니다.","선임",()=>
+                        {
+                            _cultureNotice=TeamCulture.AppointCaptain(s,p,date)??"주장 선임 완료";
+                            AutoSaveReport();ShowCultureCenter();
+                        });
+                    }).transform,new[]{p.Name,p.Age.ToString(),TeamCulture.LeadershipLabel(p),TeamCulture.Tenure(p,date).ToString("0.0")+"년",
+                        ClubhouseData.MoraleLabel(ClubhouseData.Profile(p).Morale),p==c.Captain?"현재 주장":problem==null?"선임 가능":"교체 대기"},bounds);
+                }
+            }
+            else
+            {
+                TradeLabel(dialog.transform,"활동 중인 25세 이하 선수 · 멘토 한 명 최대 2명 · 훈련 성장 및 기술 전수",20,_muted,.035f,.745f,.70f,.825f);
+                RuntimeUI.Button(dialog.transform,"자동 배정",_panel2,_white,new Vector2(.73f,.75f),new Vector2(.965f,.825f),Vector2.zero,Vector2.zero,()=>
+                {
+                    _cultureNotice="멘토링 "+TeamCulture.AutoMentors(s.Roster,date)+"쌍 신규 지정"; AutoSaveReport();ShowCultureCenter();
+                });
+                var rows=c.Members.Where(p=>TeamCulture.PupilEligible(p,date)).OrderBy(p=>p.Age).ThenBy(p=>p.Name).ToList();
+                float[] bounds={0,.19f,.27f,.38f,.58f,.70f,.82f,1f};
+                var content=CareerTable(dialog.transform,new[]{"유망주","나이","포지션","멘토","교류 월수","기술전수","상태"},bounds,rows.Count,.735f);
+                for(int i=0;i<rows.Count;i++)
+                {
+                    var p=rows[i]; var pair=TeamCulture.Mentoring(s.Roster,p);
+                    string progress=p.ClubIdentity?.LearnedMentorSkill==true?"완료":pair==null?"-":!TeamCulture.CanLearnSkill(pair)?"조언":(pair.SkillProgress/6f*100f).ToString("0")+"%";
+                    LeagueColumns(LeagueRow(content,i,pair!=null,()=>
+                    {
+                        if(pair==null)ShowMentorPicker(p);
+                        else ShowConfirmModal("멘토링 해제",pair.Mentor.Name+"과 "+p.Name+"의 멘토링을 종료할까요? 기술 전수 진행은 초기화됩니다.","해제",()=>
+                        {
+                            TeamCulture.RemoveMentor(s.Roster,p);_cultureNotice="멘토링 해제 완료";AutoSaveReport();ShowCultureCenter();
+                        });
+                    }).transform,new[]{p.Name,p.Age.ToString(),p.PrimaryPosition,pair?.Mentor.Name??"미지정",
+                        pair==null?"-":pair.Months.ToString(),progress,pair==null?"지정": "관리 / 해제"},bounds);
+                }
+            }
+            if (_cultureTab != 0) TradeLabel(dialog.transform,_cultureNotice.Length>0?_cultureNotice:
+                _cultureTab==1?"갈등 관계를 중재하면 월간 면담 기회 1회 사용":_cultureTab==2?"주장 교체는 30일 간격 · 선수 선발권은 감독에게 있음":"유망주를 선택해 멘토 지정 또는 해제",19,_muted,.035f,.025f,.72f,.095f);
+            RuntimeUI.Button(dialog.transform,"선수단 분위기",_panel2,_white,new Vector2(.73f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,ShowClubhouseCenter);
+        }
+
+        private void ShowMentorPicker(PlayerData pupil)
+        {
+            var s=_session;var date=s.Calendar.CurrentDate;
+            var dialog=RosterDialog("MentorPicker",.12f,.06f);
+            TradeLabel(dialog.transform,pupil.Name+" · 멘토 지정",34,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"같은 투타 유형 · 만 30세 이상 또는 만 27세 이상 경력 7년 · 담당 2명까지",20,_muted,.035f,.825f,.965f,.905f);
+            var rows=RosterManagement.Players(s.Roster).Where(p=>TeamCulture.MentorProblem(s.Roster,p,pupil,date)==null)
+                .OrderByDescending(TeamCulture.Leadership).ToList();
+            float[] bounds={0,.25f,.36f,.51f,.68f,.84f,1f};
+            var content=CareerTable(dialog.transform,new[]{"선수","나이","포지션","리더십","현재 관계","담당"},bounds,rows.Count,.81f);
+            for(int i=0;i<rows.Count;i++)
+            {
+                var p=rows[i]; var relation=TeamCulture.Relation(s.Roster,p,pupil);
+                LeagueColumns(LeagueRow(content,i,false,()=>
+                {
+                    _cultureNotice=TeamCulture.AssignMentor(s.Roster,p,pupil,date)??(p.Name+" → "+pupil.Name+" 멘토링 시작");
+                    AutoSaveReport();ShowCultureCenter();
+                }).transform,new[]{p.Name,p.Age.ToString(),p.PrimaryPosition,TeamCulture.LeadershipLabel(p),
+                    relation==null?"교류 전":TeamCulture.RelationLabel(relation.Affinity),
+                    s.Roster.Culture.Mentors.Count(m=>m.Mentor==p)+"/2"},bounds);
+            }
+            if(rows.Count==0)TradeLabel(content,"현재 지정 가능한 베테랑이 없습니다.",23,_muted,.035f,.83f,.965f,.99f);
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.73f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,ShowCultureCenter);
+        }
+
+        private void DrawRelationRows(Transform parent,TeammateRelationship[] rows,float top,Action back)
+        {
+            float[] bounds={0,.24f,.48f,.62f,.83f,1f};
+            var content=CareerTable(parent,new[]{"선수","동료","친밀도","관계","최근 중재"},bounds,rows.Length,top);
+            for(int i=0;i<rows.Length;i++)
+            {
+                var r=rows[i];
+                LeagueColumns(LeagueRow(content,i,r.Affinity<25f,()=>ShowRelationDetail(r,RememberModalScroll(back))).transform,
+                    new[]{r.A.Name,r.B.Name,r.Affinity.ToString("0"),TeamCulture.RelationLabel(r.Affinity),
+                    r.LastMediation==default?"-":r.LastMediation.ToString("MM.dd")},bounds);
+            }
+            if(rows.Length==0)TradeLabel(content,"아직 확인된 관계가 없습니다.",23,_muted,.035f,.83f,.965f,.99f);
+        }
+
+        private void ShowPlayerRelationships(PlayerData player,Action back)
+        {
+            var club=_session.League.Clubs.FirstOrDefault(c=>RosterManagement.Players(c.Roster).Contains(player));
+            var dialog=RosterDialog("PlayerRelationships",.12f,.06f);
+            TradeLabel(dialog.transform,player.Name+" · 인간관계",34,_white,.035f,.91f,.965f,.985f,true);
+            var pair=club==null?null:TeamCulture.Mentoring(club.Roster,player);
+            var rows=club?.Roster.Culture?.Relationships.Where(r=>r.Other(player)!=null).OrderByDescending(r=>r.Affinity).ToArray()??Array.Empty<TeammateRelationship>();
+            TradeLabel(dialog.transform,"멘토: "+(pair?.Mentor.Name??"미지정")+" · 리더십: "+TeamCulture.LeadershipLabel(player),21,_muted,.035f,.825f,.965f,.905f);
+            DrawRelationRows(dialog.transform,rows,.81f,()=>ShowPlayerRelationships(player,back));
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.73f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back);
+        }
+
+        private void ShowRelationDetail(TeammateRelationship relation,Action back)
+        {
+            var s=_session;var date=s.Calendar.CurrentDate;
+            var dialog=RosterDialog("RelationshipDetail",.22f,.19f);
+            TradeLabel(dialog.transform,relation.A.Name+" · "+relation.B.Name,33,_white,.045f,.83f,.955f,.97f,true);
+            TradeLabel(dialog.transform,"친밀도 "+relation.Affinity.ToString("0.0")+" / 100 · "+TeamCulture.RelationLabel(relation.Affinity),28,_white,.045f,.63f,.955f,.80f);
+            TradeLabel(dialog.transform,"경쟁 포지션, 성격, 사기, 같은 훈련 그룹, 멘토링에 따라 관계가 달라집니다.",21,_muted,.045f,.43f,.955f,.62f);
+            string error=TeamCulture.MediationProblem(s,relation,date);
+            TradeLabel(dialog.transform,error??"감독 중재는 개별 면담 기회 1회를 사용하며 동일 관계는 45일마다 가능합니다.",20,_muted,.045f,.24f,.955f,.42f);
+            RuntimeUI.Button(dialog.transform,"감독과 관계 중재",s.ClubColor,_white,new Vector2(.045f,.055f),new Vector2(.55f,.22f),Vector2.zero,Vector2.zero,()=>
+            {
+                _cultureNotice=TeamCulture.Mediate(s,relation,date)??"관계 중재 완료";AutoSaveReport();ShowRelationDetail(relation,back);
+            }).interactable=error==null;
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.65f,.055f),new Vector2(.955f,.22f),Vector2.zero,Vector2.zero,back);
         }
 
         private void ShowClubhousePlayer(PlayerData player, string notice = "", Action returnToList = null)
@@ -137,6 +308,8 @@ namespace BaseballDynasty
                 21, _muted, .035f, .105f, .965f, .25f);
             RuntimeUI.Button(dialog.transform, returnToList == null ? "선수단 분위기" : "목록으로", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.28f, .095f),
                 Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowClubhouseCenter);
+            RuntimeUI.Button(dialog.transform, "인간관계", _panel2, _white, new Vector2(.30f,.025f),new Vector2(.53f,.095f), Vector2.zero,Vector2.zero,
+                ()=>ShowPlayerRelationships(player,()=>ShowClubhousePlayer(player,returnToList:returnToList)));
             RuntimeUI.Button(dialog.transform, "선수 정보", _panel2, _white, new Vector2(.55f, .025f), new Vector2(.75f, .095f),
                 Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.77f, .025f), new Vector2(.965f, .095f),

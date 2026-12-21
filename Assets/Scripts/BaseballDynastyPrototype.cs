@@ -200,9 +200,9 @@ namespace BaseballDynasty
             League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
             RosterManagement.Futures = League.Futures;
             RosterManagement.RenewalLeague = League;
-            Clubhouse.Initialize(this, Calendar.CurrentDate);
             foreach (var club in League.Clubs) foreach (var p in RosterManagement.Players(club.Roster)) MilitaryRules.Initialize(p);
             foreach (var c in FreeAgents.Candidates) MilitaryRules.Initialize(c.Player);
+            Clubhouse.Initialize(this, Calendar.CurrentDate);
         }
 
         public void UpgradeLegacyCareer()
@@ -2095,6 +2095,9 @@ namespace BaseballDynasty
                 "\n연봉 " + player.SalaryLabel + "  ·  " + (player.ContractYears <= 0 ? "계약 만료 · 미계약" : "계약 " + player.ContractYears + "년") +
                 "\n인기도: " + PlayerPopularity.Display(player) + " · 최고 " + PlayerPopularity.Peak(player).ToString("0.0") +
                 (player.Popularity?.LastChangeDate > DateTime.MinValue ? "\n최근 변동 " + player.Popularity.LastChangeDate.ToString("MM.dd") + " " + player.Popularity.LastChange.ToString("+0.00;-0.00;0.00") + " · " + player.Popularity.LastReason : "") +
+                "\n구단 소속: " + TeamCulture.Tenure(player,_session.Calendar.CurrentDate).ToString("0.0") + "년" +
+                (player.ClubIdentity?.EstimatedTenure == true ? " (추정)" : "") + " · " + TeamCulture.FranchiseLabel(player,_session.Calendar.CurrentDate) +
+                (_session.League.Clubs.Any(c => c.Roster.Culture?.Captain == player) ? " · 주장" : "") +
                 "\n병역: " + MilitaryRules.Label(player) +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년" + "\n대표팀 FA 잔여 포상 " + player.NationalFAPoints + "일") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +

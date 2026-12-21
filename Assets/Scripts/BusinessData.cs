@@ -198,6 +198,15 @@ namespace BaseballDynasty
             Snapshot(month, Own);
             return true;
         }
+        public void FranchiseDeparture(int clubId, DateTime date, int level)
+        {
+            if (clubId < 0 || clubId >= Clubs.Count || level <= 0) return;
+            var club = Clubs[clubId];
+            club.Popularity = Clamp(club.Popularity - 1.5f * level,10f,100f);
+            club.Loyalty = Clamp(club.Loyalty - 2.5f * level,10f,100f);
+            club.Fans = Clamp(club.Fans - 1800f * level,30000f,650000f);
+            Snapshot(Month(date.Year,date.Month,clubId),club);
+        }
         public IReadOnlyList<SponsorOffer> GetOffers(SponsorSlot slot, DateTime date)
         {
             var key = (date.Year, date.Month, slot);
@@ -282,7 +291,8 @@ namespace BaseballDynasty
             month.FansEnd = club.FanCount; month.PopularityEnd = club.Popularity; month.LoyaltyEnd = club.Loyalty;
         }
         private float BaseMerchandise(ClubBusiness club) => (0.55f + club.FanCount / 250000f + club.Loyalty * 0.004f)
-            * PlayerPopularity.MerchandiseMultiplier(_league.Clubs[club.ClubId].Roster);
+            * PlayerPopularity.MerchandiseMultiplier(_league.Clubs[club.ClubId].Roster)
+            * TeamCulture.FranchiseMerchandise(_league.Clubs[club.ClubId].Roster, Cursor);
 
         public void AdvanceTo(DateTime until)
         {
@@ -357,7 +367,7 @@ namespace BaseballDynasty
             demand *= (float)Math.Pow(referencePrice / Math.Max(1, price), elasticity);
             int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));
             float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
-            merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster);
+            merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date);
             if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
             return new MatchBusinessRecord {
                 Attendance = fans, Capacity = capacity, AverageTicketWon = price,
