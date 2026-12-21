@@ -1,0 +1,83 @@
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+// Copied into the dedicated build checkout only; never added to the game source.
+public static class BDLocalAutoBuildEntry
+{
+    private static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? "";
+    public static void Run()
+    {
+        bool oldBundle = EditorUserBuildSettings.buildAppBundle;
+        bool oldCustom = PlayerSettings.Android.useCustomKeystore;
+        string oldStore = PlayerSettings.Android.keystoreName, oldAlias = PlayerSettings.Android.keyaliasName;
+        string oldStorePass = PlayerSettings.Android.keystorePass, oldAliasPass = PlayerSettings.Android.keyaliasPass;
+        int result = 1;
+        try
+        {
+            string expected = Env("BD_EXPECTED_UNITY");
+            if (Application.unityVersion != expected)
+                throw new InvalidOperationException("Expected Unity " + expected + ", running " + Application.unityVersion);
+            string kind = Env("BD_BUILD_KIND"), output = Env("BD_BUILD_OUTPUT");
+            bool android = kind == "APK" || kind == "AAB";
+            if (!android && kind != "Windows") throw new InvalidOperationException("Unknown build target.");
+            if (String.IsNullOrWhiteSpace(output) || !Path.IsPathRooted(output)) throw new InvalidOperationException("Missing output path.");
+            BuildTarget target = android ? BuildTarget.Android : BuildTarget.StandaloneWindows64;
+            BuildTargetGroup group = android ? BuildTargetGroup.Android : BuildTargetGroup.Standalone;
+            if (!BuildPipeline.IsBuildTargetSupported(group, target) || EditorUserBuildSettings.activeBuildTarget != target)
+                throw new InvalidOperationException("Install the matching Unity Hub build support module: " + target);
+            var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+            if (scenes.Length == 0 || scenes.Any(s => AssetDatabase.LoadAssetAtPath<SceneAsset>(s) == null))
+                throw new InvalidOperationException("No valid enabled scenes in EditorBuildSettings.");
+            if (Env("BD_RELEASE_GATE") == "1")
+            {
+                var gate = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("BaseballDynastyAlphaBuild")).FirstOrDefault(t => t != null);
+                var method = gate?.GetMethod("RunReleaseGate", BindingFlags.Public | BindingFlags.Static);
+                if (method == null) throw new InvalidOperationException("Release Gate is not available in this commit. Disable the optional test to build it.");
+                method.Invoke(null, null);
+            }
+            if (android)
+            {
+                EditorUserBuildSettings.buildAppBundle = kind == "AAB";
+                string store = Env("BD_KEYSTORE");
+                PlayerSettings.Android.useCustomKeystore = !String.IsNullOrEmpty(store);
+                if (!String.IsNullOrEmpty(store))
+                {
+                    if (!File.Exists(store)) throw new FileNotFoundException("Keystore missing.");
+                    PlayerSettings.Android.keystoreName = store;
+                    PlayerSettings.Android.keystorePass = Env("BD_STORE_PASS");
+                    PlayerSettings.Android.keyaliasName = Env("BD_KEY_ALIAS");
+                    PlayerSettings.Android.keyaliasPass = Env("BD_KEY_PASS");
+                }
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+                scenes = scenes, target = target, locationPathName = output, options = BuildOptions.None
+            });
+            if (report.summary.result != BuildResult.Succeeded || !File.Exists(output))
+                throw new InvalidOperationException("Build failed: " + report.summary.result + " / errors: " + report.summary.totalErrors);
+            string license = "Assets/Resources/BaseballDynastyUI-LICENSE.txt";
+            if (File.Exists(license)) File.Copy(license, Path.Combine(Path.GetDirectoryName(output), "FONT-LICENSE.txt"), true);
+            File.WriteAllText(Env("BD_BUILD_OK"), "OK");
+            Debug.Log("BaseballDynasty automatic build succeeded: " + output);
+            result = 0;
+        }
+        catch (Exception e) { Debug.LogException(e); }
+        finally
+        {
+            EditorUserBuildSettings.buildAppBundle = oldBundle;
+            PlayerSettings.Android.useCustomKeystore = oldCustom;
+            PlayerSettings.Android.keystoreName = oldStore;
+            PlayerSettings.Android.keyaliasName = oldAlias;
+            PlayerSettings.Android.keystorePass = oldStorePass;
+            PlayerSettings.Android.keyaliasPass = oldAliasPass;
+        }
+        EditorApplication.Exit(result);
+    }
+}
+#endif
