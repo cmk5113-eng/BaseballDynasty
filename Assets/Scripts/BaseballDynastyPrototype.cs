@@ -448,6 +448,7 @@ namespace BaseballDynasty
         {
             _selectedClubColor = _accent;
             BuildCanvas();
+            InitializeBgm();
             ShowTitle();
         }
 
@@ -603,6 +604,9 @@ namespace BaseballDynasty
                 () => ShowModal("폰트 라이선스 (OFL 1.1)",
                     Resources.Load<TextAsset>("BaseballDynastyUI-LICENSE")?.text ?? "폰트 라이선스는 프로젝트 Assets/Resources에서 확인할 수 있습니다.", "확인"));
             license.GetComponentInChildren<Text>().fontSize = 18;
+            var music = RuntimeUI.Button(_screen.transform, "음악 설정", _panel2, _muted,
+                new Vector2(.03f, .04f), new Vector2(.18f, .09f), Vector2.zero, Vector2.zero, ShowBgmSettings);
+            music.GetComponentInChildren<Text>().fontSize = 20;
         }
 
         private void ShowAlphaGuide()

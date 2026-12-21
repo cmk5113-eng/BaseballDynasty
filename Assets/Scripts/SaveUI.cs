@@ -70,7 +70,13 @@ namespace BaseballDynasty
         private void ShowSaveCenter(bool fromTitle)
         {
             var dialog = fromTitle ? RosterDialog("SaveCenter", 0.09f, 0.06f) : CreateWorkspacePage(MainSection.Settings, 0, "SaveCenter", "설정");
-            TradeLabel(dialog.transform, "저장 및 불러오기", 40, _white, 0.045f, 0.91f, 0.95f, 0.98f, true);
+            TradeLabel(dialog.transform, "저장 및 불러오기", 40, _white, 0.045f, 0.91f, 0.70f, 0.98f, true);
+            if (!fromTitle)
+            {
+                var music = RuntimeUI.Button(dialog.transform, "음악 설정", _panel2, _white,
+                    new Vector2(.75f, .915f), new Vector2(.955f, .98f), Vector2.zero, Vector2.zero, ShowBgmSettings);
+                music.GetComponentInChildren<Text>().fontSize = 21;
+            }
             string sub = fromTitle || _session == null ? "저장된 구단을 선택해 이어서 운영하세요." :
                 _session.ClubName + "  ·  " + FormatDate(_session.Calendar.CurrentDate) + "  ·  현재 진행을 수동 저장할 수 있습니다.";
             TradeLabel(dialog.transform, sub, 22, _muted, 0.045f, 0.85f, 0.95f, 0.91f);

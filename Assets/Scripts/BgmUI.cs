@@ -1,0 +1,121 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    // App-level music preferences intentionally live outside the per-club save.
+    public sealed partial class BaseballDynastyApp
+    {
+        private const string BgmClipPath = "BaseballDynastyTheme";
+        private const string BgmVolumeKey = "BaseballDynasty.Audio.BgmVolume";
+        private const string BgmMuteKey = "BaseballDynasty.Audio.BgmMute";
+        private const int DefaultBgmVolume = 30;
+        private AudioSource _bgm;
+        private int _bgmVolume;
+        private bool _bgmMuted;
+        private bool _bgmPausedForApplication;
+
+        private void InitializeBgm()
+        {
+            if (_bgm != null) return;
+            _bgmVolume = Mathf.Clamp(PlayerPrefs.GetInt(BgmVolumeKey, DefaultBgmVolume), 0, 100);
+            _bgmMuted = PlayerPrefs.GetInt(BgmMuteKey, 0) != 0;
+
+            // BootstrapScene is UI-only and may not have a camera or an audio listener.
+            if (FindFirstObjectByType<AudioListener>() == null)
+                gameObject.AddComponent<AudioListener>();
+
+            // Keep the source on the existing persistent application root, not on a
+            // screen or modal which is destroyed whenever the user navigates.
+            _bgm = gameObject.AddComponent<AudioSource>();
+            _bgm.playOnAwake = false;
+            _bgm.loop = true;
+            _bgm.spatialBlend = 0f;
+            _bgm.dopplerLevel = 0f;
+            _bgm.clip = Resources.Load<AudioClip>(BgmClipPath);
+            ApplyBgmPreferences(false);
+            if (_bgm.clip != null)
+                _bgm.Play();
+            else
+                Debug.LogWarning("Baseball Dynasty: background music asset is missing (" + BgmClipPath + ").");
+        }
+
+        private void ApplyBgmPreferences(bool persist)
+        {
+            _bgmVolume = Mathf.Clamp(_bgmVolume, 0, 100);
+            if (_bgm != null)
+            {
+                _bgm.volume = _bgmVolume / 100f;
+                _bgm.mute = _bgmMuted;
+            }
+            if (!persist) return;
+            PlayerPrefs.SetInt(BgmVolumeKey, _bgmVolume);
+            PlayerPrefs.SetInt(BgmMuteKey, _bgmMuted ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (_bgm == null || _bgm.clip == null) return;
+            if (paused)
+            {
+                if (_bgm.isPlaying)
+                {
+                    _bgm.Pause();
+                    _bgmPausedForApplication = true;
+                }
+            }
+            else if (_bgmPausedForApplication)
+            {
+                _bgmPausedForApplication = false;
+                _bgm.UnPause();
+            }
+        }
+
+        private void ShowBgmSettings()
+        {
+            var dialog = RosterDialog("BgmSettings", .27f, .23f);
+            TradeLabel(dialog.transform, "음악 설정", 38, _white, .06f, .85f, .94f, .96f, true);
+            TradeLabel(dialog.transform, "Baseball Dynasty", 28, _white, .06f, .70f, .94f, .82f, true);
+            TradeLabel(dialog.transform, _bgm != null && _bgm.clip != null ?
+                "타이틀 및 경기 운영 화면에서 반복 재생" : "음원 파일을 불러오지 못했습니다.",
+                21, _muted, .06f, .60f, .94f, .70f);
+            var volumeText = RuntimeUI.Label(dialog.transform, "", 27, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.32f, .45f), new Vector2(.68f, .58f), Vector2.zero, Vector2.zero);
+            var bar = RuntimeUI.Panel(dialog.transform, "BgmVolumeBar", _panel2,
+                new Vector2(.13f, .38f), new Vector2(.87f, .425f), Vector2.zero, Vector2.zero);
+            bar.GetComponent<Image>().raycastTarget = false;
+            var fill = RuntimeUI.Panel(bar.transform, "BgmVolumeFill", _accent,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            fill.GetComponent<Image>().raycastTarget = false;
+            Button minus = null, plus = null, mute = null;
+            void Refresh()
+            {
+                volumeText.text = _bgmVolume + "%";
+                RuntimeUI.Rect(fill).anchorMax = new Vector2(_bgmVolume / 100f, 1f);
+                minus.interactable = _bgmVolume > 0;
+                plus.interactable = _bgmVolume < 100;
+                mute.GetComponentInChildren<Text>().text = _bgmMuted ? "음소거 해제" : "음소거";
+            }
+            minus = RuntimeUI.Button(dialog.transform, "-10%", _panel2, _white,
+                new Vector2(.13f, .45f), new Vector2(.31f, .58f), Vector2.zero, Vector2.zero, () =>
+                {
+                    _bgmVolume -= 10; ApplyBgmPreferences(true); Refresh();
+                });
+            plus = RuntimeUI.Button(dialog.transform, "+10%", _panel2, _white,
+                new Vector2(.69f, .45f), new Vector2(.87f, .58f), Vector2.zero, Vector2.zero, () =>
+                {
+                    _bgmVolume += 10; ApplyBgmPreferences(true); Refresh();
+                });
+            mute = RuntimeUI.Button(dialog.transform, "음소거", _panel2, _white,
+                new Vector2(.13f, .18f), new Vector2(.48f, .33f), Vector2.zero, Vector2.zero, () =>
+                {
+                    _bgmMuted = !_bgmMuted; ApplyBgmPreferences(true); Refresh();
+                });
+            RuntimeUI.Button(dialog.transform, "닫기", _accent, _white,
+                new Vector2(.52f, .18f), new Vector2(.87f, .33f), Vector2.zero, Vector2.zero, CloseModal);
+            TradeLabel(dialog.transform, "음량과 음소거 설정은 자동 저장됩니다.", 18, _muted, .06f, .05f, .94f, .14f);
+            Refresh();
+        }
+    }
+}
