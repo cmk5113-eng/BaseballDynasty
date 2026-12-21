@@ -40,6 +40,127 @@ namespace BaseballDynasty
         }
     }
 
+    // Game WAR: computed from recorded outcomes, never from hidden player ability or scouting stars.
+    // The replacement team baseline is fixed at .294, with 57% of the available WAR
+    // assigned to position players and 43% to pitchers. No replacement players are generated.
+    public sealed class LeagueWarModel
+    {
+        public const float ReplacementWinPct = .294f;
+        public const float BatterShare = .57f;
+        public const int ReferencePA = 600;
+        public const float StarterWeight = .12f, RelieverWeight = .03f;
+        public readonly float RunsPerWin, LeagueRunsPerNine, ReplacementWins, BatterReplacementWinsPerPA;
+        public readonly float StarterReplacementWinsPerNine, RelieverReplacementWinsPerNine;
+        public readonly bool HasLeagueSample;
+        private readonly float _leagueWoba, _leagueEra, _fipConstant, _leagueRunsPerPA;
+        private readonly float _positionRunsPerPA, _stealRunsPerPA;
+
+        public LeagueWarModel(LeagueSeason season, LeagueAnalytics analytics = null)
+        {
+            analytics = analytics ?? new LeagueAnalytics(season);
+            _leagueWoba = analytics.LeagueWoba;
+            _leagueEra = analytics.LeagueEra;
+            _fipConstant = analytics.FipConstant;
+            _leagueRunsPerPA = analytics.RunsPerPA;
+            int pa = 0, outs = 0, runs = 0;
+            float positionalRuns = 0f, stealRuns = 0f, weightedPitchingGames = 0f;
+            foreach (var r in season.Players.Values)
+            {
+                pa += r.Batting.PA;
+                outs += r.Pitching.Outs;
+                runs += r.Pitching.R;
+                positionalRuns += RawPositionRuns(r);
+                stealRuns += RawStealRuns(r.Batting);
+                weightedPitchingGames += r.Pitching.Outs / 27f * RoleWeight(r);
+            }
+            HasLeagueSample = pa > 0 && outs > 0;
+            LeagueRunsPerNine = outs > 0 ? 27f * runs / outs : 4.5f;
+            RunsPerWin = Math.Max(6f, Math.Min(16f, 3f + 1.5f * LeagueRunsPerNine));
+            // Two team games per completed game. Forfeits have no player production.
+            // The innings-equivalent fallback also supports analytical fixtures without a schedule.
+            int played = Math.Max(0, season.GamesPlayed - season.Schedule.Count(g => g.Played && g.Forfeit));
+            float teamGames = played > 0 ? 2f * played : outs / 27f;
+            ReplacementWins = teamGames * (.5f - ReplacementWinPct);
+            BatterReplacementWinsPerPA = pa > 0 && teamGames > 0 ? ReplacementWins * BatterShare / pa : 2f / ReferencePA;
+            float pitchingScale = weightedPitchingGames > 0 && teamGames > 0
+                ? ReplacementWins * (1f - BatterShare) / weightedPitchingGames : 1f;
+            StarterReplacementWinsPerNine = StarterWeight * pitchingScale;
+            RelieverReplacementWinsPerNine = RelieverWeight * pitchingScale;
+            // Center the available positional and steal approximations across the league.
+            _positionRunsPerPA = pa > 0 ? positionalRuns / pa : 0f;
+            _stealRunsPerPA = pa > 0 ? stealRuns / pa : 0f;
+        }
+
+        // Full-season values are adapted to the game's 144-game schedule.
+        // Position is taken from actual defensive outs, not the current primary position.
+        public static float PositionRunsPerSeason(string position)
+        {
+            switch (position)
+            {
+                case "C": return 12.5f;
+                case "SS": return 7.5f;
+                case "2B": case "3B": case "CF": return 2.5f;
+                case "LF": case "RF": return -7.5f;
+                case "1B": return -12.5f;
+                case "DH": return -17.5f;
+                default: return 0f;
+            }
+        }
+        private static float RawPositionRuns(SeasonPlayerRecord r)
+        {
+            float value = PositionRunsPerSeason("DH") * r.DhPA / ReferencePA;
+            foreach (var entry in r.PositionOuts)
+                if (entry.Key != "DH")
+                    value += PositionRunsPerSeason(entry.Key) * entry.Value / (27f * LeagueSeason.GamesPerTeam);
+            return value;
+        }
+        private static float RawStealRuns(BattingLine b) => .2f * b.SB - .4f * b.CS;
+        private static float StarterShare(SeasonPlayerRecord r) => r.PitchingGames > 0
+            ? Math.Max(0f, Math.Min(1f, (float)r.Pitching.Starts / r.PitchingGames))
+            : (r.Pitching.Starts > 0 ? 1f : 0f);
+        private static float RoleWeight(SeasonPlayerRecord r) =>
+            RelieverWeight + (StarterWeight - RelieverWeight) * StarterShare(r);
+
+        public static bool HasBatting(SeasonPlayerRecord r) =>
+            r != null && (r.Batting.PA > 0 || r.DhPA > 0 || r.PositionOuts.Any(x => x.Value > 0));
+        public static bool HasPitching(SeasonPlayerRecord r) =>
+            r != null && (r.PitchingGames > 0 || r.Pitching.Outs > 0);
+
+        public float BattingRuns(SeasonPlayerRecord r) => (r.Batting.WeightedOnBase - _leagueWoba) * r.Batting.PA / 1.20f;
+        public float BaserunningRuns(SeasonPlayerRecord r) => RawStealRuns(r.Batting) - _stealRunsPerPA * r.Batting.PA;
+        public float PositionalRuns(SeasonPlayerRecord r) => RawPositionRuns(r) - _positionRunsPerPA * r.Batting.PA;
+        public float BatterReplacementRuns(SeasonPlayerRecord r) => BatterReplacementWinsPerPA * r.Batting.PA * RunsPerWin;
+        public float PitcherReplacementRuns(SeasonPlayerRecord r)
+        {
+            float share = StarterShare(r);
+            return (StarterReplacementWinsPerNine * share + RelieverReplacementWinsPerNine * (1f - share))
+                * r.Pitching.Outs / 27f * RunsPerWin;
+        }
+        public float PitchingRuns(SeasonPlayerRecord r)
+        {
+            var p = r.Pitching;
+            // Algebraic FIP run difference: properly charges HR/BB/HBP even in a zero-out appearance.
+            return (_leagueEra - _fipConstant) * p.Outs / 27f -
+                (13f * p.HR + 3f * (p.BB + p.HBP) - 2f * p.K) / 9f;
+        }
+        public float BattingWar(SeasonPlayerRecord r) => !HasBatting(r) ? 0f :
+            (BattingRuns(r) + BaserunningRuns(r) + PositionalRuns(r) + BatterReplacementRuns(r)) / RunsPerWin;
+        public float PitchingWar(SeasonPlayerRecord r) => !HasPitching(r) ? 0f :
+            (PitchingRuns(r) + PitcherReplacementRuns(r)) / RunsPerWin;
+        public float War(SeasonPlayerRecord r) => BattingWar(r) + PitchingWar(r);
+
+        // Synthetic WAR=0 targets, assuming neutral baserunning and one full season at the listed position.
+        public float ReplacementWrcPlus(string position)
+        {
+            float rpa = _leagueRunsPerPA > 0f ? _leagueRunsPerPA : .12f;
+            float positionRuns = PositionRunsPerSeason(position) - _positionRunsPerPA * ReferencePA;
+            return 100f * (1f - (BatterReplacementWinsPerPA * ReferencePA * RunsPerWin + positionRuns) / (ReferencePA * rpa));
+        }
+        // ERA-like FIP target for a WAR=0 pitcher with that role; not a hard ERA cap.
+        public float ReplacementFip(bool starter) => (HasLeagueSample ? _leagueEra : 4.5f) +
+            RunsPerWin * (starter ? StarterReplacementWinsPerNine : RelieverReplacementWinsPerNine);
+    }
+
     public readonly struct ContactHitRates
     {
         public readonly float Single, Double, Triple;

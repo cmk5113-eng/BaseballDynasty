@@ -2107,6 +2107,7 @@ namespace BaseballDynasty
             {
                 body += "\n\n[정규시즌 기록] " + (player.IsPitcher ? seasonRecord.PitchingGames + "경기 / " + seasonRecord.Pitching.IP + "이닝 / ERA " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.ERA.ToString("0.00")) + " / WHIP " + (seasonRecord.Pitching.Outs == 0 ? "-" : seasonRecord.Pitching.WHIP.ToString("0.00")) :
                     seasonRecord.BattingGames + "경기 / " + seasonRecord.Batting.PA + "타석 / OPS " + seasonRecord.Batting.OPS.ToString("0.000") + " / ~wRC+ " + _session.League.Current.ApproxWrcPlus(seasonRecord.Batting));
+                body += " / ~WAR " + new LeagueWarModel(_session.League.Current).War(seasonRecord).ToString("0.00");
             }
             var psych = ClubhouseData.Profile(player);
             body += "\n\n[선수단 분위기] " + ClubhouseData.PersonalityLabel(player) + " / 사기 " + ClubhouseData.MoraleLabel(psych.Morale) +

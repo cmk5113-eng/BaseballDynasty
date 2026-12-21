@@ -94,8 +94,8 @@ namespace BaseballDynasty
             else if (group == 1) { tabs = new[] { _viewFutures ? "권역 순위" : "정규시즌 팀 순위" }; indices = new[] { 0 }; }
             else if (group == 2)
             {
-                tabs = _viewFutures ? new[] { "타자 기록", "투수 기록", "유망주" } : new[] { "타자 기록", "투수 기록" };
-                indices = _viewFutures ? new[] { 2, 3, 4 } : new[] { 2, 3 };
+                tabs = _viewFutures ? new[] { "타자 기록", "투수 기록", "유망주", "WAR 순위" } : new[] { "타자 기록", "투수 기록", "WAR 순위" };
+                indices = _viewFutures ? new[] { 2, 3, 4, 8 } : new[] { 2, 3, 8 };
             }
             else
             {
@@ -121,6 +121,7 @@ namespace BaseballDynasty
             else if (_leagueTab == 1) DrawLeagueGames(main.transform, season);
             else if (_leagueTab == 2) DrawStatistics(main.transform, season, false);
             else if (_leagueTab == 3) DrawStatistics(main.transform, season, true);
+            else if (_leagueTab == 8) DrawWarRanking(main.transform, season);
             else if (_viewFutures) DrawFuturesProspects(main.transform, season);
             else if (_leagueTab == 4) DrawPlayoff(main.transform, season);
             else if (_leagueTab == 5) DrawAwards(main.transform, season);
@@ -254,20 +255,22 @@ namespace BaseballDynasty
             TradeLabel(parent, "열 제목 클릭: 정렬 / 다시 클릭: 역순 · 미집계 비율은 마지막", 19, _muted, .38f, .66f, .965f, .718f);
             var analytics = new LeagueAnalytics(season);
             bool advanced = _advancedLeagueStats;
+            var war = advanced ? new LeagueWarModel(season, analytics) : null;
             int group = (advanced ? 2 : 0) + (pitching ? 1 : 0);
             int column = _leagueStatColumn[group]; bool desc = _leagueStatDescending[group];
             string[] headers = advanced
-                ? (pitching ? new[] { "선수", "구단", "IP", "ERA", "FIP", "ERA-", "K/9", "BB/9", "HR/9", "K/BB" }
-                    : new[] { "선수", "구단", "PA", "OBP", "SLG", "ISO", "BABIP", "BB%", "K%", "~wRC+" })
+                ? (pitching ? new[] { "선수", "구단", "IP", "ERA", "FIP", "ERA-", "K/9", "BB/9", "HR/9", "K/BB", "~WAR" }
+                    : new[] { "선수", "구단", "PA", "OBP", "SLG", "ISO", "BABIP", "BB%", "K%", "~wRC+", "~WAR" })
                 : (pitching ? new[] { "선수", "구단", "G", "GS", "IP", "W", "L", "SV", "HLD", "ERA", "WHIP", "K", "BB" }
                     : new[] { "선수", "구단", "G", "PA", "AVG", "HR", "RBI", "SB", "OPS", "~wRC+" });
             float[] bounds = !advanced && pitching
                 ? new[] { 0, .13f, .26f, .32f, .38f, .45f, .51f, .57f, .63f, .69f, .78f, .86f, .93f, 1f }
+                : advanced ? new[] { 0, .145f, .285f, .36f, .44f, .52f, .60f, .68f, .76f, .84f, .92f, 1f }
                 : new[] { 0, .16f, .32f, .405f, .49f, .575f, .65f, .735f, .82f, .905f, 1f };
             var stats = season.Players.Values.Where(r => (pitching ? r.PitchingGames > 0 : r.BattingGames > 0) && (!_leagueOwnOnly || r.LastClubId == 0));
             IEnumerable<SeasonPlayerRecord> ordered = column == 0 ? ByText(stats, r => r.Player.Name, desc)
                 : column == 1 ? ByText(stats, r => LeagueName(_session.League.Clubs[r.LastClubId]), desc)
-                : ByNumber(stats, r => LeagueSortValue(r, pitching, advanced, column, analytics), desc);
+                : ByNumber(stats, r => LeagueSortValue(r, pitching, advanced, column, analytics, war), desc);
             var rows = ordered.ToList();
             var content = LeagueTable(parent, headers, bounds, rows.Count, .65f, next =>
             {
@@ -292,19 +295,19 @@ namespace BaseballDynasty
                     values = new[] { r.Player.Name, club, p.IP, Rate(p.ERA, ip), Rate(analytics.Fip(p), ip),
                         Rate(analytics.EraMinus(p), ip && analytics.LeagueEra > 0, "0"), Rate(LeagueAnalytics.PerNine(p.K, p.Outs), ip),
                         Rate(LeagueAnalytics.PerNine(p.BB, p.Outs), ip), Rate(LeagueAnalytics.PerNine(p.HR, p.Outs), ip),
-                        Rate(LeagueAnalytics.Ratio(p.K, p.BB), p.BB > 0) };
+                        Rate(LeagueAnalytics.Ratio(p.K, p.BB), p.BB > 0), Rate(war.PitchingWar(r), LeagueWarModel.HasPitching(r)) };
                 else
                     values = new[] { r.Player.Name, club, b.PA.ToString(), Rate(b.OBP, b.AB + b.BB + b.HBP + b.SF > 0, "0.000"),
                         Rate(b.SLG, b.AB > 0, "0.000"), Rate(LeagueAnalytics.Iso(b), b.AB > 0, "0.000"),
                         Rate(LeagueAnalytics.Babip(b), LeagueAnalytics.BallsInPlay(b) > 0, "0.000"),
                         Rate(LeagueAnalytics.Ratio(b.BB, b.PA), pa, "0.0%"), Rate(LeagueAnalytics.Ratio(b.K, b.PA), pa, "0.0%"),
-                        pa ? analytics.WrcPlus(b).ToString() : "-" };
+                        pa ? analytics.WrcPlus(b).ToString() : "-", Rate(war.BattingWar(r), LeagueWarModel.HasBatting(r)) };
                 LeagueColumns(LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, season.IsFutures)).transform, values, bounds);
             }
             if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 24, _muted, .025f, .83f, .95f, .99f);
         }
 
-        private static double? LeagueSortValue(SeasonPlayerRecord r, bool pitching, bool advanced, int column, LeagueAnalytics analytics)
+        private static double? LeagueSortValue(SeasonPlayerRecord r, bool pitching, bool advanced, int column, LeagueAnalytics analytics, LeagueWarModel war)
         {
             var p = r.Pitching; var b = r.Batting;
             bool ip = p.Outs > 0, pa = b.PA > 0;
@@ -325,7 +328,8 @@ namespace BaseballDynasty
                 6 => ip ? (double?)LeagueAnalytics.PerNine(p.K, p.Outs) : null,
                 7 => ip ? (double?)LeagueAnalytics.PerNine(p.BB, p.Outs) : null,
                 8 => ip ? (double?)LeagueAnalytics.PerNine(p.HR, p.Outs) : null,
-                9 => p.BB > 0 ? (double?)LeagueAnalytics.Ratio(p.K, p.BB) : null, _ => null
+                9 => p.BB > 0 ? (double?)LeagueAnalytics.Ratio(p.K, p.BB) : null,
+                10 => LeagueWarModel.HasPitching(r) ? (double?)war.PitchingWar(r) : null, _ => null
             };
             return column switch
             {
@@ -334,8 +338,57 @@ namespace BaseballDynasty
                 6 => LeagueAnalytics.BallsInPlay(b) > 0 ? (double?)LeagueAnalytics.Babip(b) : null,
                 7 => pa ? (double?)LeagueAnalytics.Ratio(b.BB, b.PA) : null,
                 8 => pa ? (double?)LeagueAnalytics.Ratio(b.K, b.PA) : null,
-                9 => pa ? (double?)analytics.WrcPlus(b) : null, _ => null
+                9 => pa ? (double?)analytics.WrcPlus(b) : null,
+                10 => LeagueWarModel.HasBatting(r) ? (double?)war.BattingWar(r) : null, _ => null
             };
+        }
+
+        private void DrawWarRanking(Transform parent, LeagueSeason season)
+        {
+            var war = new LeagueWarModel(season);
+            RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
+                new Vector2(.035f,.66f), new Vector2(.19f,.718f), Vector2.zero,Vector2.zero,
+                () => { _leagueOwnOnly = !_leagueOwnOnly; ShowLeague(); });
+            RuntimeUI.Button(parent,"대체선수 기준",_panel2,_white,
+                new Vector2(.20f,.66f),new Vector2(.39f,.718f),Vector2.zero,Vector2.zero,
+                () => ShowReplacementStandard(season,war));
+            TradeLabel(parent,"~WAR = 대체선수 대비 예상 추가 승수 · 1승 ≈ "+war.RunsPerWin.ToString("0.0")+"득점",19,_muted,.40f,.66f,.965f,.718f);
+            var rows=season.Players.Values.Where(r=>(LeagueWarModel.HasBatting(r)||LeagueWarModel.HasPitching(r))&&(!_leagueOwnOnly||r.LastClubId==0))
+                .Select(r=>new{Record=r,Batting=war.BattingWar(r),Pitching=war.PitchingWar(r)})
+                .OrderByDescending(x=>x.Batting+x.Pitching).ThenBy(x=>x.Record.Player.Name).ToList();
+            string[] headers={"순위","선수","구단","포지션","PA","IP","야수 WAR","투수 WAR","~WAR"};
+            float[] bounds={0,.07f,.23f,.41f,.50f,.59f,.68f,.79f,.90f,1f};
+            var content=LeagueTable(parent,headers,bounds,rows.Count,.65f);
+            for(int i=0;i<rows.Count;i++)
+            {
+                var x=rows[i];var r=x.Record;
+                LeagueColumns(LeagueRow(content,i,r.LastClubId==0,()=>ShowCareerPlayer(r.Player,season.IsFutures)).transform,
+                    new[]{(i+1).ToString(),r.Player.Name,LeagueName(_session.League.Clubs[r.LastClubId]),r.Player.PrimaryPosition,
+                    r.Batting.PA.ToString(),r.Pitching.IP,LeagueWarModel.HasBatting(r)?x.Batting.ToString("0.00"):"-",
+                    LeagueWarModel.HasPitching(r)?x.Pitching.ToString("0.00"):"-",(x.Batting+x.Pitching).ToString("0.00")},bounds);
+            }
+            if(rows.Count==0)TradeLabel(content,"아직 집계된 경기 기록이 없습니다.",23,_muted,.025f,.83f,.95f,.99f);
+        }
+
+        private void ShowReplacementStandard(LeagueSeason season, LeagueWarModel war)
+        {
+            var dialog=RosterDialog("ReplacementStandard",.13f,.08f);
+            TradeLabel(dialog.transform,season.Year+"년 대체선수 기준 (~WAR)",32,_white,.035f,.89f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"대체선수로만 구성한 팀의 기준 승률 .294 / 야수 57% · 투수 43%",22,_muted,.035f,.82f,.965f,.89f);
+            TradeLabel(dialog.transform,"1승 환산 "+war.RunsPerWin.ToString("0.00")+"득점 / "+(war.HasLeagueSample?"현재 시즌 기록 기준":"개막 전 기본값"),22,_green,.035f,.75f,.965f,.82f);
+            string[] headers={"포지션","144경기 위치 보정 / 지표","대체선수 기준 (600 PA)"};
+            float[] bounds={0,.23f,.56f,1f};
+            var content=LeagueTable(dialog.transform,headers,bounds,11,.73f);
+            string[] pos={"C","SS","2B","3B","CF","LF","RF","1B","DH"};
+            for(int i=0;i<pos.Length;i++)
+            {
+                var row=LeagueRow(content,i,false);
+                LeagueColumns(row.transform,new[]{pos[i],LeagueWarModel.PositionRunsPerSeason(pos[i]).ToString("+0.0;-0.0;0.0")+"점","~wRC+ "+war.ReplacementWrcPlus(pos[i]).ToString("0")},bounds);
+            }
+            LeagueColumns(LeagueRow(content,9,false).transform,new[]{"SP","대체 FIP",war.ReplacementFip(true).ToString("0.00")},bounds);
+            LeagueColumns(LeagueRow(content,10,false).transform,new[]{"RP / CP","대체 FIP",war.ReplacementFip(false).ToString("0.00")},bounds);
+            TradeLabel(dialog.transform,"수비 개별 기여·구장·구원 등판 중요도는 미반영한 게임용 추정치입니다.",18,_muted,.035f,.01f,.76f,.055f);
+            RuntimeUI.Button(dialog.transform,"닫기",_session.ClubColor,_white,new Vector2(.80f,.005f),new Vector2(.965f,.052f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
         private string BracketName(LeagueClub team) => team == null ? "미정" : LeagueName(team);

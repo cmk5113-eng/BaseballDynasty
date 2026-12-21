@@ -276,6 +276,10 @@ public static class BaseballDynastyAnalyticsSmokeTest
         var season = session.League.Current;
         var empty = new LeagueAnalytics(season);
         Check(empty.Fip(new PitchingLine()) == 0f && empty.WrcPlus(new BattingLine()) == 0, "empty season");
+        var emptyWar = new LeagueWarModel(season, empty);
+        Check(!emptyWar.HasLeagueSample && Near(emptyWar.War(new SeasonPlayerRecord()), 0f) &&
+            emptyWar.RunsPerWin > 0f && emptyWar.ReplacementWrcPlus("C") < emptyWar.ReplacementWrcPlus("DH"),
+            "WAR empty season / replacement targets");
         var simulate = typeof(LeagueSimulation).GetMethod("Simulate", BindingFlags.Instance | BindingFlags.NonPublic);
         foreach (var game in season.Schedule.Where(g => g.Involves(0)).Take(12))
         {
@@ -300,9 +304,36 @@ public static class BaseballDynastyAnalyticsSmokeTest
         var aggregate = new BattingLine();
         foreach (var record in season.Players.Values) aggregate.Add(record.Batting);
         Check(analytics.WrcPlus(aggregate) == 100, "league wRC+ baseline");
+        var war = new LeagueWarModel(season, analytics);
+        var all = season.Players.Values.ToList();
+        float totalBatterWar = all.Sum(x => war.BattingWar(x));
+        float totalPitcherWar = all.Sum(x => war.PitchingWar(x));
+        Check(Math.Abs(totalBatterWar - war.ReplacementWins * LeagueWarModel.BatterShare) < .001f, "batter WAR pool calibration");
+        Check(Math.Abs(totalPitcherWar - war.ReplacementWins * (1f - LeagueWarModel.BatterShare)) < .001f, "pitcher WAR pool calibration");
+        Check(Near(war.ReplacementWins, 24f * (.5f - LeagueWarModel.ReplacementWinPct)), "league .294 replacement baseline");
+        var catcher = new SeasonPlayerRecord();
+        var dh = new SeasonPlayerRecord();
+        foreach (var r in new[]{catcher,dh}) r.Batting.Add(new BattingLine { PA=600, AB=550,H=150,HR=15,BB=50 });
+        catcher.RecordPosition("C",27 * LeagueSeason.GamesPerTeam,600);
+        dh.RecordPosition("DH",0,600);
+        Check(Near(war.PositionalRuns(catcher) - war.PositionalRuns(dh),30f) &&
+            war.BattingWar(catcher)>war.BattingWar(dh),"position-adjusted WAR");
+        Check(war.ReplacementWrcPlus("C") < war.ReplacementWrcPlus("DH"), "scarce position has lower replacement batting target");
+        var starter = new SeasonPlayerRecord {PitchingGames=20};
+        var reliever = new SeasonPlayerRecord {PitchingGames=20};
+        foreach (var r in new[]{starter,reliever}) r.Pitching.Add(new PitchingLine { Outs=300, H=95,HR=10,BB=25,K=100,ER=40 });
+        starter.Pitching.Starts=20;
+        Check(war.PitchingWar(starter)>war.PitchingWar(reliever)&&war.ReplacementFip(true)>war.ReplacementFip(false),"pitcher role baseline");
+        var zeroOut = new SeasonPlayerRecord {PitchingGames=1};
+        zeroOut.Pitching.HR=1;
+        Check(war.PitchingWar(zeroOut)<0f,"zero-out HR is negative WAR");
+        Check(Near(war.War(starter),war.BattingWar(starter)+war.PitchingWar(starter)), "combined WAR");
+        // WAR is purely derived; records and save schema remain unchanged.
         var loaded = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
         var restored = new LeagueAnalytics(loaded.League.Current);
         Check(Near(restored.FipConstant, analytics.FipConstant) && Near(restored.LeagueWoba, analytics.LeagueWoba), "derived statistics after load");
+        var restoredWar = new LeagueWarModel(loaded.League.Current, restored);
+        Check(Math.Abs(loaded.League.Current.Players.Values.Sum(x => restoredWar.War(x)) - all.Sum(x=>war.War(x))) < .001f,"WAR save round trip");
         Debug.Log("Advanced analytics, contact probabilities, runner speed, box scores and save round trip passed.");
     }
 }
