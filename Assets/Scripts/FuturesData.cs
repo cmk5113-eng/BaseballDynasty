@@ -10,7 +10,8 @@ namespace BaseballDynasty
         public const int GamesPerTeam = 110;
         private static readonly int[] North = { 0, 3, 6, 8, 9 };
         private static readonly int[] South = { 1, 2, 4, 5, 7 };
-        public static int Division(int id) => North.Contains(id) ? 0 : 1;
+        public static int Division(int originalIndex) => North.Contains(originalIndex) ? 0 : 1;
+        public static int Division(LeagueClub club) => Division(club.OriginalIndex >= 0 ? club.OriginalIndex : club.Id);
         public static string DivisionName(int division) => division == 0 ? "북부" : "남부";
         public readonly List<LeagueSeason> Seasons = new();
         public LeagueSeason Current => Seasons[Seasons.Count - 1];
@@ -57,7 +58,10 @@ namespace BaseballDynasty
                 }
                 return rounds;
             }
-            var n = Rounds(North); var s = Rounds(South);
+            // Translate permanent divisions to the current runtime slots.
+            int[] north = clubs.Where(c => Division(c) == 0).OrderBy(c => c.OriginalIndex >= 0 ? c.OriginalIndex : c.Id).Select(c => c.Id).ToArray();
+            int[] south = clubs.Where(c => Division(c) == 1).OrderBy(c => c.OriginalIndex >= 0 ? c.OriginalIndex : c.Id).Select(c => c.Id).ToArray();
+            var n = Rounds(north); var s = Rounds(south);
             int dayIndex = 0;
             var games = new List<BallGame>(GamesPerTeam * 5);
             void Add(int a, int b, bool aHome, DateTime date)
@@ -71,7 +75,7 @@ namespace BaseballDynasty
                     {
                         DateTime date = dates[dayIndex++];
                         for (int i = 0; i < 5; i++)
-                            Add(North[i], South[(i + round) % 5], (i + round + cycle) % 2 == 0, date);
+                            Add(north[i], south[(i + round) % 5], (i + round + cycle) % 2 == 0, date);
                     }
             }
             for (int cycle = 0; cycle < 10; cycle++)

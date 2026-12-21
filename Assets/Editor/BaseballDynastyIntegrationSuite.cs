@@ -26,6 +26,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Aging", BaseballDynastyAgingSmokeTest.Run),
             ("Analytics", BaseballDynastyAnalyticsSmokeTest.Run),
             ("Match and calendar progress", BaseballDynastyProgressSmokeTest.Run),
+            ("Existing club selection", BaseballDynastyClubSelectionSmokeTest.Run),
             ("Board", BaseballDynastyBoardSmokeTest.Run),
             ("Budget", BaseballDynastyBudgetSmokeTest.Run),
             ("Career", BaseballDynastyCareerSmokeTest.Run),

@@ -108,33 +108,18 @@ namespace BaseballDynasty
             }
             if (!fromTitle && _session != null)
             {
-                var saveExit = RuntimeUI.Button(dialog.transform, "저장 후 타이틀", _session.ClubColor, _white,
-                    new Vector2(0.045f, 0.035f), new Vector2(0.24f, 0.105f), Vector2.zero, Vector2.zero,
-                    () => ShowConfirmModal("저장 후 타이틀", "현재 구단을 자동 저장 슬롯에 기록합니다. 기존 자동 저장은 백업으로 이동합니다.", "저장", SaveAndReturnToTitle));
-                saveExit.GetComponentInChildren<Text>().fontSize = 19;
-                var exit = RuntimeUI.Button(dialog.transform, "타이틀로", _panel2, _white,
-                    new Vector2(0.25f, 0.035f), new Vector2(0.40f, 0.105f), Vector2.zero, Vector2.zero,
-                    () => ShowConfirmModal("타이틀로 이동", "저장하지 않은 진행은 잃을 수 있습니다. 필요하면 먼저 저장하세요.", "이동",
-                        () => { _session = null; ShowTitle(); }));
-                exit.GetComponentInChildren<Text>().fontSize = 19;
+                var title = RuntimeUI.Button(dialog.transform, "타이틀 복귀", _panel2, _white,
+                    new Vector2(.045f, .035f), new Vector2(.23f, .105f), Vector2.zero, Vector2.zero, () => OpenExitDialog(false));
+                title.GetComponentInChildren<Text>().fontSize = 20;
+                var exit = RuntimeUI.Button(dialog.transform, "게임 종료", _panel2, _white,
+                    new Vector2(.245f, .035f), new Vector2(.40f, .105f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
+                exit.GetComponentInChildren<Text>().fontSize = 20;
             }
             TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 17, _muted,
                 fromTitle || _session == null ? 0.045f : 0.42f, 0.035f, 0.77f, 0.105f);
             RuntimeUI.Button(dialog.transform, fromTitle ? "닫기" : "홈", _panel2, _white,
                 new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, fromTitle ? (Action)CloseModal : ShowHome);
         }
-        private void SaveAndReturnToTitle()
-        {
-            if (!TrySaveCurrent(0, out string error))
-            {
-                ShowModal("저장 실패", error + "\n현재 구단은 유지됩니다. 수동 저장을 다시 시도할 수 있습니다.", "확인");
-                return;
-            }
-            _session = null;
-            ShowTitle();
-            ShowModal("저장 완료", "자동 저장 슬롯에 구단을 기록했습니다. 이어하기 또는 저장 슬롯에서 다시 불러올 수 있습니다.", "확인");
-        }
-
         private void ConfirmSlotSave(int slot, SaveSlotInfo info)
         {
             if (slot == 0 || _session == null) return;

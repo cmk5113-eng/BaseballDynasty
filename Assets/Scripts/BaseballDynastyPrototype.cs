@@ -134,12 +134,12 @@ namespace BaseballDynasty
         public string Difficulty = "보통";
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
         public readonly SeasonCalendar Calendar = new(2027);
-        public readonly RosterData Roster = PlayerGenerator.Generate();
+        public readonly RosterData Roster;
         public readonly FinanceData Finance = new();
         public readonly StaffData Staff = StaffGenerator.Generate();
         public readonly TryoutMarket Tryouts = new();
         public readonly ForeignPlayerMarket ForeignMarket = new();
-        public readonly TradeMarket Trades = new();
+        public readonly TradeMarket Trades;
         public readonly FAMarket FreeAgents;
         public readonly DraftMarket Draft;
         public readonly RosterManagement RosterManagement;
@@ -162,16 +162,22 @@ namespace BaseballDynasty
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
         public string SeasonGoal = "중위권 경쟁";
 
-        public GameSession()
+        public GameSession() : this(0) { }
+
+        public GameSession(int ownerIndex)
         {
+            var identity = StartingClubCatalog.Get(ownerIndex);
+            ClubName = identity.Name; HomeCity = identity.City; ClubColor = identity.Color;
+            Roster = identity.GenerateRoster();
+            Trades = new TradeMarket(ownerIndex);
             Finance.DifficultySession = this;
-            Facilities = new FacilityData(Finance, Calendar.CurrentDate);
+            Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats);
             Finance.Facilities = Facilities;
-            FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate);
+            FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate, ownerIndex);
             Draft = new DraftMarket(Roster, Trades, Finance, Calendar.CurrentDate);
             RosterManagement = new RosterManagement(Roster, Trades, Staff, Finance, Tryouts, Calendar.CurrentDate);
-            League = new LeagueSimulation(Roster, Trades, Staff, Calendar.CurrentDate.Year);
-            Business = new BusinessData(League, Finance, Staff, Calendar.CurrentDate);
+            League = new LeagueSimulation(Roster, Trades, Staff, Calendar.CurrentDate.Year, ownerIndex);
+            Business = new BusinessData(League, Finance, Staff, Calendar.CurrentDate, ownerIndex);
             League.Business = Business; League.Facilities = Facilities; Finance.Business = Business;
             Injuries = new InjuryData(League, RosterManagement, Staff, Facilities, Calendar.CurrentDate);
             League.Injuries = Injuries; RosterManagement.Injuries = Injuries; Trades.Injuries = Injuries;
@@ -561,12 +567,16 @@ namespace BaseballDynasty
                 20, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.20f, 0.265f), new Vector2(0.80f, 0.32f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Button(_screen.transform, "새 구단 시작", _panel2, _white,
-                new Vector2(0.34f, 0.18f), new Vector2(0.495f, 0.255f), Vector2.zero, Vector2.zero, ShowClubCreation);
+            RuntimeUI.Button(_screen.transform, "기존 구단 시작", _panel2, _white,
+                new Vector2(.245f, .18f), new Vector2(.409f, .255f), Vector2.zero, Vector2.zero, ShowExistingClubSelection);
+            RuntimeUI.Button(_screen.transform, "새 구단 창단", _panel2, _white,
+                new Vector2(.418f, .18f), new Vector2(.582f, .255f), Vector2.zero, Vector2.zero, ShowClubCreation);
             RuntimeUI.Button(_screen.transform, "저장 슬롯", _panel2, _white,
-                new Vector2(0.505f, 0.18f), new Vector2(0.66f, 0.255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
+                new Vector2(.591f, .18f), new Vector2(.755f, .255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
             RuntimeUI.Button(_screen.transform, "게임 안내", _panel2, _white,
-                new Vector2(0.41f, 0.095f), new Vector2(0.59f, 0.165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
+                new Vector2(.34f, .095f), new Vector2(.495f, .165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
+            RuntimeUI.Button(_screen.transform, "게임 종료", _panel2, _white,
+                new Vector2(.505f, .095f), new Vector2(.66f, .165f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
 
             RuntimeUI.Label(_screen.transform, GameVersion.Display, 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,
@@ -581,7 +591,7 @@ namespace BaseballDynasty
         private void ShowAlphaGuide()
         {
             ShowModal("구단주 운영 안내",
-                "1. 새 구단을 창단하고 난이도를 선택합니다.\n" +
+                "1. 기존 10개 구단 중 하나를 선택하거나 새 구단을 창단한 뒤 난이도를 선택합니다.\n" +
                 "2. 뉴스(N)에서 소식을, 홈(H)에서 경기·주요 일정·만료 계약을 확인합니다. 구단(C)에서 모기업 목표를 확인합니다.\n" +
                 "3. 구단(C)·선수단(T)에서 경영을 결정하고, 검색(F)과 리그(L)에서 선수와 기록을 살펴봅니다. 감독이 경기를 맡습니다.\n" +
                 "4. 일반진행은 경기별 중계, 빠른진행은 달력에서 선택한 날짜까지 이동합니다. 드래프트 중에는 지명을 마쳐야 합니다.\n" +
@@ -690,7 +700,13 @@ namespace BaseballDynasty
 
         private void CreateClub()
         {
-            if (GameSaveStore.Inspect(0).Exists)
+            string name = _clubInput.text.Trim();
+            if (StartingClubCatalog.All.Any(c => c.Index != 0 && c.Name == name))
+            {
+                ShowModal("구단명 중복", "이미 리그에 존재하는 이름입니다. 기존 구단 시작에서 해당 팀을 선택하거나 다른 구단명을 사용하세요.", "확인");
+                return;
+            }
+            if (GameSaveStore.Inspect(0).Exists || GameSaveStore.Inspect(0, true).Exists)
             {
                 ShowConfirmModal("새 구단 창단", "새 구단을 창단하면 자동 저장 슬롯이 교체됩니다. 기존 수동 저장 슬롯은 보존됩니다.", "창단", CreateClubConfirmed);
                 return;
@@ -705,14 +721,7 @@ namespace BaseballDynasty
             _session.OwnerName = string.IsNullOrWhiteSpace(_ownerInput.text) ? "구단주" : _ownerInput.text.Trim();
             _session.HomeCity = string.IsNullOrWhiteSpace(_cityInput.text) ? "서울" : _cityInput.text.Trim();
             _session.ClubColor = _selectedClubColor;
-
-            ResetSessionNavigation();
-            _session.Tutorial.Start();
-            string saveMessage = AutoSaveReport();
-            ShowHome();
-            ShowModal("구단 창단 완료",
-                $"{_session.ClubName}의 첫 시즌을 시작합니다.\n\n10개 구단의 정규시즌과 포스트시즌을 진행합니다. 경기와 선수 기용은 감독에게 맡깁니다." + saveMessage,
-                "시작");
+            BeginNewClubSession(false);
         }
 
         private void ShowHome()
@@ -2266,8 +2275,8 @@ namespace BaseballDynasty
                 gameSummary += "\n\n퓨처스리그: " + leagueReport.FuturesSummary;
                 var secondSeason = _session.League.Futures.Current;
                 var secondStanding = secondSeason.Standings[0];
-                int divisionRank = secondSeason.DivisionRanked(FuturesLeague.Division(0)).FindIndex(t => t.Club.Id == 0) + 1;
-                gameSummary += " / " + FuturesLeague.DivisionName(FuturesLeague.Division(0)) + " " + divisionRank + "위 (" + WinLine(secondStanding) + ")";
+                int divisionRank = secondSeason.DivisionRanked(FuturesLeague.Division(secondSeason.Standings[0].Club)).FindIndex(t => t.Club.Id == 0) + 1;
+                gameSummary += " / " + FuturesLeague.DivisionName(FuturesLeague.Division(secondSeason.Standings[0].Club)) + " " + divisionRank + "위 (" + WinLine(secondStanding) + ")";
                 var candidates = _session.Roster.SecondTeam.Where(p => !_session.Injuries.IsUnavailable(p, milestone.Date) && _session.League.Futures.FormLabel(p, milestone.Date) == "승격 후보").Take(4).ToList();
                 if (candidates.Count > 0) gameSummary += "\n승격 관찰 후보: " + string.Join(", ", candidates.Select(p => p.Name));
             }

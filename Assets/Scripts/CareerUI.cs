@@ -60,7 +60,7 @@ namespace BaseballDynasty
         }
         private void DrawCareerHistory(Transform parent)
         {
-            TradeLabel(parent, "정규시즌 순위와 한국시리즈 결과 · 2군은 북부리그 순위", 21, _muted, 0.035f, 0.70f, 0.96f, 0.755f);
+            TradeLabel(parent, "정규시즌 순위와 한국시리즈 결과 · 2군은 소속 권역 순위", 21, _muted, 0.035f, 0.70f, 0.96f, 0.755f);
             var seasons = _session.League.Seasons.AsEnumerable().Reverse().ToList();
             string[] headers = { "시즌", "1군 순위", "승-패-무", "승률", "2군", "우리 결과", "한국시리즈 우승" };
             float[] bounds = { 0, .10f, .23f, .40f, .51f, .62f, .76f, 1f };
@@ -72,7 +72,7 @@ namespace BaseballDynasty
                 bool won = season.Postseason?.Champion?.Id == 0;
                 bool runner = season.Postseason?.RunnerUp?.Id == 0;
                 int rank = season.Ranked().FindIndex(x => x.Club.Id == 0) + 1;
-                string farmRank = farm == null || farm.Standings[0].Games == 0 ? "-" : "북부 " + (farm.DivisionRanked(FuturesLeague.Division(0)).FindIndex(x => x.Club.Id == 0) + 1) + "위";
+                string farmRank = farm == null || farm.Standings[0].Games == 0 ? "-" : FuturesLeague.DivisionName(FuturesLeague.Division(farm.Standings[0].Club)) + " " + (farm.DivisionRanked(FuturesLeague.Division(farm.Standings[0].Club)).FindIndex(x => x.Club.Id == 0) + 1) + "위";
                 string status = won ? "우승" : runner ? "준우승" : season.Postseason?.Complete == true ? (rank <= 5 ? "PS 진출" : "정규시즌 종료") : season.GamesPlayed == 0 ? "개막 전" : "진행 중";
                 var row = LeagueRow(content, i, won);
                 LeagueColumns(row.transform, new[] { season.Year.ToString(), t.Games == 0 ? "-" : rank + "위", WinLine(t),

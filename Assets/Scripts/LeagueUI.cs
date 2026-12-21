@@ -42,8 +42,8 @@ namespace BaseballDynasty
         private string LatestTeamSummary(LeagueSeason season)
         {
             var record = season.Standings[0];
-            int rank = (season.IsFutures ? season.DivisionRanked(FuturesLeague.Division(0)) : season.Ranked()).FindIndex(x => x.Club.Id == 0) + 1;
-            return record.Games == 0 ? "개막 대기" : (season.IsFutures ? FuturesLeague.DivisionName(FuturesLeague.Division(0)) + " " : "") + rank + "위  /  " + WinLine(record) + "  /  승률 " + BaseballRate(record.WinPct);
+            int rank = (season.IsFutures ? season.DivisionRanked(FuturesLeague.Division(record.Club)) : season.Ranked()).FindIndex(x => x.Club.Id == 0) + 1;
+            return record.Games == 0 ? "개막 대기" : (season.IsFutures ? FuturesLeague.DivisionName(FuturesLeague.Division(record.Club)) + " " : "") + rank + "위  /  " + WinLine(record) + "  /  승률 " + BaseballRate(record.WinPct);
         }
 
         private void ShowLeague()

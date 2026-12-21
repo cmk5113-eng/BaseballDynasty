@@ -58,6 +58,7 @@ namespace BaseballDynasty
         public const int MaxConcurrentProjects = 2;
         private static readonly int[] StadiumSeats = { 24000, 27000, 31000, 35000, 40000 };
         private readonly FinanceData _finance;
+        public int BaseStadiumSeats = 24000;
         public DateTime CurrentDate { get; private set; }
         public readonly List<FacilityProject> Projects = new();
         public List<VenueProject> Venues = new();
@@ -77,9 +78,9 @@ namespace BaseballDynasty
                 new[] { 6f, 12f, 20f, 32f }, new[] { 30, 45, 60, 90 }, new[] { 0f, 0.08f, 0.18f, 0.30f, 0.48f })
         };
 
-        public FacilityData(FinanceData finance, DateTime start)
+        public FacilityData(FinanceData finance, DateTime start, int baseStadiumSeats = 24000)
         {
-            _finance = finance; CurrentDate = start.Date;
+            _finance = finance; CurrentDate = start.Date; BaseStadiumSeats = baseStadiumSeats;
         }
         public FacilityDefinition Definition(FacilityKind kind) => Definitions.First(d => d.Kind == kind);
         public int LevelAt(FacilityKind kind, DateTime date) =>
@@ -106,7 +107,7 @@ namespace BaseballDynasty
         public float CapitalSpent(int year, int month) => Projects.Where(p => p.Start.Year == year && p.Start.Month == month).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year && v.Start.Month==month).Sum(v=>v.CostEok);
         public float YearCapitalSpent(int year) => Projects.Where(p => p.Start.Year == year).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year).Sum(v=>v.CostEok);
         public VenueProject VenueAt(DateTime date) => Venues.LastOrDefault(v=>v.Finish<=date);
-        public int StadiumCapacityAt(DateTime date) => StadiumSeats[LevelAt(FacilityKind.Stadium, date) - 1] + (VenueAt(date)?.Seats - 24000 ?? 0);
+        public int StadiumCapacityAt(DateTime date) => (VenueAt(date)?.Seats ?? BaseStadiumSeats) + StadiumSeats[LevelAt(FacilityKind.Stadium, date) - 1] - StadiumSeats[0];
         public string StartVenue(string currentCity, string city, DateTime date)
         {
             city=city?.Trim();
@@ -145,7 +146,7 @@ namespace BaseballDynasty
             int n = level - 1;
             switch (kind)
             {
-                case FacilityKind.Stadium: return StadiumSeats[n].ToString("N0") + "석";
+                case FacilityKind.Stadium: return ((VenueAt(CurrentDate)?.Seats ?? BaseStadiumSeats) + StadiumSeats[n] - StadiumSeats[0]).ToString("N0") + "석";
                 case FacilityKind.Training: return "1군 성장 +" + (n * 2.5f).ToString("0.#") + "% / 2군 +" + (n * 6.5f).ToString("0.#") + "%";
                 case FacilityKind.Academy: return "23세 이하 성장 +" + (n * 7.5f).ToString("0.#") + "%";
                 case FacilityKind.Medical: return "피로 회복 +" + (n * 1.4f).ToString("0.#") + " · 부상 예방·재활 강화";

@@ -27,9 +27,9 @@ namespace BaseballDynasty
         public static float FAPremium(string difficulty) => .04f * Level(difficulty);
 
         // Only the new-club factory sets opening resources. Loading an existing game never calls this.
-        public static GameSession CreateNewSession(string difficulty)
+        public static GameSession CreateNewSession(string difficulty, int ownerIndex = 0)
         {
-            var s = new GameSession { Difficulty = Name(difficulty) };
+            var s = new GameSession(ownerIndex) { Difficulty = Name(difficulty) };
             s.Finance.CashEok = OpeningCash(s.Difficulty);
             s.Finance.AnnualOperatingBudgetEok = AnnualBudget(s.Difficulty, s.Calendar.CurrentDate.Year);
             s.Finance.ParentCompanySupportLimitEok = SupportBase(s.Difficulty);

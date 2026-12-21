@@ -7,6 +7,7 @@ namespace BaseballDynasty
     public sealed class LeagueClub
     {
         public int Id;
+        public int OriginalIndex = -1; // permanent fictional club identity; -1 for ad-hoc fixtures
         public TradeClub Rival; // 사용자 구단은 null
         public RosterData Roster;
         public string Name(string ownName) => Rival == null ? ownName : Rival.Name;
@@ -124,7 +125,7 @@ namespace BaseballDynasty
         public LeagueSeason(int year, IReadOnlyList<LeagueClub> clubs, IEnumerable<int> priorOrder = null, bool futures = false)
         {
             Year = year; IsFutures = futures;
-            _priorRank = (priorOrder ?? clubs.Select(c => c.Id)).Select((id, rank) => new { id, rank }).ToDictionary(x => x.id, x => x.rank);
+            _priorRank = (priorOrder ?? clubs.OrderBy(c => c.OriginalIndex >= 0 ? c.OriginalIndex : c.Id).Select(c => c.Id)).Select((id, rank) => new { id, rank }).ToDictionary(x => x.id, x => x.rank);
             Standings = clubs.Select(c => new ClubStanding { Club = c }).ToList();
             Schedule = futures ? FuturesLeague.BuildSchedule(year, clubs) : BuildSchedule(year, clubs);
         }
@@ -133,7 +134,7 @@ namespace BaseballDynasty
             if (_finalOrder != null) return _finalOrder.Select(id => Standings[id]).ToList();
             return Rank(Standings);
         }
-        public List<ClubStanding> DivisionRanked(int division) => Rank(Standings.Where(s => FuturesLeague.Division(s.Club.Id) == division));
+        public List<ClubStanding> DivisionRanked(int division) => Rank(Standings.Where(s => FuturesLeague.Division(s.Club) == division));
         private List<ClubStanding> Rank(IEnumerable<ClubStanding> standings)
         {
             var ranked = new List<ClubStanding>();
@@ -162,7 +163,7 @@ namespace BaseballDynasty
         public IEnumerable<BallGame> OwnGames => Schedule.Where(g => g.Involves(0));
         public float GamesBehind(ClubStanding club)
         {
-            var first = IsFutures ? DivisionRanked(FuturesLeague.Division(club.Club.Id))[0] : Ranked()[0];
+            var first = IsFutures ? DivisionRanked(FuturesLeague.Division(club.Club))[0] : Ranked()[0];
             return ((first.Wins - club.Wins) + (club.Losses - first.Losses)) / 2f;
         }
         public int ApproxWrcPlus(BattingLine b)
@@ -233,7 +234,7 @@ namespace BaseballDynasty
             if (dates.Count < GamesPerTeam) throw new InvalidOperationException("경기 가능일 부족");
             var chosen = new List<DateTime>();
             for (int i = 0; i < GamesPerTeam; i++) chosen.Add(dates[i * (dates.Count - 1) / (GamesPerTeam - 1)]);
-            var wheel = Enumerable.Range(0, 10).ToList();
+            var wheel = clubs.OrderBy(c => c.OriginalIndex >= 0 ? c.OriginalIndex : c.Id).Select(c => c.Id).ToList();
             var rounds = new List<List<(int A, int B)>>();
             for (int r = 0; r < 9; r++)
             {
@@ -297,11 +298,12 @@ namespace BaseballDynasty
         private readonly GameRandom _random = new GameRandom(20270325);
         private readonly GameRandom _futuresRandom = new GameRandom(20270320);
 
-        public LeagueSimulation(RosterData own, TradeMarket trade, StaffData staff, int year)
+        public LeagueSimulation(RosterData own, TradeMarket trade, StaffData staff, int year, int ownerIndex = 0)
         {
             _staff = staff;
-            Clubs.Add(new LeagueClub { Id = 0, Roster = own });
-            foreach (var club in trade.Clubs) Clubs.Add(new LeagueClub { Id = Clubs.Count, Rival = club, Roster = club.Roster });
+            Clubs.Add(new LeagueClub { Id = 0, OriginalIndex = ownerIndex, Roster = own });
+            foreach (var club in trade.Clubs) Clubs.Add(new LeagueClub { Id = Clubs.Count,
+                OriginalIndex = StartingClubCatalog.SwapSlot(Clubs.Count, ownerIndex), Rival = club, Roster = club.Roster });
             Seasons.Add(new LeagueSeason(year, Clubs));
             Futures = new FuturesLeague(Clubs, year);
         }

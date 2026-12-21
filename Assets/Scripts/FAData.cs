@@ -72,15 +72,19 @@ namespace BaseballDynasty
         public readonly List<FARecord> History = new();
         public List<PendingFACompensation> PendingCompensations = new();
 
-        public FAMarket(RosterData own, FinanceData finance, TradeMarket trade, DateTime start)
+        public FAMarket(RosterData own, FinanceData finance, TradeMarket trade, DateTime start, int ownerIndex = 0)
         {
             _own = own; _finance = finance; _trade = trade;
             WindowYear = start.Year;
             _lastSeasonClosed = start.Year - 1;
             var rng = new Random(20261201);
             var selected = new List<(PlayerData Player, TradeClub Club)>();
-            foreach (var club in Teams())
+            // Initial free agents and service histories are generated in
+            // permanent club order, not human-owner slot order.
+            for (int original = 0; original < StartingClubCatalog.All.Count; original++)
             {
+                int slot = StartingClubCatalog.SwapSlot(original, ownerIndex);
+                var club = slot == 0 ? null : _trade.Clubs[slot - 1];
                 var roster = Roster(club);
                 foreach (var p in Players(roster))
                 {

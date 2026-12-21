@@ -37,20 +37,24 @@ namespace BaseballDynasty
         public readonly List<TradeClub> Clubs = new();
         public readonly List<TradeRecord> History = new();
 
-        public TradeMarket()
+        public TradeMarket() : this(0) { }
+
+        public TradeMarket(int ownerIndex)
         {
-            string[] names = { "부산 마리너스", "대구 라이온하츠", "인천 하버스", "광주 선더스",
-                "대전 이글윙즈", "수원 스텔라스", "창원 다이노포스", "서울 메트로스", "고양 피닉스" };
+            StartingClubCatalog.Get(ownerIndex);
             string[] priorities = { "SP", "SS", "RP", "CF", "C", "1B", "SP", "3B", "RF" };
-            for (int i = 0; i < names.Length; i++)
+            for (int slot = 1; slot < StartingClubCatalog.All.Count; slot++)
             {
-                var roster = PlayerGenerator.Generate(20270101 + (i + 1) * 7919, (i + 1) * 50);
+                int original = StartingClubCatalog.SwapSlot(slot, ownerIndex);
+                var identity = StartingClubCatalog.Get(original);
+                var roster = identity.GenerateRoster();
+                int i = original - 1;
                 Clubs.Add(new TradeClub
                 {
-                    Name = names[i], Roster = roster, PriorityPosition = priorities[i],
-                    Strategy = i % 3 == 0 ? "우승 도전" : i % 3 == 1 ? "리빌딩" : "균형 운영",
-                    Negotiation = 58 + (i * 11) % 30,
-                    PayrollBudgetEok = Payroll(roster) + 10f + (i % 3) * 5f
+                    Name = identity.Name, Roster = roster, PriorityPosition = original == 0 ? "SP" : priorities[i],
+                    Strategy = original == 0 ? "균형 운영" : i % 3 == 0 ? "우승 도전" : i % 3 == 1 ? "리빌딩" : "균형 운영",
+                    Negotiation = original == 0 ? 65 : 58 + (i * 11) % 30,
+                    PayrollBudgetEok = Payroll(roster) + 10f + (original == 0 ? 0 : (i % 3) * 5f)
                 });
             }
         }

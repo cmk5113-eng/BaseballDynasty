@@ -121,17 +121,25 @@ namespace BaseballDynasty
             new MarketingCampaign { Name = "지역 팬 축제", Description = "지역 행사 / 팬 충성도 증가", CostEok = 0.80f, DemandBonus = 0.13f, TicketMultiplier = 1f, MerchandiseMultiplier = 1.10f, LoyaltyBonus = 0.48f }
         };
 
-        public BusinessData(LeagueSimulation league, FinanceData finance, StaffData staff, DateTime start)
+        public BusinessData(LeagueSimulation league, FinanceData finance, StaffData staff, DateTime start, int ownerIndex = 0)
         {
             _league = league; _finance = finance; _staff = staff; Cursor = start.Date;
-            int[] capacities = { 24000, 25000, 22000, 17500, 28000, 21000, 16000, 23000, 19000, 26000 };
             for (int i = 0; i < league.Clubs.Count; i++)
             {
                 Clubs.Add(new ClubBusiness {
-                    ClubId = i, Capacity = capacities[i], TicketPriceWon = i == 0 ? 13000 : 12000 + _rng.Next(0, 5) * 1000,
+                    ClubId = i, Capacity = StartingClubCatalog.Get(i).StadiumSeats, TicketPriceWon = i == 0 ? 13000 : 12000 + _rng.Next(0, 5) * 1000,
                     Fans = i == 0 ? 128000 : _rng.Next(90000, 235001), Popularity = i == 0 ? 52 : _rng.Next(41, 71),
                     Loyalty = i == 0 ? 60 : _rng.Next(48, 77)
                 });
+            }
+            // The seeded business profiles belong to their original clubs.
+            // Move the selected profile to the human-owner slot without rerolling.
+            if (ownerIndex != 0)
+            {
+                var original = Clubs[0];
+                Clubs[0] = Clubs[ownerIndex];
+                Clubs[ownerIndex] = original;
+                Clubs[0].ClubId = 0; Clubs[ownerIndex].ClubId = ownerIndex;
             }
             // 기본 계약 두 건. 지역 스폰서는 공석이므로 게임 시작 직후 직접 영입 가능.
             InitialContract(SponsorSlot.Main, "미래산업", 3.2f, 12, start);

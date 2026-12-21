@@ -131,6 +131,7 @@ namespace BaseballDynasty
                 label.fontSize = 24; label.alignment = TextAnchor.MiddleLeft;
                 label.rectTransform.offsetMin = new Vector2(18, 0);
             }
+            DrawSessionExitButtons(parent);
             var tabs = NavigationCatalog.Sections(active);
             if (tabs.Length == 0) return;
             var line = RuntimeUI.Panel(parent, "NavigationDivider", _panel2,
