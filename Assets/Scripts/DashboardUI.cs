@@ -89,7 +89,9 @@ namespace BaseballDynasty
                 var row = RuntimeUI.Button(resultCard.transform, "", _panel2, _white, new Vector2(.05f, y),
                     new Vector2(.95f, y + .13f), Vector2.zero, Vector2.zero, () => ShowBoxScore(game));
                 TradeLabel(row.transform, game.Date.ToString("MM.dd"), 19, _muted, .03f, 0, .19f, 1);
-                TradeLabel(row.transform, Opponent(game), 21, _white, .21f, 0, .62f, 1);
+                var honor = PlayerHonors.Match(game);
+                TradeLabel(row.transform, Opponent(game), 20, _white, .21f, .46f, .62f, 1);
+                TradeLabel(row.transform, honor == null ? "수훈선수 없음" : "★ " + honor.Player.Name, 17, honor != null && honor.ClubId == 0 ? _green : _muted, .21f, 0, .62f, .50f);
                 TradeLabel(row.transform, OwnScore(game), 23, _white, .64f, 0, .83f, 1, true);
                 TradeLabel(row.transform, result, 22, result == "승" ? _green : result == "패" ? new Color(1f, .45f, .45f) : _muted,
                     .85f, 0, .97f, 1, true);

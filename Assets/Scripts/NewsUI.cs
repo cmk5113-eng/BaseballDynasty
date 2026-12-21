@@ -86,9 +86,12 @@ namespace BaseballDynasty
             if (decision != null)
                 RuntimeUI.Button(dialog.transform, decision.Pending ? "구단 대응" : "대응 결과", _session.ClubColor, _white,
                     new Vector2(.04f, .035f), new Vector2(.29f, .14f), Vector2.zero, Vector2.zero, () => ShowNewsDecision(decision));
+            if (decision == null && article.Player != null)
+                RuntimeUI.Button(dialog.transform, "선수 정보", _panel2, _white, new Vector2(.04f, .035f), new Vector2(.29f, .14f),
+                    Vector2.zero, Vector2.zero, () => ShowPlayerDetail(article.Player, () => ShowNewsArticle(article)));
             if (article.Game != null && article.Game.Played)
                 RuntimeUI.Button(dialog.transform, "경기 기록", _panel2, _white, new Vector2(.32f, .035f), new Vector2(.57f, .14f),
-                    Vector2.zero, Vector2.zero, () => ShowBoxScore(article.Game));
+                    Vector2.zero, Vector2.zero, () => ShowBoxScore(article.Game, () => ShowNewsArticle(article)));
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.74f, .035f), new Vector2(.96f, .14f),
                 Vector2.zero, Vector2.zero, ShowNews);
         }

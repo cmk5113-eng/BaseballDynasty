@@ -25,7 +25,7 @@ namespace BaseballDynasty
                 new Vector2(.74f, .82f), new Vector2(.965f, .90f), Vector2.zero, Vector2.zero,
                 () => ShowRecentPlayerGames(player, scope, back, limit == 10 ? 30 : 10));
             var games = RecentPlayerGames.Find(_session.League, player, _session.Calendar.CurrentDate, scope, limit);
-            TradeLabel(dialog.transform, "실제 출전 경기 " + games.Count + "건 · 최근순 · 경기 당시 소속 기준", 21, _muted, .035f, .75f, .965f, .815f);
+            TradeLabel(dialog.transform, "실제 출전 경기 " + games.Count + "건 · ★ 수훈선수 · 최근순 · 경기 당시 소속 기준", 21, _muted, .035f, .75f, .965f, .815f);
             string[] headers = player.IsPitcher
                 ? new[] { "일자", "리그", "소속 / 상대", "결과", "IP", "H", "HR", "BB", "K", "R", "ER", "판정" }
                 : new[] { "일자", "리그", "소속 / 상대", "결과", "PA", "AB", "H", "HR", "RBI", "R", "BB", "K", "SB", "OPS" };
@@ -36,7 +36,9 @@ namespace BaseballDynasty
             for (int i = 0; i < games.Count; i++)
             {
                 var a = games[i]; var game = a.Game;
-                string league = game.IsFutures ? "2군" : game.PostseasonStage != -1 ? "PS" : "1군";
+                var honor = PlayerHonors.Match(game);
+                bool mvp = honor != null && ReferenceEquals(honor.Player, player);
+                string league = (game.IsFutures ? "2군" : game.PostseasonStage != -1 ? "PS" : "1군") + (mvp ? " ★" : "");
                 string result = (a.Result > 0 ? "승 " : a.Result < 0 ? "패 " : "무 ") +
                     (a.Home ? game.HomeRuns + ":" + game.AwayRuns : game.AwayRuns + ":" + game.HomeRuns);
                 string[] prefix = { game.Date.ToString("yy.MM.dd"), league,
@@ -51,7 +53,7 @@ namespace BaseballDynasty
                             b.BB.ToString(), b.K.ToString(), b.SB.ToString(), b.PA > 0 ? b.OPS.ToString("0.000") : "-" });
                 var values = new string[prefix.Length + line.Length];
                 Array.Copy(prefix, values, prefix.Length); Array.Copy(line, 0, values, prefix.Length, line.Length);
-                var row = LeagueRow(content, i, a.Club.Id == 0, () => ShowBoxScore(game, RememberModalScroll(() => ShowRecentPlayerGames(player, scope, back, limit))));
+                var row = LeagueRow(content, i, mvp || a.Club.Id == 0, () => ShowBoxScore(game, RememberModalScroll(() => ShowRecentPlayerGames(player, scope, back, limit))));
                 LeagueColumns(row.transform, values, bounds);
             }
             if (games.Count == 0) TradeLabel(content, "아직 해당 리그에서 실제 출전한 경기 기록이 없습니다.", 24, _muted, .02f, .83f, .98f, .98f);

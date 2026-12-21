@@ -173,8 +173,49 @@ namespace BaseballDynasty
 
         private static IEnumerable<BallGame> Games(GameSession s, DateTime from, DateTime to)
             => s.League.Seasons.Where(x => x.Year >= from.Year && x.Year <= to.Year)
-                .SelectMany(x => x.Schedule.Concat(x.Postseason?.Series.SelectMany(series => series.Games) ?? Enumerable.Empty<BallGame>()))
+                .SelectMany(x => x.Schedule.Concat(x.Postseason == null ? Enumerable.Empty<BallGame>() : x.Postseason.Tiebreakers).Concat(x.Postseason?.Series.SelectMany(series => series.Games) ?? Enumerable.Empty<BallGame>()))
                 .Where(g => g.Played && g.Date >= from && g.Date < to);
+
+        private void PublishPlayerHonors(GameSession s, DateTime from, DateTime date, List<BallGame> games)
+        {
+            // One interview for every completed first-team game involving our club.
+            // Other clubs' interviews are accessible from the actual box score, without bloating news.
+            foreach (var game in games.Where(g => g.Involves(0) && !g.IsFutures).Distinct().OrderBy(g => g.Date))
+            {
+                var honor = PlayerHonors.Match(game);
+                if (honor == null || !_keys.Add("matchhonor:" + game.Date.Ticks + ":" + game.Home.Id + ":" + game.Away.Id + ":" + game.PostseasonStage)) continue;
+                Publish(game.Date, NewsCategory.League, "수훈선수 인터뷰 · " + honor.Player.Name,
+                    Club(s, game.Away.Id) + " " + game.AwayRuns + ":" + game.HomeRuns + " " + Club(s, game.Home.Id) +
+                    "\n수훈선수: " + honor.Player.Name + " (" + Club(s, honor.ClubId) + ") / " + honor.Record + "\n\n" + honor.Interview,
+                    honor.ClubId, true, game: game, player: honor.Player);
+            }
+            foreach (var season in s.League.Seasons.Where(x => x.Year >= from.Year && x.Year <= date.Year))
+            {
+                for (int month = 3; month <= 9; month++)
+                {
+                    var published = PlayerHonors.MonthlyDate(season.Year, month);
+                    if (published <= from.Date || published > date.Date || _keys.Contains("monthlyhonor:" + season.Year + ":" + month)) continue;
+                    var honor = PlayerHonors.Monthly(season, month, date);
+                    if (honor == null || !_keys.Add("monthlyhonor:" + season.Year + ":" + month)) continue;
+                    Publish(published, NewsCategory.League, month + "월 MVP · " + honor.Player.Name,
+                        Club(s, honor.ClubId) + " " + honor.Player.Name + " 선수가 " + month + "월 MVP에 선정됐습니다.\n" + honor.Record + "\n\n" + honor.Interview,
+                        honor.ClubId, player: honor.Player);
+                }
+                var allStarDate = PlayerHonors.AllStarDate(season.Year);
+                if (allStarDate <= from.Date || allStarDate > date.Date || _keys.Contains("allstarhonor:" + season.Year)) continue;
+                var stars = PlayerHonors.AllStars(season, date);
+                if (stars.Count == 0 || !_keys.Add("allstarhonor:" + season.Year)) continue;
+                Publish(allStarDate, NewsCategory.League, season.Year + " 올스타 명단 발표",
+                    "전반기 실제 기록으로 " + stars.Count + "명의 올스타를 선정했습니다.\n\n" +
+                    string.Join("\n", stars.Select(h => h.Position + " · " + h.Player.Name + " (" + Club(s, h.ClubId) + ")")) +
+                    "\n\n리그 기록실의 올스타 명단에서 전원 인터뷰를 확인할 수 있습니다.", -1, stars.Any(h => h.ClubId == 0));
+                var representative = stars.OrderByDescending(h => h.Score).First();
+                foreach (var honor in stars.Where(h => h.ClubId == 0 || h == representative))
+                    Publish(allStarDate, NewsCategory.League, "올스타 선정 인터뷰 · " + honor.Player.Name,
+                        Club(s, honor.ClubId) + " / " + honor.Position + " / " + honor.Record + "\n\n" + honor.Interview,
+                        honor.ClubId, player: honor.Player);
+            }
+        }
 
         public string Advance(GameSession s, DateTime from, DateTime date, LeagueAdvanceReport report)
         {
@@ -217,6 +258,7 @@ namespace BaseballDynasty
                     (highlight.AwayInnings.Count >= 10 ? "연장 접전" : "주목할 경기 결과") +
                     (star != null ? "\n" + star.Player.Name + " " + star.AB + "타수 " + star.H + "안타 " + star.HR + "홈런" : ""), -1, highlight.Involves(0), game: highlight, player: star?.Player);
             }
+            PublishPlayerHonors(s, from, date, games);
             // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
             PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * .045f, 0f, 100f);
             if (Pending == null && (LastDecisionIssued == default || (date - LastDecisionIssued).TotalDays >= 24))

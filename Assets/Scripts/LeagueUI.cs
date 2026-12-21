@@ -211,10 +211,10 @@ namespace BaseballDynasty
                 played.Count(g => g.ResultFor(0) == 0) + "무" : played.Count + " / " + games.Count + "경기";
             TradeLabel(parent, summary, 22, _green, .77f, .66f, .965f, .718f, true);
             string[] heads = _leagueOwnOnly
-                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중" }
-                : new[] { "일자", "원정", "홈", "스코어 (원정:홈)", "결과", "안타", season.IsFutures ? "비고" : "관중" };
-            float[] bounds = _leagueOwnOnly ? new[] { 0, .13f, .36f, .46f, .60f, .69f, .82f, 1f }
-                : new[] { 0, .10f, .29f, .48f, .64f, .75f, .85f, 1f };
+                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수" }
+                : new[] { "일자", "원정", "홈", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수" };
+            float[] bounds = _leagueOwnOnly ? new[] { 0, .10f, .29f, .38f, .49f, .56f, .65f, .81f, 1f }
+                : new[] { 0, .09f, .24f, .39f, .50f, .59f, .68f, .83f, 1f };
             const int pageSize = 45;
             int pages = Math.Max(1, (games.Count + pageSize - 1) / pageSize);
             _leagueSchedulePage = Mathf.Clamp(_leagueSchedulePage, 0, pages - 1);
@@ -238,7 +238,7 @@ namespace BaseballDynasty
                 string[] values = { g.Date.ToString("MM.dd"), LeagueName(_leagueOwnOnly && home ? g.Away : _leagueOwnOnly ? g.Home : g.Away),
                     _leagueOwnOnly ? (home ? "홈" : "원정") : LeagueName(g.Home), score, result,
                     g.Played ? (_leagueOwnOnly && home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
-                    g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : "") };
+                    g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : ""), PlayerHonors.Match(g)?.Player.Name ?? "-" };
                 var row = LeagueRow(content, i, own && (!_leagueOwnOnly || (g.Played && g.ResultFor(0) > 0)), g.Played ? (Action)(() => ShowBoxScore(g)) : null);
                 LeagueColumns(row.transform, values, bounds);
             }
@@ -447,13 +447,17 @@ namespace BaseballDynasty
 
         private void DrawAwards(Transform parent, LeagueSeason season)
         {
+            RuntimeUI.Button(parent, "월간 MVP", _panel2, _white, new Vector2(.035f,.66f), new Vector2(.23f,.725f), Vector2.zero, Vector2.zero,
+                () => ShowPlayerHonors(season, false));
+            RuntimeUI.Button(parent, "올스타 명단", _panel2, _white, new Vector2(.24f,.66f), new Vector2(.44f,.725f), Vector2.zero, Vector2.zero,
+                () => ShowPlayerHonors(season, true));
             if (season.Awards == null)
             {
-                TradeLabel(parent, "시상식 · 11월 20일 예정", 30, _white, 0.035f, 0.57f, 0.965f, 0.71f, true);
-                TradeLabel(parent, "정규시즌 MVP와 신인상, 개인 타이틀 및 골든글러브를 발표합니다.", 23, _muted, 0.035f, 0.47f, 0.965f, 0.57f);
+                TradeLabel(parent, "시상식 · 11월 20일 예정", 30, _white, 0.035f, 0.53f, 0.965f, 0.65f, true);
+                TradeLabel(parent, "정규시즌 MVP와 신인상, 개인 타이틀 및 골든글러브를 발표합니다.", 23, _muted, 0.035f, 0.43f, 0.965f, 0.53f);
                 return;
             }
-            TradeLabel(parent, "규정타석 446 / 규정이닝 144 · 정규시즌 성적 기준 · MVP·골든글러브 게임 내 선정", 20, _muted, 0.035f, 0.66f, 0.965f, 0.72f);
+            TradeLabel(parent, "규정타석 446 / 규정이닝 144 · 정규시즌 기록 기준", 19, _muted, .46f, .66f, .965f, .725f);
             var awards = new List<SeasonAward>(season.Awards.Awards);
             var final = season.Postseason?.Series.LastOrDefault(s => s.Stage == 3 && s.Complete);
             if (final != null)
@@ -483,6 +487,43 @@ namespace BaseballDynasty
             }
         }
 
+        private void ShowPlayerHonors(LeagueSeason season, bool allStar)
+        {
+            var dialog = RosterDialog("PlayerHonors", .08f, .055f);
+            var date = _session.Calendar.CurrentDate;
+            var honors = allStar ? PlayerHonors.AllStars(season, date) : Enumerable.Range(3, 7)
+                .Select(m => PlayerHonors.Monthly(season, m, date)).Where(h => h != null).ToList();
+            TradeLabel(dialog.transform, season.Year + (allStar ? " 올스타 선정 명단" : " 월간 MVP"), 36, _white, .035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform, allStar ? "7월 15일 발표 · 실제 포지션 및 전반기 성적 기준 · 최대 28명" :
+                "월 종료 후 발표 · 실제 타격·투구 기여도 기준 · 리그 통합 1명", 21, _muted, .035f,.83f,.965f,.91f);
+            float[] bounds = { 0f,.14f,.32f,.49f,.87f,1f };
+            var content = CareerTable(dialog.transform, new[]{allStar ? "포지션" : "수상월", "선수", "구단", "선정 기록", "인터뷰"}, bounds, honors.Count, .82f);
+            for (int i=0;i<honors.Count;i++)
+            {
+                var honor=honors[i];
+                var row=LeagueRow(content,i,honor.ClubId==0,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowPlayerHonors(season,allStar))));
+                LeagueColumns(row.transform,new[]{allStar ? honor.Position : honor.Date.AddMonths(-1).Month+"월",
+                    honor.Player.Name,LeagueName(_session.League.Clubs[honor.ClubId]),honor.Record,"보기 ▶"},bounds);
+            }
+            if (honors.Count==0) TradeLabel(content, allStar ? "올스타 발표 예정이거나 선정 가능한 선수가 없습니다." :
+                "아직 종료된 달의 MVP가 없습니다.",24,_muted,.02f,.82f,.98f,.98f);
+            RuntimeUI.Button(dialog.transform, allStar ? "월간 MVP" : "올스타",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.28f,.09f),
+                Vector2.zero,Vector2.zero,()=>ShowPlayerHonors(season,!allStar));
+            RuntimeUI.Button(dialog.transform,"닫기",_session.ClubColor,_white,new Vector2(.75f,.025f),new Vector2(.965f,.09f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ShowHonorInterview(PlayerHonor honor, Action back)
+        {
+            var dialog=RosterDialog("HonorInterview",.15f,.09f);
+            TradeLabel(dialog.transform,honor.Category+" 인터뷰 · "+honor.Player.Name,34,_white,.04f,.86f,.96f,.97f,true);
+            TradeLabel(dialog.transform,LeagueName(_session.League.Clubs[honor.ClubId])+" · "+honor.Date.ToString("yyyy.MM.dd"),21,_muted,.04f,.79f,.96f,.86f);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"HonorInterviewBody",new Vector2(.04f,.18f),new Vector2(.96f,.78f),Vector2.zero,Vector2.zero,Mathf.Max(460f,(honor.Interview.Length/32f+12)*34f));
+            RuntimeUI.Label(content,honor.Interview,24,_white,TextAnchor.UpperLeft,FontStyle.Normal,new Vector2(.02f,0),new Vector2(.98f,1),Vector2.zero,Vector2.zero);
+            RuntimeUI.Button(dialog.transform,"선수 정보",_panel2,_white,new Vector2(.04f,.035f),new Vector2(.33f,.13f),Vector2.zero,Vector2.zero,
+                ()=>ShowPlayerDetail(honor.Player,()=>ShowHonorInterview(honor,back)));
+            RuntimeUI.Button(dialog.transform,"뒤로",_session.ClubColor,_white,new Vector2(.72f,.035f),new Vector2(.96f,.13f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
+        }
+
         private void ShowBoxScore(BallGame game, Action back = null)
         {
             var dialog = RosterDialog("BoxScore", 0.08f, 0.06f);
@@ -492,7 +533,12 @@ namespace BaseballDynasty
                 (game.Business.SoldOut ? " (매진)" : "") + "  /  입장수익 " + game.Business.TicketRevenueEok.ToString("0.00") + "억";
             TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.IsFutures ? "퓨처스리그 · " + (game.AwayInnings.Count > 9 ? "승부치기 · " : "") : "") + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료") + attendance,
                 21, _muted, 0.04f, 0.86f, 0.96f, 0.91f);
-            var score = RuntimeUI.Panel(dialog.transform, "LineScore", _panel2, new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.85f), Vector2.zero, Vector2.zero);
+            var honor = PlayerHonors.Match(game);
+            TradeLabel(dialog.transform, honor == null ? "수훈선수 없음" : "★ 수훈선수  " + honor.Player.Name + " (" + LeagueName(_session.League.Clubs[honor.ClubId]) + ") · " + honor.Record,
+                20, _white, .04f,.805f,.76f,.855f,true);
+            if (honor != null) RuntimeUI.Button(dialog.transform,"인터뷰",_panel2,_white,new Vector2(.78f,.805f),new Vector2(.96f,.855f),
+                Vector2.zero,Vector2.zero,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowBoxScore(game,back))));
+            var score = RuntimeUI.Panel(dialog.transform, "LineScore", _panel2, new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.80f), Vector2.zero, Vector2.zero);
             int actualInnings = game.Forfeit ? 9 : Math.Max(9, game.AwayInnings.Count);
             int innings = Math.Min(15, actualInnings);
             float step = 0.68f / innings;

@@ -14,6 +14,55 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
     private static bool Near(float a, float b) => Math.Abs(a - b) < .0001f;
 
+    [MenuItem("Baseball Dynasty/Tests/Player Honors and Interviews")]
+    public static void RunPlayerHonors()
+    {
+        var session = new GameSession();
+        var season = session.League.Current;
+        var our = session.League.Clubs[0]; var rival = session.League.Clubs[1];
+        var batter = new PlayerData { Name = "수훈타자", Type = PlayerType.Batter };
+        var losingBatter = new PlayerData { Name = "패전타자", Type = PlayerType.Batter };
+        var pitcher = new PlayerData { Name = "선발투수", Type = PlayerType.Pitcher };
+        BallGame MakeGame(DateTime day)
+        {
+            var game = new BallGame { Date = day, Away = our, Home = rival, AwayRuns = 9, HomeRuns = 6, Played = true };
+            game.AwayBatters.Add(new BattingLine { Player = batter, Position = "C", PA = 6, AB = 6, H = 4, HR = 2, RBI = 5, R = 3, LineupSlot = 1, FieldingOuts = 27 });
+            game.AwayPitchers.Add(new PitchingLine { Player = pitcher, Outs = 18, R = 5, ER = 5, K = 5, Pitches = 90, Starts = 1, W = 1 });
+            game.HomeBatters.Add(new BattingLine { Player = losingBatter, Position = "DH", PA = 6, AB = 6, H = 6, HR = 4, RBI = 6, R = 4 });
+            return game;
+        }
+        var first = MakeGame(new DateTime(season.Year, 3, 25));
+        var winner = PlayerHonors.Match(first);
+        Check(winner != null && winner.Player == batter && winner.ClubId == 0 && winner.Interview.Contains("Q.") && winner.Record.Contains("2홈런"), "match honors use winning club boxscore");
+        Check(PlayerHonors.Match(first).Interview == winner.Interview, "interview deterministic");
+        first.Played = false; Check(PlayerHonors.Match(first) == null, "future game has no honors");
+        first.Played = true; first.Forfeit = true; Check(PlayerHonors.Match(first) == null, "forfeit has no honors");
+        first.Forfeit = false; first.HomeRuns = first.AwayRuns;
+        Check(PlayerHonors.Match(first).Player == losingBatter, "tied game considers both teams");
+        first.HomeRuns = 6;
+        var second = MakeGame(new DateTime(season.Year, 3, 26));
+        season.Schedule.Clear(); season.Schedule.Add(first); season.Schedule.Add(second);
+        var april = new DateTime(season.Year, 4, 1);
+        Check(PlayerHonors.Monthly(season, 3, april.AddDays(-1)) == null, "monthly no premature award");
+        var monthly = PlayerHonors.Monthly(season, 3, april);
+        Check(monthly != null && monthly.Category == "월간 MVP" && monthly.Interview.Contains("이달"), "monthly closed-month award");
+        Check(PlayerHonors.AllStars(season, PlayerHonors.AllStarDate(season.Year).AddDays(-1)).Count == 0, "allstar no premature award");
+        var stars = PlayerHonors.AllStars(season, PlayerHonors.AllStarDate(season.Year));
+        Check(stars.Any(h => h.Player == batter && h.Position == "C") && stars.Any(h => h.Player == pitcher && h.Position == "SP") &&
+            stars.Select(h => h.Player).Distinct().Count() == stars.Count, "allstar actual positions and unique selections");
+        var newsroom = session.Newsroom;
+        newsroom.Advance(session, first.Date, april, null);
+        Check(newsroom.Articles.Count(a => a.Headline.StartsWith("수훈선수 인터뷰")) == 2 &&
+            newsroom.Articles.Count(a => a.Headline.StartsWith("3월 MVP")) == 1, "game and monthly news");
+        int count = newsroom.Articles.Count;
+        newsroom.Advance(session, first.Date, april, null);
+        Check(newsroom.Articles.Count == count, "interviews not duplicated");
+        newsroom.Advance(session, april, PlayerHonors.AllStarDate(season.Year), null);
+        Check(newsroom.Articles.Any(a => a.Headline.Contains("올스타 명단 발표")) &&
+            newsroom.Articles.Any(a => a.Headline.StartsWith("올스타 선정 인터뷰")), "allstar news and interviews");
+        Debug.Log("Player honors, monthly awards, allstars and deterministic interviews passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Military and FA Compensation")]
     public static void RunMilitaryAndCompensation()
     {
@@ -142,6 +191,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
     {
         RunSpecialSkills();
         RunMilitaryAndCompensation();
+        RunPlayerHonors();
         var b = new BattingLine { PA = 115, AB = 100, H = 30, Doubles = 6, Triples = 1, HR = 3, K = 20, BB = 12, HBP = 1, SF = 2 };
         Check(Near(LeagueAnalytics.Iso(b), .17f), "ISO");
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");
