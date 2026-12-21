@@ -522,6 +522,7 @@ namespace BaseballDynasty
 
         private void CloseModal()
         {
+            EndRetirementMusic();
             // Also called immediately before opening/replacing every popup.
             RuntimeUI.StopScrollMovement(_screen.transform);
             RemoveChildren(_modalLayer.transform);
@@ -2336,8 +2337,18 @@ namespace BaseballDynasty
             string nextStep = milestone.Phase == SeasonPhase.StoveLeague ? "\n\nFA 시장 및 연봉 협상 진행 가능" :
                 milestone.Phase == SeasonPhase.PostSeason ? "\n\n리그 센터에서 포스트시즌 대진을 확인하세요." :
                 showAwards ? "\n\n시상식 탭에서 수상자와 기록을 확인할 수 있습니다." : "";
-            ShowModal(milestone.Title, $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
-                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + boardSummary + delegationSummary + internationalSummary + nextStep + saveMessage, "확인");
+            var body = $"{FormatDate(milestone.Date)}\n\n{milestone.Description}" + gameSummary +
+                financeSummary + rosterSummary + medicalSummary + faSummary + draftSummary + careerSummary + rivalSummary + clubhouseSummary + newsSummary + boardSummary + delegationSummary + internationalSummary + nextStep + saveMessage;
+            // The ceremony is optional: normal/quick progression and auto-save never
+            // wait for audio playback, and older retirements remain viewable in history.
+            var farewells = _session.Career.Retirements
+                .Where(r => r.Date > previousDate && r.Date <= milestone.Date &&
+                    (r.LastClubId == 0 || CareerData.Totals(_session.League, r.Player, 0).Played))
+                .OrderByDescending(r => CareerData.Totals(_session.League, r.Player, 0).Seasons)
+                .ThenBy(r => r.Player.Name).ToList();
+            if (farewells.Count > 0)
+                ShowModal(milestone.Title, body, "확인", "은퇴식 (" + farewells.Count + "명)", () => ShowRetirementCeremony(farewells, CloseModal));
+            else ShowModal(milestone.Title, body, "확인");
         }
 
         private void ShowSchedule() => OpenLeagueSchedule();
@@ -2365,6 +2376,9 @@ namespace BaseballDynasty
         }
 
         private void ShowModal(string title, string body, string closeText)
+            => ShowModal(title, body, closeText, null, null);
+
+        private void ShowModal(string title, string body, string closeText, string extraText, Action extraAction)
         {
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
@@ -2382,6 +2396,9 @@ namespace BaseballDynasty
             RuntimeUI.Label(bodyContent, body, 24, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
+            if (extraAction != null)
+                RuntimeUI.Button(dialog.transform, extraText, _panel2, _white,
+                    new Vector2(.08f, .08f), new Vector2(.54f, .22f), Vector2.zero, Vector2.zero, extraAction);
             RuntimeUI.Button(dialog.transform, closeText, _accent, Color.white,
                 new Vector2(0.58f, 0.08f), new Vector2(0.92f, 0.22f), Vector2.zero, Vector2.zero, CloseModal);
         }

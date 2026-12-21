@@ -213,7 +213,13 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
             RuntimeUI.Button(dialog.transform, "퓨처스", futures ? _session.ClubColor : _panel2, _white,
                 new Vector2(0.24f, 0.63f), new Vector2(0.40f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, true, returnToList));
-            TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
+            if (retired != null)
+            {
+                RuntimeUI.Button(dialog.transform, "은퇴식 보기", _panel2, _white,
+                    new Vector2(.42f, .63f), new Vector2(.76f, .685f), Vector2.zero, Vector2.zero,
+                    () => ShowRetirementCeremony(new[] { retired }, RememberModalScroll(() => ShowCareerPlayer(player, futures, returnToList))));
+            }
+            else TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
                 PlayerAging.BurdenLabel(PlayerAging.Burden(player, league.Injuries, _session.Calendar.CurrentDate)),
                 20, _muted, 0.42f, 0.63f, 0.76f, 0.685f);
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,

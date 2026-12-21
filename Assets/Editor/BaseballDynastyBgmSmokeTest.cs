@@ -8,13 +8,19 @@ public static class BaseballDynastyBgmSmokeTest
     [MenuItem("Baseball Dynasty/Tests/BGM Smoke Test")]
     public static void Run()
     {
-        var clip = Resources.Load<AudioClip>("BaseballDynastyTheme");
-        if (clip == null || clip.length < 231f || clip.length > 234f || clip.channels != 2)
-            throw new InvalidOperationException("Expected full-length stereo Baseball Dynasty theme (~232 seconds).");
-        var importer = AssetImporter.GetAtPath("Assets/Resources/BaseballDynastyTheme.ogg") as AudioImporter;
+        CheckTheme("BaseballDynastyTheme", 231f, 234f);
+        CheckTheme("LegendsNeverFade", 301f, 304f);
+        Debug.Log("Both BGM resources and streaming import checks passed; verify actual playback, ceremony transitions and volume in Play Mode.");
+    }
+
+    private static void CheckTheme(string name, float minSeconds, float maxSeconds)
+    {
+        var clip = Resources.Load<AudioClip>(name);
+        if (clip == null || clip.length < minSeconds || clip.length > maxSeconds || clip.channels != 2)
+            throw new InvalidOperationException("Expected full-length stereo clip: " + name);
+        var importer = AssetImporter.GetAtPath("Assets/Resources/" + name + ".ogg") as AudioImporter;
         if (importer == null || importer.defaultSampleSettings.loadType != AudioClipLoadType.Streaming)
-            throw new InvalidOperationException("BGM should use streaming audio.");
-        Debug.Log("BGM resource and streaming import checks passed; verify actual playback and volume in Play Mode.");
+            throw new InvalidOperationException("BGM should use streaming audio: " + name);
     }
 }
 #endif

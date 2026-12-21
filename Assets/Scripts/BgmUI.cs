@@ -14,6 +14,10 @@ namespace BaseballDynasty
         private int _bgmVolume;
         private bool _bgmMuted;
         private bool _bgmPausedForApplication;
+        private const string RetirementClipPath = "LegendsNeverFade";
+        private AudioSource _retirementMusic;
+        private bool _retirementMusicActive, _resumeBgmAfterRetirement;
+        private bool _retirementPausedForApplication, _audioApplicationPaused;
 
         private void InitializeBgm()
         {
@@ -48,14 +52,84 @@ namespace BaseballDynasty
                 _bgm.volume = _bgmVolume / 100f;
                 _bgm.mute = _bgmMuted;
             }
+            if (_retirementMusic != null)
+            {
+                _retirementMusic.volume = _bgmVolume / 100f;
+                _retirementMusic.mute = _bgmMuted;
+            }
             if (!persist) return;
             PlayerPrefs.SetInt(BgmVolumeKey, _bgmVolume);
             PlayerPrefs.SetInt(BgmMuteKey, _bgmMuted ? 1 : 0);
             PlayerPrefs.Save();
         }
 
+        // The primary loop remains paused at its current playback position while
+        // the ceremony has its own one-shot source.
+        private void BeginRetirementMusic()
+        {
+            if (_retirementMusicActive) return;
+            if (_retirementMusic == null)
+            {
+                _retirementMusic = gameObject.AddComponent<AudioSource>();
+                _retirementMusic.playOnAwake = false;
+                _retirementMusic.loop = false;
+                _retirementMusic.spatialBlend = 0f;
+                _retirementMusic.dopplerLevel = 0f;
+                _retirementMusic.clip = Resources.Load<AudioClip>(RetirementClipPath);
+            }
+            if (_retirementMusic.clip == null)
+            {
+                Debug.LogWarning("Baseball Dynasty: retirement music asset is missing (" + RetirementClipPath + ").");
+                return;
+            }
+            _resumeBgmAfterRetirement = _bgm != null && (_bgm.isPlaying || _bgmPausedForApplication);
+            if (_bgm != null && _bgm.isPlaying) _bgm.Pause();
+            _bgmPausedForApplication = false;
+            _retirementMusicActive = true;
+            _retirementPausedForApplication = false;
+            ApplyBgmPreferences(false);
+            _retirementMusic.Play();
+        }
+
+        private void ReplayRetirementMusic()
+        {
+            if (!_retirementMusicActive || _retirementMusic == null || _retirementMusic.clip == null) return;
+            _retirementMusic.Stop();
+            _retirementMusic.Play();
+        }
+
+        private void EndRetirementMusic()
+        {
+            if (!_retirementMusicActive) return;
+            _retirementMusicActive = false;
+            _retirementPausedForApplication = false;
+            if (_retirementMusic != null) _retirementMusic.Stop();
+            if (_resumeBgmAfterRetirement && _bgm != null && _bgm.clip != null)
+            {
+                if (_audioApplicationPaused) _bgmPausedForApplication = true;
+                else _bgm.UnPause();
+            }
+            _resumeBgmAfterRetirement = false;
+        }
+
         private void OnApplicationPause(bool paused)
         {
+            _audioApplicationPaused = paused;
+            if (_retirementMusicActive)
+            {
+                if (_retirementMusic == null || _retirementMusic.clip == null) return;
+                if (paused && _retirementMusic.isPlaying)
+                {
+                    _retirementMusic.Pause();
+                    _retirementPausedForApplication = true;
+                }
+                else if (!paused && _retirementPausedForApplication)
+                {
+                    _retirementPausedForApplication = false;
+                    _retirementMusic.UnPause();
+                }
+                return;
+            }
             if (_bgm == null || _bgm.clip == null) return;
             if (paused)
             {
