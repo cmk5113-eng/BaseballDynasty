@@ -22,6 +22,32 @@ namespace BaseballDynasty
         public int RunDiff => Runs - RunsAllowed;
     }
 
+    // Only aggregate opportunities, not play-by-play events, are saved.
+    public sealed class FieldingLine
+    {
+        public int Chances, Converted, SecondaryChances, SecondarySuccesses;
+        public float ExpectedOuts, RangeRuns, SecondaryRuns;
+        public float OutsAboveExpected => Converted - ExpectedOuts;
+        public void RecordRange(bool converted, float expected)
+        {
+            Chances++; if (converted) Converted++;
+            ExpectedOuts += expected;
+            RangeRuns += ((converted ? 1f : 0f) - expected) * .75f;
+        }
+        public void RecordSecondary(bool success, float expected, float runWeight)
+        {
+            SecondaryChances++; if (success) SecondarySuccesses++;
+            SecondaryRuns += ((success ? 1f : 0f) - expected) * runWeight;
+        }
+        public void Add(FieldingLine other)
+        {
+            if (other == null) return;
+            Chances += other.Chances; Converted += other.Converted; ExpectedOuts += other.ExpectedOuts;
+            SecondaryChances += other.SecondaryChances; SecondarySuccesses += other.SecondarySuccesses;
+            RangeRuns += other.RangeRuns; SecondaryRuns += other.SecondaryRuns;
+        }
+    }
+
     public sealed class BattingLine
     {
         public PlayerData Player;
@@ -29,6 +55,8 @@ namespace BaseballDynasty
         // Nonzero lineup slot marks the new substitution-aware game record; legacy lines retain zero.
         public int LineupSlot, EntryInning, FieldingOuts, SH;
         public string EntryRole;
+        public FieldingLine Defense; // null for older saves and players with no tracked opportunities
+        public FieldingLine FieldingRecord() => Defense ??= new FieldingLine();
         public int PA, AB, H, Doubles, Triples, HR, BB, HBP, K, R, RBI, SB, CS, SF, GIDP;
         public int Singles => H - Doubles - Triples - HR;
         public int TB => H + Doubles + Triples * 2 + HR * 3;
@@ -42,6 +70,7 @@ namespace BaseballDynasty
             PA += b.PA; AB += b.AB; H += b.H; Doubles += b.Doubles; Triples += b.Triples;
             HR += b.HR; BB += b.BB; HBP += b.HBP; K += b.K; R += b.R; RBI += b.RBI;
             SB += b.SB; CS += b.CS; SF += b.SF; GIDP += b.GIDP; SH += b.SH;
+            if (b.Defense != null) FieldingRecord().Add(b.Defense);
         }
     }
 
@@ -71,6 +100,18 @@ namespace BaseballDynasty
         public int FirstAge, FirstServiceSeasons;
         public readonly Dictionary<string, int> PositionOuts = new();
         public int DhPA;
+        // Null in pre-fielding saves. A multi-position player's actual opportunities are separated.
+        public Dictionary<string, FieldingLine> FieldingByPosition;
+        public void RecordFielding(string position, FieldingLine line)
+        {
+            if (line == null || string.IsNullOrEmpty(position) || position == "DH") return;
+            if (FieldingByPosition == null) FieldingByPosition = new Dictionary<string, FieldingLine>();
+            if (!FieldingByPosition.TryGetValue(position, out var total))
+            {
+                total = new FieldingLine(); FieldingByPosition.Add(position, total);
+            }
+            total.Add(line);
+        }
         public Dictionary<int, ClubSeasonSplit> ClubSplits = new();
         public ClubSeasonSplit ClubSplit(int clubId)
         {
@@ -200,6 +241,7 @@ namespace BaseballDynasty
             foreach (var line in batting)
             {
                 var s = Get(line.Player, club); s.BattingGames++; s.Batting.Add(line); s.RecordPosition(line.Position, line.LineupSlot > 0 ? line.FieldingOuts : pitching.Sum(p => p.Outs), line.PA);
+                s.RecordFielding(line.Position, line.Defense);
                 s.ClubSplit(club).AddBatting(line, date, line.Player.JerseyNumber);
             }
             foreach (var line in pitching)
@@ -608,8 +650,11 @@ namespace BaseballDynasty
             {
                 var line = defense.Order[i]; if (line.Position == "DH") continue;
                 var candidate = defense.Bench.Where(p => CanCover(p, line.Position) && HitterValue(p) >= HitterValue(line.Player) - 13f)
-                    .OrderByDescending(p => FieldFit(p, line.Position)).FirstOrDefault();
-                if (candidate == null || FieldFit(candidate, line.Position) - FieldFit(line.Player, line.Position) < 8f) continue;
+                    .OrderByDescending(p => DefenseFit(p)).FirstOrDefault();
+                if (candidate == null || DefenseFit(candidate) - DefenseFit(line.Player) < 8f) continue;
+                float DefenseFit(PlayerData p) => PlateAppearanceModel.IndividualFieldingFit(FieldFit(p, line.Position), p.Athleticism) +
+                    35f * (PlayerSkillRules.LaserAdvance(p, line.Position) + PlayerSkillRules.LaserSteal(p, line.Position) +
+                        PlayerSkillRules.LaserDoublePlay(p, line.Position));
                 ReplaceBatter(defense, i, candidate, "대수비", inning, top, 0, lead);
                 defense.DefReplacements++; return;
             }
@@ -699,16 +744,51 @@ namespace BaseballDynasty
             }
         }
 
+        // A batted ball is assigned to a specific active position, independently of the outcome.
+        private static BattingLine PickFielder(BattingLine[] fielders, GameRandom random, string batSide)
+        {
+            float total = 0f;
+            foreach (var f in fielders) total += PlateAppearanceModel.FielderWeight(f.Position, batSide);
+            double target = random.NextDouble() * total;
+            foreach (var f in fielders)
+            {
+                target -= PlateAppearanceModel.FielderWeight(f.Position, batSide);
+                if (target < 0) return f;
+            }
+            return fielders[fielders.Length - 1];
+        }
+
+        private float IndividualFieldingFit(BattingLine f) =>
+            PlateAppearanceModel.IndividualFieldingFit(FieldFit(f.Player, f.Position), f.Player.Athleticism);
+        private float ThrowModifier(BattingLine f) =>
+            (FieldFit(f.Player, f.Position) - 20f) * .0025f + (f.Player.Athleticism - 68f) * .002f;
+
+        private static bool ResolveSecondary(BattingLine fielder, GameRandom random, float expected, float actual, float weight)
+        {
+            bool success = random.NextDouble() < actual;
+            fielder.FieldingRecord().RecordSecondary(success, expected, weight);
+            return success;
+        }
+        private bool PreventAdvance(BattingLine outfielder, GameRandom random, float advanceChance)
+        {
+            float expected = 1f - Clamp(advanceChance, .05f, .95f);
+            float actual = 1f - Clamp(advanceChance - ThrowModifier(outfielder) -
+                PlayerSkillRules.LaserAdvance(outfielder.Player, outfielder.Position), .05f, .95f);
+            return ResolveSecondary(outfielder, random, expected, actual, .45f);
+        }
+
         private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date, bool futures = false)
         {
             var random = futures ? _futuresRandom : _random;
             var bases = new Runner[3];
             bool top = !home;
             TryDefensiveReplacement(defense, inning, top, defense.Runs - offense.Runs);
-            // Fielding lineup is stable for this defensive half after substitution.
-            float laserAdvance = Math.Min(.12f, defense.Order.Sum(x => PlayerSkillRules.LaserAdvance(x.Player, x.Position)));
-            float laserDoublePlay = Math.Min(.07f, defense.Order.Sum(x => PlayerSkillRules.LaserDoublePlay(x.Player, x.Position)));
-            float laserSteal = defense.Order.Sum(x => PlayerSkillRules.LaserSteal(x.Player, x.Position));
+            // Stable actual defensive lineup after substitutions; DH never receives defensive credit.
+            var fielders = defense.Order.Where(x => x.Position != "DH").ToArray();
+            var outfield = fielders.Where(x => PlateAppearanceModel.IsOutfield(x.Position)).ToArray();
+            var catcher = fielders.First(x => x.Position == "C");
+            BattingLine Thrower(BattingLine f) => PlateAppearanceModel.IsOutfield(f.Position) ? f :
+                outfield[random.Next(outfield.Length)];
             if (futures && inning >= 10)
             {
                 int count = offense.Order.Count;
@@ -740,7 +820,12 @@ namespace BaseballDynasty
                     random.NextDouble() < ManagerTactics.StealChance(offense.Plan, bases[0].Batter.Player, pitcher, inning, battingLead, outs))
                 {
                     var thief = bases[0].Batter;
-                    if (random.NextDouble() < Clamp(ManagerTactics.StealSuccess(thief.Player, pitcher) - laserSteal, .35f, .88f))
+                    float neutralSteal = ManagerTactics.StealSuccess(thief.Player, pitcher);
+                    float expectedCaught = 1f - Clamp(neutralSteal, .35f, .88f);
+                    float actualCaught = 1f - Clamp(neutralSteal - ThrowModifier(catcher) -
+                        PlayerSkillRules.LaserSteal(catcher.Player, catcher.Position), .35f, .88f);
+                    bool caught = ResolveSecondary(catcher, random, expectedCaught, actualCaught, .60f);
+                    if (!caught)
                     {
                         thief.SB++; bases[1] = bases[0]; bases[0] = null;
                         offense.Report?.Add(offense.Club.Id, inning, top, outs, battingLead, "도루", thief.Player.Name + " 2루 도루 성공", thief.Player);
@@ -801,12 +886,7 @@ namespace BaseballDynasty
                 float hr = Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f);
                 float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f);
-                float fielding = defense.Order.Where(x => x.Position != "DH").Average(x => FieldFit(x.Player, x.Position));
-                // Resolve non-HR hits within the remaining ball-in-play probability, not as independent unconditional rates.
-                var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, fielding,
-                    batter.Athleticism, platoon, home, dbl, triple);
-                float single = hits.Single;
-                dbl = hits.Double; triple = hits.Triple;
+                // Resolve strikeouts, walks, HBP and HR first. Only remaining balls involve the fielders.
                 double roll = random.NextDouble();
                 p.Pitches += random.Next(2, 7);
                 if (roll < k) { b.AB++; b.K++; p.K++; outs++; p.Outs++; continue; }
@@ -829,6 +909,18 @@ namespace BaseballDynasty
                     Run(runner, b, true); continue;
                 }
                 roll -= hr;
+                var fielder = PickFielder(fielders, random, batter.BatSide);
+                float neutralFit = 20f + PlateAppearanceModel.PositionDifficulty(fielder.Position);
+                float actualFit = IndividualFieldingFit(fielder) + PlateAppearanceModel.PositionDifficulty(fielder.Position);
+                var expectedHits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, neutralFit,
+                    batter.Athleticism, platoon, home, dbl, triple);
+                var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, actualFit,
+                    batter.Athleticism, platoon, home, dbl, triple);
+                float bip = Math.Max(.0001f, 1f - k - bb - hp - hr);
+                float expectedOut = Clamp(1f - (expectedHits.Single + expectedHits.Double + expectedHits.Triple) / bip, 0f, 1f);
+                bool converted = roll >= hits.Triple && roll - hits.Triple >= hits.Double && roll - hits.Triple - hits.Double >= hits.Single;
+                fielder.FieldingRecord().RecordRange(converted, expectedOut);
+                float single = hits.Single; dbl = hits.Double; triple = hits.Triple;
                 if (roll < triple)
                 {
                     b.AB++; b.H++; b.Triples++; p.H++;
@@ -841,7 +933,9 @@ namespace BaseballDynasty
                     b.AB++; b.H++; b.Doubles++; p.H++;
                     Run(bases[2], b); Run(bases[1], b);
                     bases[2] = bases[0]; bases[0] = null;
-                    if (bases[2] != null && random.NextDouble() < Math.Max(0f, PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs) - laserAdvance)) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && (walkOff < 0 || offense.Runs < walkOff) &&
+                        !PreventAdvance(Thrower(fielder), random, PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs)))
+                    { Run(bases[2], b); bases[2] = null; }
                     bases[1] = runner; continue;
                 }
                 roll -= dbl;
@@ -849,16 +943,25 @@ namespace BaseballDynasty
                 {
                     b.AB++; b.H++; p.H++; Run(bases[2], b);
                     bases[2] = bases[1];
-                    if (bases[2] != null && random.NextDouble() < Math.Max(0f, PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs) - laserAdvance)) { Run(bases[2], b); bases[2] = null; }
+                    if (bases[2] != null && (walkOff < 0 || offense.Runs < walkOff) &&
+                        !PreventAdvance(Thrower(fielder), random, PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs)))
+                    { Run(bases[2], b); bases[2] = null; }
                     bases[1] = bases[0]; bases[0] = runner; continue;
                 }
-                if (outs < 2 && bases[0] != null && random.NextDouble() <
-                    Math.Min(1f, PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, fielding) + laserDoublePlay))
+                if (outs < 2 && bases[0] != null && PlateAppearanceModel.IsInfield(fielder.Position))
                 {
-                    b.AB++; b.GIDP++; bases[0] = null; outs += 2; p.Outs += 2; continue;
+                    // Only infield balls can become ground-ball double plays. Scale the conditional
+                    // opportunity rate so league-wide GIDP remains close to the previous model.
+                    float expectedDp = Clamp(1.9f * PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, 20f), 0f, .85f);
+                    float actualDp = Clamp(1.9f * PlateAppearanceModel.DoublePlayChance(batter.Athleticism, bases[0].Batter.Player.Athleticism, IndividualFieldingFit(fielder)) +
+                        PlayerSkillRules.LaserDoublePlay(fielder.Player, fielder.Position), 0f, .85f);
+                    if (ResolveSecondary(fielder, random, expectedDp, actualDp, .40f))
+                    {
+                        b.AB++; b.GIDP++; bases[0] = null; outs += 2; p.Outs += 2; continue;
+                    }
                 }
-                if (outs < 2 && bases[2] != null && random.NextDouble() <
-                    Math.Max(0f, PlateAppearanceModel.SacrificeFlyChance(power, bases[2].Batter.Player.Athleticism) - laserAdvance))
+                if (outs < 2 && bases[2] != null && PlateAppearanceModel.IsOutfield(fielder.Position) &&
+                    !PreventAdvance(fielder, random, Clamp(2.25f * PlateAppearanceModel.SacrificeFlyChance(power, bases[2].Batter.Player.Athleticism), .05f, .90f)))
                 {
                     b.SF++; Run(bases[2], b); bases[2] = null;
                 }

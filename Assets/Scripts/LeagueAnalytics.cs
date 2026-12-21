@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace BaseballDynasty
 {
@@ -54,6 +55,7 @@ namespace BaseballDynasty
         public readonly bool HasLeagueSample;
         private readonly float _leagueWoba, _leagueEra, _fipConstant, _leagueRunsPerPA;
         private readonly float _positionRunsPerPA, _stealRunsPerPA;
+        private readonly Dictionary<string, FieldingLine> _fieldingByPosition = new();
 
         public LeagueWarModel(LeagueSeason season, LeagueAnalytics analytics = null)
         {
@@ -71,6 +73,13 @@ namespace BaseballDynasty
                 runs += r.Pitching.R;
                 positionalRuns += RawPositionRuns(r);
                 stealRuns += RawStealRuns(r.Batting);
+                if (r.FieldingByPosition != null)
+                    foreach (var pair in r.FieldingByPosition)
+                    {
+                        if (!_fieldingByPosition.TryGetValue(pair.Key, out var fielding))
+                        { fielding = new FieldingLine(); _fieldingByPosition.Add(pair.Key, fielding); }
+                        fielding.Add(pair.Value);
+                    }
                 weightedPitchingGames += r.Pitching.Outs / 27f * RoleWeight(r);
             }
             HasLeagueSample = pa > 0 && outs > 0;
@@ -122,13 +131,31 @@ namespace BaseballDynasty
             RelieverWeight + (StarterWeight - RelieverWeight) * StarterShare(r);
 
         public static bool HasBatting(SeasonPlayerRecord r) =>
-            r != null && (r.Batting.PA > 0 || r.DhPA > 0 || r.PositionOuts.Any(x => x.Value > 0));
+            r != null && (r.Batting.PA > 0 || r.DhPA > 0 || r.PositionOuts.Any(x => x.Value > 0) || HasFielding(r));
         public static bool HasPitching(SeasonPlayerRecord r) =>
             r != null && (r.PitchingGames > 0 || r.Pitching.Outs > 0);
 
         public float BattingRuns(SeasonPlayerRecord r) => (r.Batting.WeightedOnBase - _leagueWoba) * r.Batting.PA / 1.20f;
         public float BaserunningRuns(SeasonPlayerRecord r) => RawStealRuns(r.Batting) - _stealRunsPerPA * r.Batting.PA;
         public float PositionalRuns(SeasonPlayerRecord r) => RawPositionRuns(r) - _positionRunsPerPA * r.Batting.PA;
+        public static bool HasFielding(SeasonPlayerRecord r) => r != null && r.Batting.Defense != null &&
+            (r.Batting.Defense.Chances > 0 || r.Batting.Defense.SecondaryChances > 0);
+        // Center by actual position and opportunity type. This keeps league fielding runs
+        // at zero and does not reallocate the league's 57/43 WAR replacement pool.
+        public float FieldingRuns(SeasonPlayerRecord r)
+        {
+            if (r == null || r.FieldingByPosition == null) return 0f;
+            float runs = 0f;
+            foreach (var pair in r.FieldingByPosition)
+            {
+                if (!_fieldingByPosition.TryGetValue(pair.Key, out var league)) continue;
+                var f = pair.Value;
+                runs += f.RangeRuns - (league.Chances > 0 ? league.RangeRuns / league.Chances * f.Chances : 0f);
+                runs += f.SecondaryRuns - (league.SecondaryChances > 0 ? league.SecondaryRuns / league.SecondaryChances * f.SecondaryChances : 0f);
+            }
+            return runs;
+        }
+        public float FieldingWar(SeasonPlayerRecord r) => FieldingRuns(r) / RunsPerWin;
         public float BatterReplacementRuns(SeasonPlayerRecord r) => BatterReplacementWinsPerPA * r.Batting.PA * RunsPerWin;
         public float PitcherReplacementRuns(SeasonPlayerRecord r)
         {
@@ -144,7 +171,7 @@ namespace BaseballDynasty
                 (13f * p.HR + 3f * (p.BB + p.HBP) - 2f * p.K) / 9f;
         }
         public float BattingWar(SeasonPlayerRecord r) => !HasBatting(r) ? 0f :
-            (BattingRuns(r) + BaserunningRuns(r) + PositionalRuns(r) + BatterReplacementRuns(r)) / RunsPerWin;
+            (BattingRuns(r) + BaserunningRuns(r) + FieldingRuns(r) + PositionalRuns(r) + BatterReplacementRuns(r)) / RunsPerWin;
         public float PitchingWar(SeasonPlayerRecord r) => !HasPitching(r) ? 0f :
             (PitchingRuns(r) + PitcherReplacementRuns(r)) / RunsPerWin;
         public float War(SeasonPlayerRecord r) => BattingWar(r) + PitchingWar(r);
@@ -171,6 +198,31 @@ namespace BaseballDynasty
     public static class PlateAppearanceModel
     {
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
+
+        public static bool IsOutfield(string position) => position == "LF" || position == "CF" || position == "RF";
+        public static bool IsInfield(string position) => position == "1B" || position == "2B" || position == "3B" || position == "SS";
+        // Simplified spray weights by position; hand changes pull-side opportunity, not skill.
+        public static float FielderWeight(string position, string batSide)
+        {
+            float weight = position switch
+            {
+                "C" => 2f, "1B" => 8f, "2B" => 14f, "SS" => 18f, "3B" => 12f,
+                "LF" => 15f, "CF" => 17f, "RF" => 14f, _ => 0f
+            };
+            bool leftField = position == "SS" || position == "3B" || position == "LF";
+            bool rightField = position == "1B" || position == "2B" || position == "RF";
+            if (batSide == "우") weight *= leftField ? 1.12f : rightField ? .88f : 1f;
+            else if (batSide == "좌") weight *= rightField ? 1.12f : leftField ? .88f : 1f;
+            return weight;
+        }
+        // Small context offsets for typical difficulty of balls assigned to each position.
+        public static float PositionDifficulty(string position) => position switch
+        {
+            "C" => 25f, "1B" => 10f, "2B" => 5f, "SS" => -5f, "3B" => -8f,
+            "LF" => -5f, "CF" => -3f, "RF" => -4f, _ => 0f
+        };
+        public static float IndividualFieldingFit(float positionFit, int athleticism) =>
+            20f + (positionFit - 20f) * 2.2f + (athleticism - 68f) * 1.4f;
 
         // Baseline BABIP is tuned to approximately .298 for neutral players. Fielding and speed
         // affect balls in play, while walks, strikeouts and home runs retain their separate rates.

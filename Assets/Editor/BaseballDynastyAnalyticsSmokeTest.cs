@@ -296,6 +296,20 @@ public static class BaseballDynastyAnalyticsSmokeTest
             }
             Side(game.AwayBatters, game.HomePitchers, game.AwayRuns);
             Side(game.HomeBatters, game.AwayPitchers, game.HomeRuns);
+            void Defense(System.Collections.Generic.List<BattingLine> defenders, System.Collections.Generic.List<BattingLine> opponents)
+            {
+                Check(defenders.Where(x => x.Position == "DH").All(x => x.Defense == null), "DH gets no defense");
+                var totalFielding = new FieldingLine();
+                foreach (var f in defenders.Where(x=>x.Defense != null).Select(x=>x.Defense))
+                {
+                    Check(f.Converted >= 0 && f.Converted <= f.Chances && f.ExpectedOuts >= 0 &&
+                        f.ExpectedOuts <= f.Chances + .0001f && f.SecondarySuccesses <= f.SecondaryChances, "fielding opportunity bounds");
+                    totalFielding.Add(f);
+                }
+                Check(totalFielding.Chances - totalFielding.Converted == opponents.Sum(x => x.H - x.HR), "every non-HR hit has a missed fielding opportunity");
+            }
+            Defense(game.AwayBatters,game.HomeBatters);
+            Defense(game.HomeBatters,game.AwayBatters);
         }
         var analytics = new LeagueAnalytics(season);
         var total = new PitchingLine();
@@ -306,6 +320,27 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Check(analytics.WrcPlus(aggregate) == 100, "league wRC+ baseline");
         var war = new LeagueWarModel(season, analytics);
         var all = season.Players.Values.ToList();
+        Check(all.Any(LeagueWarModel.HasFielding), "actual fielding tracked");
+        Check(Math.Abs(all.Sum(x => war.FieldingRuns(x))) < .001f, "fielding runs center by position");
+        foreach(var r in all.Where(LeagueWarModel.HasFielding))
+        {
+            Check(r.FieldingByPosition != null && r.FieldingByPosition.Values.Sum(x=>x.Chances)==r.Batting.Defense.Chances &&
+                r.FieldingByPosition.Values.Sum(x=>x.SecondaryChances)==r.Batting.Defense.SecondaryChances,
+                "per-position aggregates conserve chances");
+        }
+        var good = new SeasonPlayerRecord();
+        var poor = new SeasonPlayerRecord();
+        foreach (var r in new[]{good,poor})
+        {
+            var line=new BattingLine{Position="SS",PA=100,AB=90,H=25,BB=10};
+            for(int i=0;i<20;i++)line.FieldingRecord().RecordRange(i<(r==good?18:10),.70f);
+            r.Batting.Add(line);r.RecordFielding("SS",line.Defense);
+            r.RecordPosition("SS",27*20,100);
+        }
+        Check(Near(war.FieldingRuns(good)-war.FieldingRuns(poor),6f),"actual fielding outcomes create six-run difference");
+        Check(Near(war.BattingWar(good)-war.BattingWar(poor),6f/war.RunsPerWin),"fielding contributes directly to WAR");
+        Check(PlateAppearanceModel.IndividualFieldingFit(20,90)>PlateAppearanceModel.IndividualFieldingFit(20,50)&&
+            PlateAppearanceModel.IndividualFieldingFit(20,68)>PlateAppearanceModel.IndividualFieldingFit(-18,68),"individual fielding ability");
         float totalBatterWar = all.Sum(x => war.BattingWar(x));
         float totalPitcherWar = all.Sum(x => war.PitchingWar(x));
         Check(Math.Abs(totalBatterWar - war.ReplacementWins * LeagueWarModel.BatterShare) < .001f, "batter WAR pool calibration");
@@ -328,13 +363,17 @@ public static class BaseballDynastyAnalyticsSmokeTest
         zeroOut.Pitching.HR=1;
         Check(war.PitchingWar(zeroOut)<0f,"zero-out HR is negative WAR");
         Check(Near(war.War(starter),war.BattingWar(starter)+war.PitchingWar(starter)), "combined WAR");
-        // WAR is purely derived; records and save schema remain unchanged.
+        // WAR is derived from the saved aggregate fielding records.
         var loaded = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
         var restored = new LeagueAnalytics(loaded.League.Current);
         Check(Near(restored.FipConstant, analytics.FipConstant) && Near(restored.LeagueWoba, analytics.LeagueWoba), "derived statistics after load");
         var restoredWar = new LeagueWarModel(loaded.League.Current, restored);
         Check(Math.Abs(loaded.League.Current.Players.Values.Sum(x => restoredWar.War(x)) - all.Sum(x=>war.War(x))) < .001f,"WAR save round trip");
-        Debug.Log("Advanced analytics, contact probabilities, runner speed, box scores and save round trip passed.");
+        Check(loaded.League.Current.Players.Values.Sum(x=>x.Batting.Defense?.Chances??0)==all.Sum(x=>x.Batting.Defense?.Chances??0),"fielding save round trip");
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV28ForTest(session));
+        Check(legacy.League.Current.Players.Values.All(x=>x.Batting.Defense==null&&x.FieldingByPosition==null),"v28 migration has no fabricated fielding history");
+        Check(legacy.League.Current.Players.Values.Sum(x=>x.Batting.H)==all.Sum(x=>x.Batting.H),"v28 retains batting history");
+        Debug.Log("Advanced analytics, individual fielding, WAR and save round trip passed.");
     }
 }
 #endif
