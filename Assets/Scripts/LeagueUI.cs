@@ -124,7 +124,7 @@ namespace BaseballDynasty
             else if (_viewFutures) DrawFuturesProspects(main.transform, season);
             else if (_leagueTab == 4) DrawPlayoff(main.transform, season);
             else if (_leagueTab == 5) DrawAwards(main.transform, season);
-            else DrawInternational(main.transform);
+            else DrawInternational(main.transform, season.Year);
         }
 
         private void LeagueColumns(Transform parent, string[] values, float[] boundaries, bool header = false, Color? color = null)

@@ -334,6 +334,7 @@ namespace BaseballDynasty
         public int RegistrationDays;
         public int LastSeasonRegistrationDays;
         public int ServiceCarryDays;
+        public int NationalFAPoints; // 미사용 국가대표 FA 포상일수
         public int RenewalPendingSeason;
         public int SalaryEffectiveSeason;
         public float PriorSeasonSalaryEok;

@@ -94,6 +94,14 @@ namespace BaseballDynasty
                     p.ServiceCarryDays -= RegistrationDaysPerSeason;
                 }
             }
+            // Unused national-team points are banked; spend only the shortfall to 145 days.
+            if (p.ServiceCarryDays > 0 && p.ServiceCarryDays < RegistrationDaysPerSeason &&
+                p.NationalFAPoints >= RegistrationDaysPerSeason - p.ServiceCarryDays)
+            {
+                p.NationalFAPoints -= RegistrationDaysPerSeason - p.ServiceCarryDays;
+                p.ServiceCarryDays = 0;
+                p.ServiceSeasons++;
+            }
             p.RegistrationDays = 0;
             p.RegistrationSeason = year + 1;
         }

@@ -21,7 +21,8 @@ namespace BaseballDynasty
         MonthlyTurn,
         ExpandedRoster,
         GameTurn,
-        FADeadline
+        FADeadline,
+        International
     }
 
     [Serializable]
@@ -52,7 +53,7 @@ namespace BaseballDynasty
 
         public IReadOnlyList<SeasonMilestone> GetSchedule(int year)
         {
-            return new List<SeasonMilestone>
+            var schedule = new List<SeasonMilestone>
             {
                 new(SeasonPhase.SpringCamp, new DateTime(year, 2, 1), "스프링캠프", "새 시즌 준비를 위한 스프링캠프가 시작됩니다."),
                 new(SeasonPhase.FADeadline, FAMarket.DeadlineDate(year), "FA 계약 마감일", "오늘까지 FA 계약을 체결할 수 있습니다. 개막일부터 FA 계약이 제한됩니다."),
@@ -65,6 +66,20 @@ namespace BaseballDynasty
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
                 new(SeasonPhase.StoveLeague, FAMarket.OpeningDate(year), "스토브리그", "FA 계약 기간이 시작됩니다. 다음 해 3월 24일까지 FA 계약을 체결할 수 있습니다.")
             };
+            var eventDate = InternationalData.EventDate(year);
+            var kind = InternationalData.KindForYear(year);
+            if (eventDate.HasValue)
+            {
+                if (InternationalData.YouthOnly(kind))
+                {
+                    var allStar = schedule.Find(x => x.Phase == SeasonPhase.AllStarBreak);
+                    allStar.Title += " / " + InternationalData.Name(kind);
+                    allStar.Description += " " + InternationalData.Name(kind) + " 개최: " + InternationalData.SelectionRule(kind) + ".";
+                }
+                else schedule.Add(new SeasonMilestone(SeasonPhase.International, eventDate.Value, InternationalData.Name(kind),
+                    "국가대표 선발 및 국제대회 개최. 경기 결과와 FA 포상일수를 확인할 수 있습니다."));
+            }
+            return schedule.OrderBy(x => x.Date).ToList();
         }
 
         public SeasonMilestone GetNextMilestone()
@@ -2078,7 +2093,7 @@ namespace BaseballDynasty
                 player.Age + "세  ·  " + player.HandednessLabel + "  ·  " + player.PrimaryPosition + nationality +
                 "\n연봉 " + player.SalaryLabel + "  ·  " + (player.ContractYears <= 0 ? "계약 만료 · 미계약" : "계약 " + player.ContractYears + "년") +
                 "\n병역: " + MilitaryRules.Label(player) +
-                (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년") +
+                (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년" + "\n대표팀 FA 잔여 포상 " + player.NationalFAPoints + "일") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
