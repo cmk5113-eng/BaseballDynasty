@@ -15,7 +15,8 @@ namespace BaseballDynasty
             var art=new GameObject("PlayerPortrait",typeof(RectTransform),typeof(CanvasRenderer),typeof(PlayerPortraitGraphic),typeof(AspectRatioFitter));
             art.transform.SetParent(frame.transform,false);
             var fit=art.GetComponent<AspectRatioFitter>();fit.aspectRatio=1f;fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;
-            art.GetComponent<PlayerPortraitGraphic>().Configure(face,age,kit);
+            bool imageParts=PortraitImageParts.TryDraw(art.transform,face,age,kit);
+            art.GetComponent<PlayerPortraitGraphic>().Configure(face,age,kit,imageParts);
             if(kit!=null && kit.IsValid())
             {
                 var ink=UniformCatalog.Ink(kit.FabricRgb,kit.TrimRgb);

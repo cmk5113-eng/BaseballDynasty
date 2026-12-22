@@ -3,16 +3,17 @@ using UnityEngine.UI;
 
 namespace BaseballDynasty
 {
-    // Original, layered illustration assembled on demand using a single UI mesh.
-    // Coordinates are normalized in a square portrait frame; no texture is allocated per player.
+    // Shared jersey/background mesh, and a complete vector fallback if the image atlases
+    // or tint shader cannot be loaded. Coordinates are normalized in a square portrait.
     public sealed class PlayerPortraitGraphic : MaskableGraphic
     {
         private PlayerAppearance _face;
         private int _age;
         private UniformDesign _kit;
-        public void Configure(PlayerAppearance face,int age,UniformDesign kit)
+        private bool _imageParts;
+        public void Configure(PlayerAppearance face,int age,UniformDesign kit,bool imageParts=false)
         {
-            _face=face;_age=age;_kit=kit;raycastTarget=false;SetVerticesDirty();
+            _face=face;_age=age;_kit=kit;_imageParts=imageParts;raycastTarget=false;SetVerticesDirty();
         }
 
         private static Vector2 P(float x,float y)=>new Vector2(x,y);
@@ -96,6 +97,9 @@ namespace BaseballDynasty
             }
             Line(vh,Shade(fabric,.22f),P(.50f,.045f),P(.50f,.21f),.008f);
             for(int i=0;i<3;i++)Ellipse(vh,Shade(fabric,.32f),.50f,.07f+i*.054f,.007f,.007f,8);
+
+            // Image layers include the neck; display foreground collar separately.
+            if(_imageParts)return;
 
             // Neck and collar, below the face.
             Poly(vh,deep,P(.406f,.39f),P(.594f,.39f),P(.606f,.27f),P(.5f,.205f),P(.394f,.27f));
