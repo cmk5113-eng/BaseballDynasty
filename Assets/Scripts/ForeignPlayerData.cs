@@ -524,6 +524,7 @@ namespace BaseballDynasty
             }
 
             PlayerSkillRules.Assign(p);
+            AppearanceRules.Ensure(p, _generation);
             return p;
         }
 

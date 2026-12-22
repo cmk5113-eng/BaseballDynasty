@@ -17,6 +17,7 @@ namespace BaseballDynasty
         public BallGame Game;
         public PlayerData Player;
         public UniformSnapshot JoiningUniform;
+        public AppearanceSnapshot JoiningAppearance;
     }
 
     public sealed class NewsChoice

@@ -39,10 +39,15 @@ namespace BaseballDynasty
 
                 Label("은퇴식" + (records.Count > 1 ? "  ·  " + (index + 1) + " / " + records.Count : ""), 31, gold, .05f, .89f, .95f, .98f, true);
                 var number = r.LastJerseyNumber > 0 ? "#" + r.LastJerseyNumber : "";
-                Label(number, 85, gold, .05f, .69f, .27f, .89f, true);
-                Label(p.Name, 64, _white, .27f, .72f, .95f, .89f, true);
+                var snapshot=r.LastAppearance;
+                var finalUniform=r.LastUniform;
+                bool hasUniform=finalUniform!=null&&finalUniform.IsValid();
+                DrawPlayerPortrait(dialog.transform,snapshot!=null&&snapshot.IsValid()?snapshot.Face:AppearanceRules.Ensure(p),
+                    r.Age,hasUniform?finalUniform.Design:null,hasUniform?finalUniform.JerseyNumber:0,.045f,.62f,.27f,.89f);
+                Label(number, 54, gold, .28f, .73f, .43f, .89f, true);
+                Label(p.Name, 59, _white, .43f, .72f, .95f, .89f, true);
                 Label(CareerClub(r.LastClubId) + "  ·  " + p.PrimaryPosition + "  ·  " + r.Age + "세  ·  " + r.Date.ToString("yyyy.MM.dd"),
-                    24, _muted, .22f, .63f, .95f, .72f);
+                    24, _muted, .28f, .63f, .95f, .72f);
                 string seasons = totals.Played ? totals.FirstYear + "–" + totals.LastYear : "1군 기록 없음";
                 AddMetricCard(dialog.transform, "통산 시즌", totals.Seasons + "시즌", seasons, .05f, .46f, .33f, .61f);
                 AddMetricCard(dialog.transform, "통산 출장", totals.Games + "경기", p.IsPitcher ? totals.Pitching.IP + " IP" : totals.Batting.PA + " PA",

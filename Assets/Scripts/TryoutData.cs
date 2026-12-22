@@ -244,6 +244,7 @@ namespace BaseballDynasty
                 }
 
                 PlayerSkillRules.Assign(p);
+                AppearanceRules.Ensure(p, unchecked(seed * 31 + i));
                 float ask = (float)Math.Round((0.30 + rng.NextDouble() * (hiddenGem ? 1.20 : 0.70)) * LeagueEconomy.SalaryIndex(year), 2);
 
                 Candidates.Add(new TryoutCandidate

@@ -50,6 +50,8 @@ namespace BaseballDynasty
         public DateTime Date;
         public int Age, LastClubId = -1, LastJerseyNumber;
         public string Reason;
+        public AppearanceSnapshot LastAppearance;
+        public UniformSnapshot LastUniform;
     }
     public sealed class HallInduction
     {
@@ -134,24 +136,28 @@ namespace BaseballDynasty
             return random.NextDouble() < chance;
         }
 
-        private bool Retire(PlayerData p, int clubId, int number, DateTime date, string reason)
+        private bool Retire(PlayerData p, int clubId, int number, DateTime date, string reason, UniformDesign uniform = null)
         {
             if (p.Retired || Retirement(p) != null) return false;
             Retirements.Add(new RetirementRecord { Player = p, Date = date, Age = p.Age, LastClubId = clubId,
-                LastJerseyNumber = number >= 1 && number <= 99 ? number : 0, Reason = reason });
+                LastJerseyNumber = number >= 1 && number <= 99 ? number : 0, Reason = reason,
+                LastAppearance = AppearanceRules.Capture(p),
+                LastUniform = uniform == null ? null : new UniformSnapshot { Design = uniform.Copy(), PlayerName = p.Name, JerseyNumber = number } });
             p.Retired = true; p.ContractYears = 0; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 은퇴"; p.LatestTrainingReport = "은퇴";
             return true;
         }
         // 계약 만료 후 호출된다. 해당 시즌 연봉·등록일수·성과급은 이미 결산된 상태다.
-        public bool TryRetireFromRoster(PlayerData p, RosterData roster, int clubId, LeagueSimulation league, DateTime date)
+        public bool TryRetireFromRoster(PlayerData p, RosterData roster, int clubId, LeagueSimulation league, DateTime date, GameSession session = null)
         {
             if (p.ContractYears > 0 || p.PostingNegotiation || !RetirementDecision(p, league, date, false)) return false;
             // 최소 뎁스를 지키되 44세 이상 계약 만료 선수는 은퇴를 보장한다.
             var remaining = RosterManagement.Players(roster).Where(x => x != p && !x.Retired && x.DraftEntrySeason <= date.Year + 1).ToList();
             if (p.Age < 44 && (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)) return false;
+            var uniform = session != null && ReferenceEquals(session.League,league) && clubId >= 0 && clubId < league.Clubs.Count
+                ? UniformCatalog.ForClub(session,clubId).Home : null;
             if (!Retire(p, clubId, p.JerseyNumber, date, p.Age >= 44 ? "고령 · 계약 만료" :
-                PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "계약 만료 · 부상 누적" : "계약 만료 · 선수 은퇴")) return false;
+                PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "계약 만료 · 부상 누적" : "계약 만료 · 선수 은퇴", uniform)) return false;
             roster.FirstTeam.Remove(p); roster.SecondTeam.Remove(p);
             return true;
         }

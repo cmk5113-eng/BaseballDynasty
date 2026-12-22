@@ -492,6 +492,7 @@ namespace BaseballDynasty
     public sealed class PlayerData
     {
         public int JerseyNumber;
+        public PlayerAppearance Appearance;
         public bool Retired;
         public PlayerPsychology Psychology;
         public PlayerPopularityData Popularity;
@@ -1031,6 +1032,7 @@ namespace BaseballDynasty
 
             player.PositionSkills.Add(player.PrimaryPosition + " A");
             PlayerSkillRules.Assign(player);
+            AppearanceRules.Ensure(player, serial + 1);
             return player;
         }
 
@@ -1054,6 +1056,7 @@ namespace BaseballDynasty
                 player.PositionSkills.Add(SecondaryPositions[posIndex] + " " + player.GetGrade(Next(rng, 58, 79)));
 
             PlayerSkillRules.Assign(player);
+            AppearanceRules.Ensure(player, serial + 1);
             return player;
         }
 

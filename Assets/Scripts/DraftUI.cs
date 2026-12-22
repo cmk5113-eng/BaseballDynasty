@@ -136,10 +136,11 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "ProspectDetail", _panel,
                 new Vector2(0.20f, 0.13f), new Vector2(0.80f, 0.87f), Vector2.zero, Vector2.zero);
             TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Player.PrimaryPosition, 38, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
+            DrawCandidatePortrait(dialog.transform,c.Player,.05f,.59f,.26f,.88f);
             TradeLabel(dialog.transform, "공개 순위 " + c.PublicRank + "위  ·  " + c.School + " (" + c.Education + ")  ·  " +
-                c.Player.Age + "세  ·  " + c.Player.HandednessLabel, 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, "아마추어 시즌 성적", 24, _white, 0.05f, 0.70f, 0.95f, 0.79f, true);
-            TradeLabel(dialog.transform, c.AmateurStats, 30, _white, 0.05f, 0.60f, 0.95f, 0.70f);
+                c.Player.Age + "세  ·  " + c.Player.HandednessLabel, 24, _muted, 0.29f, 0.80f, 0.95f, 0.88f);
+            TradeLabel(dialog.transform, "아마추어 시즌 성적", 24, _white, 0.29f, 0.70f, 0.95f, 0.79f, true);
+            TradeLabel(dialog.transform, c.AmateurStats, 30, _white, 0.29f, 0.60f, 0.95f, 0.70f);
             var rating = draft.StarRating(c, DraftScoutEvaluation);
             StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력은 비공개", .05f, .42f, .32f, .57f);
             StarCard(dialog.transform, "잠재력 추정", rating.Potential, "성장 상한의 추정치", .365f, .42f, .635f, .57f);

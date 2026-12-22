@@ -865,7 +865,7 @@ namespace BaseballDynasty
                             if (p.SalaryEffectiveSeason > date.Year) continue;
                             p.Age++;
                             p.ContractYears = 0;
-                            if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
+                            if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date, _finance.DifficultySession)) continue;
                             if (operations != null && league != null && operations.TryNonRenewal(p, club, clubId, league, date, tryouts)) continue;
                             RosterManagement.CloseExpiredContract(p, true, WindowYear);
                             if (club == null)
@@ -908,7 +908,7 @@ namespace BaseballDynasty
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
                         p.AnnualSigningBonusEok = 0f;
-                        if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date)) continue;
+                        if (career != null && league != null && career.TryRetireFromRoster(p, roster, clubId, league, date, _finance.DifficultySession)) continue;
                         if (Eligible(p)) newlyEligible.Add((p, club));
                         else if (operations == null || league == null || !operations.TryNonRenewal(p, club, clubId, league, date, tryouts))
                         {

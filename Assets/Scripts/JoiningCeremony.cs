@@ -40,6 +40,7 @@ namespace BaseballDynasty
                 "당신의 모든 걸음에 우리가 함께하겠습니다. 함께 새로운 역사를 써 내려갑시다.";
             var article = session.Newsroom.Publish(date, NewsCategory.Event, Prefix + number + player.Name, body, 0, true, player: player);
             article.JoiningUniform = UniformCatalog.Capture(session, player);
+            article.JoiningAppearance = AppearanceRules.Capture(player);
             return article;
         }
     }

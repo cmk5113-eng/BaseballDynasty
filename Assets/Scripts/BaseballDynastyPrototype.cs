@@ -1167,14 +1167,13 @@ namespace BaseballDynasty
                 37, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
 
-            RuntimeUI.Label(dialog.transform,
-                candidate.Source + "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
+            string reportText = candidate.Source + "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
                 "\n요구연봉 " + FormatMoney(candidate.AskingSalaryEok) +
-                "  →  협상 제안 " + FormatMoney(salary) +
-                "  ·  계약금 " + FormatMoney(signingBonus) +
-                "\n\n" + detail,
-                21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.05f, 0.18f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
+                "  →  협상 제안 " + FormatMoney(salary) + "  ·  계약금 " + FormatMoney(signingBonus) + "\n\n" + detail;
+            DrawCandidatePortrait(dialog.transform,candidate.Player,.045f,.40f,.30f,.84f);
+            var report = RuntimeUI.ScrollArea(dialog.transform,"TryoutCandidateReport",new Vector2(.33f,.18f),new Vector2(.95f,.84f),
+                Vector2.zero,Vector2.zero,Mathf.Max(580f,reportText.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/38f)))*30f));
+            RuntimeUI.Label(report,reportText,21,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
 
             bool canObserve = candidate.ObservationLevel < 2;
             var observe = RuntimeUI.Button(dialog.transform,
@@ -1405,8 +1404,10 @@ namespace BaseballDynasty
                 "\n\n" + _session.ForeignMarket.GetDetailedReport(candidate, scoutEval) +
                 "\n\n※ 환율은 프로토타입에서 1달러=1,400원으로 고정 환산합니다.";
 
-            RuntimeUI.Label(dialog.transform, body, 21, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.05f, 0.18f), new Vector2(0.95f, 0.85f), Vector2.zero, Vector2.zero);
+            DrawCandidatePortrait(dialog.transform,candidate.Player,.045f,.40f,.30f,.85f);
+            var report = RuntimeUI.ScrollArea(dialog.transform,"ForeignCandidateReport",new Vector2(.33f,.18f),new Vector2(.95f,.85f),
+                Vector2.zero,Vector2.zero,Mathf.Max(580f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/38f)))*30f));
+            RuntimeUI.Label(report,body,21,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
 
             bool canObserve = candidate.ObservationLevel < 2;
             var observe = RuntimeUI.Button(dialog.transform,
@@ -2171,7 +2172,7 @@ namespace BaseballDynasty
             _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
 
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "PlayerDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
-                new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f), Vector2.zero, Vector2.zero);
+                new Vector2(0.14f, 0.08f), new Vector2(0.86f, 0.92f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(dialog.transform, title, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.045f, 0.84f), new Vector2(0.30f, 0.95f), Vector2.zero, Vector2.zero);
@@ -2198,8 +2199,9 @@ namespace BaseballDynasty
                 RuntimeUI.Button(dialog.transform,"해외 진출",_panel2,_white,new Vector2(.72f,.72f),new Vector2(.94f,.76f),Vector2.zero,Vector2.zero,
                     ()=>ShowOverseasDetail(player,_session.Overseas.Active(player),RememberModalScroll(()=>ShowPlayerDetail(player,returnToList))));
 
-            var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.715f),
-                Vector2.zero, Vector2.zero, Mathf.Max(820f, body.Split('\n').Sum(line => Mathf.Max(1, Mathf.CeilToInt(line.Length / 46f))) * 30f));
+            DrawPlayerAppearanceCard(dialog.transform,player,uniformClub?.Id ?? -1);
+            var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.325f, 0.15f), new Vector2(0.94f, 0.715f),
+                Vector2.zero, Vector2.zero, Mathf.Max(820f, body.Split('\n').Sum(line => Mathf.Max(1, Mathf.CeilToInt(line.Length / 34f))) * 33f));
             RuntimeUI.Label(report, body, 23, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
