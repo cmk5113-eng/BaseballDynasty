@@ -52,9 +52,28 @@ public static class BaseballDynastyManagementIntegrationTest
         Check(s.Finance.Budget.Payments.Any(p => p.Category == BudgetCategory.Recruitment) &&
             s.Finance.Budget.Payments.Any(p => p.Category == BudgetCategory.FrontOffice), "Direct budget entries");
 
+        // Real recruitment commands create exactly one ceremony per successful signing, never on a rejected retry.
+        var ceremonies = s.Newsroom.Articles.Where(JoiningCeremony.IsCeremony).ToList();
+        Check(ceremonies.Count == 2, "Exactly two joining ceremonies");
+        var domesticCeremony = ceremonies.Single(a => a.Player == player);
+        var foreignCeremony = ceremonies.Single(a => a.Player == foreign.Player);
+        Check(domesticCeremony.Headline.Contains("#" + player.JerseyNumber + " " + player.Name) &&
+            domesticCeremony.Body.Contains("트라이아웃") && domesticCeremony.Body.Contains(JoiningCeremony.Money(domestic.SalaryEok)),
+            "Domestic ceremony snapshot");
+        Check(foreignCeremony.Body.Contains(international.TotalUsd.ToString("N0") + "달러") &&
+            foreignCeremony.Body.Contains(JoiningCeremony.Money(international.SigningBonusEok)), "Foreign ceremony terms");
+        var rival = RosterManagement.Players(s.Trades.Clubs[0].Roster).First();
+        Check(JoiningCeremony.Record(s, rival, date, "invalid", "", "") == null, "Rival ceremony rejected");
+        Check(ReferenceEquals(JoiningCeremony.Record(s, player, date, "duplicate", "", ""), domesticCeremony) &&
+            s.Newsroom.Articles.Count(JoiningCeremony.IsCeremony) == 2, "Ceremony deduplication");
+
         // Load while the facility is under construction and the campaign is active.
         var loaded = GameSaveStore.Decode(GameSaveStore.Encode(s));
         var restoredPlayer = RosterManagement.Players(loaded.Roster).Single(p => p.Name == player.Name && p.JerseyNumber == player.JerseyNumber);
+        var restoredCeremony = JoiningCeremony.Find(loaded, restoredPlayer, date);
+        Check(restoredCeremony != null && restoredCeremony.Headline == domesticCeremony.Headline &&
+            restoredCeremony.Body == domesticCeremony.Body && ReferenceEquals(restoredCeremony.Player, restoredPlayer),
+            "Ceremony snapshot and shared player reference survive save/load");
         Check(ReferenceEquals(loaded.Scouting.Watchlist.Single(), restoredPlayer) &&
             ReferenceEquals(loaded.Scouting.Latest(restoredPlayer).Player, restoredPlayer), "Shared scout/roster references");
         Check(loaded.Staff.GetByRole(StaffRole.GeneralManager).LastRewardYear == date.Year &&

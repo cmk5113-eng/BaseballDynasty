@@ -200,8 +200,9 @@ namespace BaseballDynasty
 
         private void ConfirmTrade()
         {
+            var joining = _tradeReceived.ToArray();
             var result = _session.Trades.Execute(_session.Calendar.CurrentDate, CurrentTradeClub, _session.Roster,
-                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty);
+                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty, _session);
             if (!result.Accepted)
             {
                 ShowModal("트레이드 불가", result.Message, "확인");
@@ -209,8 +210,10 @@ namespace BaseballDynasty
             }
             ClearTradeSelection();
             _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
+            string saved = AutoSaveReport();
             ShowTradeMarket();
-            ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n계약은 유지되며 등번호는 새로 배정되고 감독이 선수단을 재편합니다.", "확인");
+            if (!TryShowJoiningCeremony(joining, saved))
+                ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n계약은 유지되며 등번호는 새로 배정되고 감독이 선수단을 재편합니다." + saved, "확인");
         }
 
         private void ShowTradeHistory()

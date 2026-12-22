@@ -239,8 +239,10 @@ namespace BaseballDynasty
                         {
                             string result = draft.SignOwn(pick, bonus, DraftNegotiation, _session.Calendar.CurrentDate);
                             if (result != null) { ShowDraftContract(pick); return; }
+                            string saved = AutoSaveReport();
                             ShowDraftMarket();
-                            ShowModal("신인 계약 완료", pick.Prospect.Player.Name + " 선수가 2군에 합류했습니다.\n계약금: " + DraftBonus(bonus), "확인");
+                            if (!TryShowJoiningCeremony(new[] { pick.Prospect.Player }, saved))
+                                ShowModal("신인 계약 완료", pick.Prospect.Player.Name + " 선수가 2군에 합류했습니다.\n계약금: " + DraftBonus(bonus) + saved, "확인");
                         });
                 });
             RuntimeUI.Button(dialog.transform, "교섭권 포기", _panel2, _white,

@@ -596,7 +596,7 @@ namespace BaseballDynasty
             => PendingCompensations.Contains(pending) && p != null && pending.EligiblePlayers.Contains(p) &&
                 p.FACompensationReserved && !p.Retired && !MilitaryRules.IsServing(p) && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) &&
                 Players(pending.Buyer.Roster).Contains(p) && RosterManagement.DomesticCount(_own) < RosterManagement.DomesticLimit;
-        private void MoveCompensationPlayer(PlayerData player, TradeClub buyer, TradeClub origin, int season)
+        private void MoveCompensationPlayer(PlayerData player, TradeClub buyer, TradeClub origin, int season, DateTime date)
         {
             var from = Roster(buyer);
             bool wasFirst = from.FirstTeam.Remove(player);
@@ -605,6 +605,9 @@ namespace BaseballDynasty
             player.FACompensationReserved = false;
             if (wasFirst) Roster(origin).AddToFirstTeam(player);
             else Roster(origin).AddToSecondTeam(player);
+            if (origin == null && buyer != null)
+                JoiningCeremony.Record(_finance.DifficultySession, player, date, "FA 보상선수 · " + buyer.Name,
+                    JoiningCeremony.InheritedContract(player), "새로운 팀에서 제 가치를 증명하겠습니다. 팬 여러분, 잘 부탁드립니다.");
         }
         public string ResolveCompensation(PendingFACompensation pending, PlayerData selected, DateTime date)
         {
@@ -613,7 +616,7 @@ namespace BaseballDynasty
             float cash = selected == null ? pending.CashOnly : pending.PlayerCash;
             ChangeCash(null, cash);
             ChangeCash(pending.Buyer, pending.CashOnly - cash);
-            if (selected != null) MoveCompensationPlayer(selected, pending.Buyer, null, pending.Season);
+            if (selected != null) MoveCompensationPlayer(selected, pending.Buyer, null, pending.Season, date);
             foreach (var p in pending.EligiblePlayers) p.FACompensationReserved = false;
             PendingCompensations.Remove(pending);
             History.Add(new FARecord { Date = date, Headline = pending.Entry.Player.Name + " FA 보상 확정",
@@ -781,7 +784,7 @@ namespace BaseballDynasty
             else
             {
                 ChangeCash(c.Origin, comp.CashEok);
-                if (comp.Player != null) MoveCompensationPlayer(comp.Player, buyer, c.Origin, WindowYear);
+                if (comp.Player != null) MoveCompensationPlayer(comp.Player, buyer, c.Origin, WindowYear, date);
             }
             bool external = buyer != c.Origin;
             if (external)
@@ -813,6 +816,10 @@ namespace BaseballDynasty
                 Detail = fromName + " → " + buyerName + " · " + OfferText(offer) +
                     (manual ? " · 보상 선택 대기 (FA 시장에서 3일 이내 선택)" : external ? " · 보상금 " + comp.CashEok.ToString("0.0") + "억" +
                     (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
+            if (external && buyer == null)
+                JoiningCeremony.Record(_finance.DifficultySession, p, date, "FA 이적 · " + fromName,
+                    WindowYear + "년부터 적용\n" + OfferText(offer),
+                    "저를 믿고 선택해 주신 구단과 팬 여러분께 감사드립니다. 함께 우승을 향해 나아가겠습니다.");
         }
 
         public string Advance(DateTime date, string ownName, CareerData career = null, LeagueSimulation league = null, RivalOperations operations = null, TryoutMarket tryouts = null)

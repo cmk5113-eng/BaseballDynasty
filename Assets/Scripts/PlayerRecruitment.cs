@@ -51,6 +51,9 @@ namespace BaseballDynasty
             s.Tryouts.Supply.MarkSigned(p, date);
             s.Tryouts.Remove(candidate);
             s.Newsroom.Publish(date, NewsCategory.Market, p.Name + " 트라이아웃 계약 체결", s.ClubName + "이 선수 영입을 확정했습니다.", 0, player: p);
+            JoiningCeremony.Record(s, p, date, "트라이아웃",
+                "1년 계약 · 연봉 " + JoiningCeremony.Money(salary) + "\n계약금 " + JoiningCeremony.Money(bonus),
+                "다시 그라운드에 설 기회를 주셔서 감사합니다. 믿음에 보답하겠습니다.");
             result = new RecruitmentResult { SalaryEok = salary, SigningBonusEok = bonus };
             return null;
         }
@@ -79,6 +82,10 @@ namespace BaseballDynasty
             s.ForeignMarket.Remove(candidate);
             s.Newsroom.Publish(date, NewsCategory.Market, p.Name + " 외국인 계약 체결", s.ClubName + "이 선수 영입을 확정했습니다.", 0, player: p);
             s.RosterManagement.ReviewOwn(date);
+            JoiningCeremony.Record(s, p, date, candidate.QuotaLabel,
+                p.SalaryEffectiveSeason + "년 1년 계약 · 총액 " + total.ToString("N0") + "달러\n연봉 " +
+                JoiningCeremony.Money(salary) + " · 계약금 " + JoiningCeremony.Money(bonus),
+                "이곳에서 새로운 도전을 시작하게 되어 기쁩니다. 팬 여러분께 좋은 경기를 보여 드리겠습니다.");
             result = new RecruitmentResult { SalaryEok = salary, SigningBonusEok = bonus, TotalUsd = total };
             s.Tutorial.Queue(TutorialTip.ForeignContract);
             TutorialTrigger.CheckCap(s);

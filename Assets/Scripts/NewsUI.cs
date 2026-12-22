@@ -35,6 +35,9 @@ namespace BaseballDynasty
                 RuntimeUI.Button(parent, "▶", _panel2, _white, new Vector2(.51f, .805f), new Vector2(.59f, .867f), Vector2.zero, Vector2.zero,
                     () => { _newsClubId = (_newsClubId + 1) % clubs.Count; _newsPage = 0; ShowNews(); });
             }
+            if (_newsFilter == 0 || _newsFilter == 1)
+                RuntimeUI.Button(parent, "입단식 모아보기", _panel2, _white,
+                    new Vector2(.04f, .805f), new Vector2(.36f, .867f), Vector2.zero, Vector2.zero, () => ShowJoiningCeremonyArchive());
             RuntimeUI.Button(parent, "구단 대응 " + newsroom.Decisions.Count(d => d.Pending) + "건", newsroom.Pending == null ? _panel2 : _session.ClubColor, _white,
                 new Vector2(.65f, .805f), new Vector2(.96f, .867f), Vector2.zero, Vector2.zero, ShowNewsDecisions);
             TradeLabel(parent, "팬 여론 " + NewsroomData.ApprovalLabel(newsroom.PublicApproval) + "  ·  미열람 " + newsroom.UnreadCount + "건",
@@ -74,6 +77,11 @@ namespace BaseballDynasty
         private void ShowNewsArticle(NewsArticle article)
         {
             article.Read = true;
+            if (JoiningCeremony.IsCeremony(article))
+            {
+                ShowJoiningCeremony(new[] { article }, ShowNews);
+                return;
+            }
             var dialog = RosterDialog("Article", .14f, .085f);
             TradeLabel(dialog.transform, article.Headline, 32, _white, .04f, .83f, .96f, .97f, true);
             TradeLabel(dialog.transform, (article.Internal ? "내부 보고 · " : "") + article.Source + "  /  " + article.Date.ToString("yyyy.MM.dd") +

@@ -125,7 +125,7 @@ namespace BaseballDynasty
         }
 
         public TradeDecision Execute(DateTime date, TradeClub club, RosterData own,
-            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty)
+            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty, GameSession session = null)
         {
             var decision = Evaluate(date, club, own, sent, received, negotiation, difficulty);
             if (!decision.Accepted) return decision;
@@ -143,6 +143,10 @@ namespace BaseballDynasty
             for (int i = 0; i < sent.Count; i++) AddPlayer(club.Roster, sent[i], sentFirst[i]);
             for (int i = 0; i < received.Count; i++) AddPlayer(own, received[i], receivedFirst[i]);
             History.Add(record);
+            if (session != null && ReferenceEquals(session.Roster, own))
+                foreach (var player in received)
+                    JoiningCeremony.Record(session, player, date, "트레이드 · " + club.Name,
+                        JoiningCeremony.InheritedContract(player), "새 유니폼을 입고 동료들과 함께 최선을 다하겠습니다.");
             return decision;
         }
 

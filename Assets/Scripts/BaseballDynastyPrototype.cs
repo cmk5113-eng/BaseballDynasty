@@ -1224,13 +1224,11 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
+            string saved = AutoSaveReport();
             RefreshPagePreservingScroll(ShowTryoutMarket);
-            ShowModal("트라이아웃 계약 완료",
-                candidate.Player.Name + "과 1년 계약했습니다." +
-                "\n연봉: " + FormatMoney(contract.SalaryEok) +
-                "\n계약금: " + FormatMoney(contract.SigningBonusEok) +
-                "\n선수는 2군 선수단에 합류합니다.",
-                "확인");
+            if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
+                ShowModal("트라이아웃 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +
+                    "\n연봉: " + FormatMoney(contract.SalaryEok) + "\n계약금: " + FormatMoney(contract.SigningBonusEok) + saved, "확인");
         }
 
         private void ShowForeignPlayerMarket()
@@ -1460,15 +1458,12 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
+            string saved = AutoSaveReport();
             RefreshPagePreservingScroll(ShowForeignPlayerMarket);
-            ShowModal("외국인 선수 계약 완료",
-                candidate.Player.Name + "과 1년 계약했습니다." +
-                "\n구분: " + candidate.QuotaLabel +
-                "\n총액: " + FormatUsd(contract.TotalUsd) +
-                "\n연봉: " + FormatMoney(contract.SalaryEok) +
-                "\n계약금 즉시 지출: " + FormatMoney(contract.SigningBonusEok) +
-                "\n감독이 선수의 1군 등록 여부를 결정합니다.",
-                "확인");
+            if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
+                ShowModal("외국인 선수 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +
+                    "\n구분: " + candidate.QuotaLabel + "\n총액: " + FormatUsd(contract.TotalUsd) +
+                    "\n연봉: " + FormatMoney(contract.SalaryEok) + "\n계약금: " + FormatMoney(contract.SigningBonusEok) + saved, "확인");
         }
 
         private void ShowFrontOffice()

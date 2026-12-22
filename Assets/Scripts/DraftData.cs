@@ -419,6 +419,10 @@ namespace BaseballDynasty
             if (problem != null) return problem;
             CompleteContract(pick, bonus);
             _finance.Budget.Record(date, BudgetCategory.Recruitment, bonus, "신인 계약금 · " + pick.Prospect.Player.Name);
+            JoiningCeremony.Record(_finance.DifficultySession, pick.Prospect.Player, date, "신인 드래프트",
+                pick.ClassYear + "년 입단 · " + pick.Round + "라운드 전체 " + pick.Overall + "순위\n" +
+                "첫 계약 1년 · 연봉 " + JoiningCeremony.Money(RookieSalaryEok) + "\n계약금 " + JoiningCeremony.Money(pick.PaidBonusEok),
+                "꿈꾸던 프로 선수가 되었습니다. 이 유니폼이 자랑스러울 수 있도록 매일 성장하겠습니다.");
             return null;
         }
 

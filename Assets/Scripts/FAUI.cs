@@ -236,13 +236,16 @@ namespace BaseballDynasty
                 FAMarket.OfferText(_faDraft) + "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
                 (comp.Player == null ? "" : "\n보상선수: " + comp.Player.Name), "확정", () =>
                 {
+                    bool newSigning = !_faCandidate.IsOwn;
+                    var joining = _faCandidate.Player;
                     string result = market.Sign(_session.Calendar.CurrentDate, _session.ClubName, _faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
                     if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
                     string saved=AutoSaveReport();
                     RefreshPagePreservingScroll(ShowFAMarket);
-                    ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다." + saved, "확인");
+                    if (!newSigning || !TryShowJoiningCeremony(new[] { joining }, saved))
+                        ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다." + saved, "확인");
                 });
         }
 
@@ -480,7 +483,10 @@ namespace BaseballDynasty
                     if(error==null)
                     {
                         _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
-                        ShowFAMarket(); ShowModal("보상 완료",message+AutoSaveReport(),"확인");
+                        string saved = AutoSaveReport();
+                        ShowFAMarket();
+                        if (player == null || !TryShowJoiningCeremony(new[] { player }, saved))
+                            ShowModal("보상 완료", message + saved, "확인");
                     }
                     else ShowModal("보상 불가",error,"확인");
                 });
