@@ -149,7 +149,7 @@ namespace BaseballDynasty
             float age = 1f + Math.Max(0, p.Age - 29) * 0.028f;
             float medical = Clamp(1.04f - (MedicalRating(clubId) - 45f) * 0.003f - (MedicalLevel(clubId, day) - 1) * 0.055f, 0.55f, 1.1f);
             return Clamp(baseline * durability * fatigue * age * medical * RecentReturnRisk(p, day) *
-                PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)), 0f, 0.045f);
+                PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)) * PlayerSkillRules.InjuryMultiplier(p), 0f, 0.045f);
         }
 
         private InjuryEpisode MaybeInjure(PlayerData player, LeagueClub club, DateTime day, InjuryOrigin origin, bool firstTeam, float baseline)

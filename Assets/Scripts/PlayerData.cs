@@ -19,49 +19,126 @@ namespace BaseballDynasty
     [Flags]
     public enum PlayerSpecialSkill
     {
-        None = 0, LeftBatterKiller = 1 << 0, LeftPitcherKiller = 1 << 1,
-        LoneAce = 1 << 2, GiantKiller = 1 << 3, AceKiller = 1 << 4,
-        RivalrySpirit = 1 << 5, Slugger = 1 << 6, Superstar = 1 << 7,
-        LaserThrow = 1 << 8, SprayHitter = 1 << 9, Closer = 1 << 10
+        None = 0,
+        LeftBatterKiller = 1 << 0,
+        LeftPitcherKiller = 1 << 1,
+        LoneAce = 1 << 2,
+        GiantKiller = 1 << 3,
+        AceKiller = 1 << 4,
+        RivalrySpirit = 1 << 5,
+        Slugger = 1 << 6,
+        Superstar = 1 << 7,
+        LaserThrow = 1 << 8,
+        SprayHitter = 1 << 9,
+        Closer = 1 << 10,
+        ChanceMaker = 1 << 11,
+        WalkMachine = 1 << 12,
+        PinchHitSpecialist = 1 << 13,
+        BaseStealer = 1 << 14,
+        IronWall = 1 << 15,
+        RightPitcherKiller = 1 << 16,
+        ContactHitter = 1 << 17,
+        CrisisManager = 1 << 18,
+        InningsEater = 1 << 19,
+        RightBatterKiller = 1 << 20,
+        CommandMaster = 1 << 21,
+        StrikeoutMachine = 1 << 22,
+        GroundBallInducer = 1 << 23,
+        BullpenHeart = 1 << 24,
+        BigGamePlayer = 1 << 25,
+        FranchiseStar = 1 << 26,
+        Mentor = 1 << 27,
+        BoxOfficeStar = 1 << 28,
+        Utility = 1 << 29,
+        IronMan = 1 << 30
     }
 
-    // Fixed player traits: apply only to the current play, never mutate base ratings.
+    // Zero is B so existing save traits retain exactly their previous strength.
+    public enum SpecialSkillGrade { B = 0, C = 1, A = 2, S = 3 }
+
     public static class PlayerSkillRules
     {
         private static readonly PlayerSpecialSkill[] All =
         {
-            PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.LeftPitcherKiller,
-            PlayerSpecialSkill.LoneAce, PlayerSpecialSkill.GiantKiller, PlayerSpecialSkill.AceKiller,
-            PlayerSpecialSkill.RivalrySpirit, PlayerSpecialSkill.Slugger, PlayerSpecialSkill.Superstar,
-            PlayerSpecialSkill.LaserThrow, PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.Closer
+            PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.LeftPitcherKiller, PlayerSpecialSkill.LoneAce,
+            PlayerSpecialSkill.GiantKiller, PlayerSpecialSkill.AceKiller, PlayerSpecialSkill.RivalrySpirit,
+            PlayerSpecialSkill.Slugger, PlayerSpecialSkill.Superstar, PlayerSpecialSkill.LaserThrow,
+            PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.Closer, PlayerSpecialSkill.ChanceMaker,
+            PlayerSpecialSkill.WalkMachine, PlayerSpecialSkill.PinchHitSpecialist, PlayerSpecialSkill.BaseStealer,
+            PlayerSpecialSkill.IronWall, PlayerSpecialSkill.RightPitcherKiller, PlayerSpecialSkill.ContactHitter,
+            PlayerSpecialSkill.CrisisManager, PlayerSpecialSkill.InningsEater, PlayerSpecialSkill.RightBatterKiller,
+            PlayerSpecialSkill.CommandMaster, PlayerSpecialSkill.StrikeoutMachine, PlayerSpecialSkill.GroundBallInducer,
+            PlayerSpecialSkill.BullpenHeart, PlayerSpecialSkill.BigGamePlayer, PlayerSpecialSkill.FranchiseStar,
+            PlayerSpecialSkill.Mentor, PlayerSpecialSkill.BoxOfficeStar, PlayerSpecialSkill.Utility,
+            PlayerSpecialSkill.IronMan
         };
         private static readonly string[] Names =
         {
-            "좌타킬러", "좌투킬러", "론에이스", "자이언트킬러", "에이스킬러", "승부의식",
-            "거포본능", "슈퍼스타", "레이저송구", "스프레이히터", "끝판왕"
+            "좌타킬러", "좌투킬러", "론에이스", "자이언트킬러", "에이스킬러",
+            "승부의식", "거포본능", "슈퍼스타", "레이저송구", "스프레이히터",
+            "끝판왕", "찬스메이커", "출루머신", "대타전문가", "발야구",
+            "철벽수비", "우투킬러", "교타자", "위기관리", "이닝이터",
+            "우타킬러", "제구장인", "탈삼진머신", "땅볼유도", "불펜의 심장",
+            "큰경기 체질", "프랜차이즈 스타", "멘토", "흥행보증수표", "유틸리티",
+            "금강불괴"
         };
         private static readonly string[] Descriptions =
         {
             "좌타자 상대 구위·제구 +5", "좌투수 상대 컨택·파워·선구안 +5",
             "팀이 뒤질 때 주요 능력 +4", "경기 전 순위가 더 높은 팀 상대 주요 능력 +4",
-            "상대 1·2선발이 실제 투구할 때 컨택·파워·선구안 +5",
-            "라이벌 강도 45 이상인 상대 팀과 경기 시 주요 능력 +4",
+            "상대 1·2선발이 실제 투구할 때 컨택·파워·선구안 +5", "라이벌 강도 45 이상인 상대 팀과 경기 시 주요 능력 +4",
             "타격 시 파워 +7", "7회 이후 2점차 이내 주요 능력 +5 / 인기도 상승량 +30%",
-            "실제 수비 위치에 따라 외야 추가 진루 억제, 내야 병살, 포수 도루 저지 강화",
-            "타격 시 컨택 +5·선구안 +2", "9회 이후 1~3점 리드에서 구원 등판 시 구위·제구 +7"
+            "외야 추가 진루 억제 / 내야 병살 / 포수 도루 저지 강화", "타격 시 컨택 +5·선구안 +2",
+            "9회 이후 1~3점 리드에서 마무리 투입 시 구위·제구 +7", "2·3루 주자가 있을 때 컨택·파워·선구안 +5",
+            "볼넷 확률 +2%p", "대타 첫 타석 컨택·파워·선구안 +6",
+            "도루 성공 확률 +6%p", "실제 수비 위치의 수비 적성 보정 +20 (인플레이 아웃 및 병살 강화)",
+            "우투수 상대 컨택·파워·선구안 +5", "삼진 확률 -2.5%p",
+            "2·3루 주자가 있을 때 구위·제구 +5", "투구 피로와 누적 투구 부담 20% 감소",
+            "우타자 상대 구위·제구 +5", "볼넷 허용 확률 -2%p",
+            "탈삼진 확률 +2.5%p", "내야 타구 가중치 +25% / 내야 병살 확률 +3%p",
+            "마무리를 제외한 구원 등판 시 구위·제구 +5", "포스트시즌 주요 능력 +5",
+            "1군 활동 시 구단 팬 충성도 매일 +0.012", "같은 주 포지션의 25세 이하 후배 성장 +10% (활동 베테랑 중 최고 효과)",
+            "경기 관중 수요 +2%p / 구단 상품 매출 +8%", "주 포지션 외 수비 페널티 35% 완화 (야수)",
+            "부상 발생 위험 20% 감소"
         };
 
         public static bool Has(PlayerData p, PlayerSpecialSkill skill) => p != null && (p.SpecialSkills & skill) != 0;
+        private static int Index(PlayerSpecialSkill skill)
+        {
+            uint bits = (uint)skill;
+            if (bits == 0 || (bits & (bits - 1)) != 0 || bits > (1u << 30)) throw new ArgumentOutOfRangeException(nameof(skill));
+            int index = 0;
+            while ((bits >>= 1) != 0) index++;
+            return index;
+        }
+        public static SpecialSkillGrade Grade(PlayerData p, PlayerSpecialSkill skill) =>
+            (SpecialSkillGrade)((p.SpecialSkillGrades >> (Index(skill) * 2)) & 3UL);
+        public static void SetGrade(PlayerData p, PlayerSpecialSkill skill, SpecialSkillGrade grade)
+        {
+            int shift = Index(skill) * 2;
+            if ((int)grade < 0 || (int)grade > 3) throw new ArgumentOutOfRangeException(nameof(grade));
+            p.SpecialSkillGrades = (p.SpecialSkillGrades & ~(3UL << shift)) | ((ulong)grade << shift);
+        }
+        public static float Scale(PlayerData p, PlayerSpecialSkill skill)
+        {
+            if (!Has(p, skill)) return 0f;
+            return Grade(p, skill) switch
+            {
+                SpecialSkillGrade.C => .70f, SpecialSkillGrade.A => 1.30f, SpecialSkillGrade.S => 1.60f, _ => 1f
+            };
+        }
+        private static int Rating(PlayerData p, PlayerSpecialSkill skill, int baseValue) =>
+            (int)Math.Round(baseValue * Scale(p, skill), MidpointRounding.AwayFromZero);
         public static string Text(PlayerData p, bool detailed = false)
         {
             var items = new List<string>();
             for (int i = 0; i < All.Length; i++)
-                if (Has(p, All[i])) items.Add(Names[i] + (detailed ? " · " + Descriptions[i] : ""));
+                if (Has(p, All[i])) items.Add(Names[i] + " [" + Grade(p, All[i]) + "]" +
+                    (detailed ? " · " + Descriptions[i] + (Grade(p, All[i]) == SpecialSkillGrade.B ? "" : " (B 기준 ×" + Scale(p, All[i]).ToString("0.00") + ")") : ""));
             return items.Count == 0 ? "없음" : string.Join(detailed ? "\n" : " / ", items);
         }
 
-        // Separate deterministic random stream: generating a trait does not advance match,
-        // market, draft or roster RNG. Old saves receive the same result on repeated loads.
+        // Deterministic, independent of match/market RNG. At most three innate traits.
         public static void Assign(PlayerData p)
         {
             unchecked
@@ -70,27 +147,57 @@ namespace BaseballDynasty
                 foreach (char c in (p.Name ?? "") + "|" + (p.Nationality ?? "") + "|" + (p.PrimaryPosition ?? "")) seed = seed * 31 + c;
                 seed = (((seed * 31 + p.Age) * 31 + p.Clutch) * 31 + p.Growth) * 31 + p.Durability;
                 var rng = new GameRandom(seed);
+                var grades = new GameRandom(seed ^ 0x4b1d5c23);
                 int roll = rng.Next(100);
                 int count = roll < 28 ? 0 : roll < 75 ? 1 : roll < 95 ? 2 : 3;
                 p.SpecialSkills = PlayerSpecialSkill.None;
+                p.SpecialSkillGrades = 0;
                 var pool = new List<(PlayerSpecialSkill Skill, int Weight)>();
                 pool.Add((PlayerSpecialSkill.LoneAce, 5));
                 pool.Add((PlayerSpecialSkill.GiantKiller, 5));
                 pool.Add((PlayerSpecialSkill.RivalrySpirit, 5));
                 pool.Add((PlayerSpecialSkill.Superstar, p.Clutch >= 75 ? 5 : 2));
+                pool.Add((PlayerSpecialSkill.BigGamePlayer, 4));
+                pool.Add((PlayerSpecialSkill.FranchiseStar, 3));
+                pool.Add((PlayerSpecialSkill.Mentor, 3));
+                pool.Add((PlayerSpecialSkill.BoxOfficeStar, 3));
+                pool.Add((PlayerSpecialSkill.IronMan, p.Durability >= 75 ? 7 : 3));
                 if (p.IsPitcher)
                 {
                     pool.Add((PlayerSpecialSkill.LeftBatterKiller, 9));
+                    pool.Add((PlayerSpecialSkill.RightBatterKiller, 8));
+                    pool.Add((PlayerSpecialSkill.CrisisManager, p.Clutch >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.InningsEater, p.Stamina >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.CommandMaster, p.Control >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.StrikeoutMachine, p.Stuff >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.GroundBallInducer, 6));
                     if (p.PrimaryPosition == "RP" || p.PrimaryPosition == "CP")
+                    {
                         pool.Add((PlayerSpecialSkill.Closer, p.PrimaryPosition == "CP" ? 10 : 4));
+                        pool.Add((PlayerSpecialSkill.BullpenHeart, p.PrimaryPosition == "RP" ? 10 : 4));
+                    }
                 }
                 else
                 {
                     pool.Add((PlayerSpecialSkill.LeftPitcherKiller, 8));
+                    pool.Add((PlayerSpecialSkill.RightPitcherKiller, 8));
                     pool.Add((PlayerSpecialSkill.AceKiller, 5));
+                    pool.Add((PlayerSpecialSkill.ChanceMaker, p.Clutch >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.WalkMachine, p.Discipline >= 75 ? 8 : 4));
+                    pool.Add((PlayerSpecialSkill.PinchHitSpecialist, 5));
+                    pool.Add((PlayerSpecialSkill.ContactHitter, p.Contact >= 75 ? 8 : 4));
+                    if (p.Athleticism >= 60) pool.Add((PlayerSpecialSkill.BaseStealer, p.Athleticism >= 75 ? 8 : 4));
+                    if (p.PrimaryPosition != "DH")
+                    {
+                        pool.Add((PlayerSpecialSkill.Utility, 6));
+                        if (p.Athleticism >= 60)
+                        {
+                            pool.Add((PlayerSpecialSkill.LaserThrow, 5));
+                            pool.Add((PlayerSpecialSkill.IronWall, p.Athleticism >= 75 ? 8 : 4));
+                        }
+                    }
                     if (p.Power >= 65) pool.Add((PlayerSpecialSkill.Slugger, p.Power >= 78 ? 9 : 4));
                     if (p.Contact >= 60) pool.Add((PlayerSpecialSkill.SprayHitter, p.Contact >= 75 ? 9 : 4));
-                    if (p.PrimaryPosition != "DH" && p.Athleticism >= 60) pool.Add((PlayerSpecialSkill.LaserThrow, 5));
                 }
                 while (count-- > 0 && pool.Count > 0)
                 {
@@ -101,7 +208,11 @@ namespace BaseballDynasty
                     {
                         pick -= pool[i].Weight;
                         if (pick >= 0) continue;
-                        p.SpecialSkills |= pool[i].Skill;
+                        var skill = pool[i].Skill;
+                        p.SpecialSkills |= skill;
+                        int grade = grades.Next(100);
+                        SetGrade(p, skill, grade < 35 ? SpecialSkillGrade.C : grade < 80 ? SpecialSkillGrade.B :
+                            grade < 96 ? SpecialSkillGrade.A : SpecialSkillGrade.S);
                         pool.RemoveAt(i);
                         break;
                     }
@@ -109,44 +220,83 @@ namespace BaseballDynasty
             }
         }
 
-        public struct Boost
-        {
-            public int Contact, Power, Discipline, Stuff, Command;
-        }
-        private static int Common(PlayerData p, int inning, int lead, bool stronger, bool rival)
+        public struct Boost { public int Contact, Power, Discipline, Stuff, Command; }
+        private static int Common(PlayerData p, int inning, int lead, bool stronger, bool rival, bool postseason)
         {
             int bonus = 0;
-            if (lead < 0 && Has(p, PlayerSpecialSkill.LoneAce)) bonus += 4;
-            if (stronger && Has(p, PlayerSpecialSkill.GiantKiller)) bonus += 4;
-            if (rival && Has(p, PlayerSpecialSkill.RivalrySpirit)) bonus += 4;
-            if (inning >= 7 && Math.Abs(lead) <= 2 && Has(p, PlayerSpecialSkill.Superstar)) bonus += 5;
+            if (lead < 0) bonus += Rating(p, PlayerSpecialSkill.LoneAce, 4);
+            if (stronger) bonus += Rating(p, PlayerSpecialSkill.GiantKiller, 4);
+            if (rival) bonus += Rating(p, PlayerSpecialSkill.RivalrySpirit, 4);
+            if (inning >= 7 && Math.Abs(lead) <= 2) bonus += Rating(p, PlayerSpecialSkill.Superstar, 5);
+            if (postseason) bonus += Rating(p, PlayerSpecialSkill.BigGamePlayer, 5);
             return bonus;
         }
         private static int Cap(int value) => Math.Min(12, value);
-        public static Boost Batting(PlayerData batter, PlayerData pitcher, int inning, int lead, bool stronger, bool rival, bool opposingAce)
+        public static int PinchHitRating(PlayerData batter) => batter != null && !batter.IsPitcher ? Rating(batter, PlayerSpecialSkill.PinchHitSpecialist, 6) : 0;
+        public static Boost Batting(PlayerData batter, PlayerData pitcher, int inning, int lead, bool stronger, bool rival, bool opposingAce,
+            bool scoringPosition = false, bool pinchHit = false, bool postseason = false)
         {
             if (batter == null || batter.IsPitcher) return default;
-            int common = Common(batter, inning, lead, stronger, rival);
-            if (pitcher != null && pitcher.ThrowHand == "좌" && Has(batter, PlayerSpecialSkill.LeftPitcherKiller)) common += 5;
-            if (opposingAce && Has(batter, PlayerSpecialSkill.AceKiller)) common += 5;
-            bool spray = Has(batter, PlayerSpecialSkill.SprayHitter);
-            return new Boost { Contact = Cap(common + (spray ? 5 : 0)), Power = Cap(common + (Has(batter, PlayerSpecialSkill.Slugger) ? 7 : 0)), Discipline = Cap(common + (spray ? 2 : 0)) };
+            int common = Common(batter, inning, lead, stronger, rival, postseason);
+            if (pitcher?.ThrowHand == "좌") common += Rating(batter, PlayerSpecialSkill.LeftPitcherKiller, 5);
+            if (pitcher?.ThrowHand == "우") common += Rating(batter, PlayerSpecialSkill.RightPitcherKiller, 5);
+            if (opposingAce) common += Rating(batter, PlayerSpecialSkill.AceKiller, 5);
+            if (scoringPosition) common += Rating(batter, PlayerSpecialSkill.ChanceMaker, 5);
+            if (pinchHit) common += PinchHitRating(batter);
+            return new Boost { Contact = Cap(common + Rating(batter, PlayerSpecialSkill.SprayHitter, 5)),
+                Power = Cap(common + Rating(batter, PlayerSpecialSkill.Slugger, 7)),
+                Discipline = Cap(common + Rating(batter, PlayerSpecialSkill.SprayHitter, 2)) };
         }
-        public static Boost Pitching(PlayerData pitcher, PlayerData batter, int inning, int lead, bool stronger, bool rival, bool closingAssignment)
+        public static Boost Pitching(PlayerData pitcher, PlayerData batter, int inning, int lead, bool stronger, bool rival, bool closingAssignment,
+            bool scoringPosition = false, bool middleRelief = false, bool postseason = false)
         {
             if (pitcher == null || !pitcher.IsPitcher) return default;
-            int bonus = Common(pitcher, inning, lead, stronger, rival);
+            int bonus = Common(pitcher, inning, lead, stronger, rival, postseason);
             bool left = batter != null && (batter.BatSide == "좌" || (batter.BatSide == "양" && pitcher.ThrowHand == "우"));
-            if (left && Has(pitcher, PlayerSpecialSkill.LeftBatterKiller)) bonus += 5;
-            if (closingAssignment && Has(pitcher, PlayerSpecialSkill.Closer)) bonus += 7;
+            bool right = batter != null && (batter.BatSide == "우" || (batter.BatSide == "양" && pitcher.ThrowHand == "좌"));
+            if (left) bonus += Rating(pitcher, PlayerSpecialSkill.LeftBatterKiller, 5);
+            if (right) bonus += Rating(pitcher, PlayerSpecialSkill.RightBatterKiller, 5);
+            if (closingAssignment) bonus += Rating(pitcher, PlayerSpecialSkill.Closer, 7);
+            if (scoringPosition) bonus += Rating(pitcher, PlayerSpecialSkill.CrisisManager, 5);
+            if (middleRelief && !closingAssignment) bonus += Rating(pitcher, PlayerSpecialSkill.BullpenHeart, 5);
             return new Boost { Stuff = Cap(bonus), Command = Cap(bonus) };
         }
+
+        private static float HitScale(PlayerData p, PlayerSpecialSkill skill) => p != null && !p.IsPitcher ? Scale(p, skill) : 0f;
+        private static float PitchScale(PlayerData p, PlayerSpecialSkill skill) => p != null && p.IsPitcher ? Scale(p, skill) : 0f;
+        public static float WalkBonus(PlayerData hitter, PlayerData pitcher) => .02f * (HitScale(hitter, PlayerSpecialSkill.WalkMachine) - PitchScale(pitcher, PlayerSpecialSkill.CommandMaster));
+        public static float StrikeoutBonus(PlayerData hitter, PlayerData pitcher) => .025f * (PitchScale(pitcher, PlayerSpecialSkill.StrikeoutMachine) - HitScale(hitter, PlayerSpecialSkill.ContactHitter));
+        public static float StealBonus(PlayerData p) => .06f * HitScale(p, PlayerSpecialSkill.BaseStealer);
+        public static float PitchFatigueMultiplier(PlayerData p) => 1f - .20f * PitchScale(p, PlayerSpecialSkill.InningsEater);
+        public static float GroundBallWeight(PlayerData p, string position) => PlateAppearanceModel.IsInfield(position) ?
+            1f + .25f * PitchScale(p, PlayerSpecialSkill.GroundBallInducer) : 1f;
+        public static float GroundBallDoublePlay(PlayerData p) => .03f * PitchScale(p, PlayerSpecialSkill.GroundBallInducer);
+        public static float FieldingBonus(PlayerData p, string position) => position == "C" || PlateAppearanceModel.IsInfield(position) || PlateAppearanceModel.IsOutfield(position) ?
+            20f * HitScale(p, PlayerSpecialSkill.IronWall) : 0f;
+        public static float UtilityFit(PlayerData p, string position, float normalFit) => position == "DH" || normalFit >= 20f ? normalFit :
+            normalFit + (20f - normalFit) * .35f * HitScale(p, PlayerSpecialSkill.Utility);
+        public static float InjuryMultiplier(PlayerData p) => 1f - .20f * Scale(p, PlayerSpecialSkill.IronMan);
+        public static float MentorBonus(PlayerData mentor, PlayerData pupil) => mentor != null && pupil != null && mentor.PrimaryPosition == pupil.PrimaryPosition ?
+            .10f * Scale(mentor, PlayerSpecialSkill.Mentor) : 0f;
+        // Only eligible first-team players affect business; cap aggregate star effects.
+        private static float ClubStrength(RosterData roster, DateTime date, PlayerSpecialSkill skill, float cap)
+        {
+            float sum = 0f;
+            if (roster == null) return sum;
+            foreach (var player in roster.FirstTeam)
+                if (player != null && !player.Retired && player.ContractYears > 0 && player.DraftEntrySeason <= date.Year && !MilitaryRules.IsServing(player, date) && !MilitaryRules.IsServing(player))
+                    sum += Scale(player, skill);
+            return Math.Min(cap, sum);
+        }
+        public static float FranchiseLoyalty(RosterData roster, DateTime date) => .012f * ClubStrength(roster, date, PlayerSpecialSkill.FranchiseStar, 5f);
+        public static float BoxOfficeAttendance(RosterData roster, DateTime date) => .02f * ClubStrength(roster, date, PlayerSpecialSkill.BoxOfficeStar, 5f);
+        public static float BoxOfficeMerchandise(RosterData roster, DateTime date) => 1f + .08f * ClubStrength(roster, date, PlayerSpecialSkill.BoxOfficeStar, 3f);
         public static float LaserAdvance(PlayerData p, string position) =>
-            Has(p, PlayerSpecialSkill.LaserThrow) && (position == "LF" || position == "CF" || position == "RF") ? .05f : 0f;
+            PlateAppearanceModel.IsOutfield(position) ? .05f * Scale(p, PlayerSpecialSkill.LaserThrow) : 0f;
         public static float LaserDoublePlay(PlayerData p, string position) =>
-            Has(p, PlayerSpecialSkill.LaserThrow) && (position == "1B" || position == "2B" || position == "3B" || position == "SS") ? .025f : 0f;
+            PlateAppearanceModel.IsInfield(position) ? .025f * Scale(p, PlayerSpecialSkill.LaserThrow) : 0f;
         public static float LaserSteal(PlayerData p, string position) =>
-            Has(p, PlayerSpecialSkill.LaserThrow) && position == "C" ? .06f : 0f;
+            position == "C" ? .06f * Scale(p, PlayerSpecialSkill.LaserThrow) : 0f;
     }
 
     public enum MilitaryDuty { Unassigned, Waiting, Notice, Deferred, Serving, Completed, Exempt, NotApplicable }
@@ -299,6 +449,7 @@ namespace BaseballDynasty
         public int Age;
         public PlayerType Type;
         public PlayerSpecialSkill SpecialSkills;
+        public ulong SpecialSkillGrades; // 2 bits per skill; 0 = B (legacy baseline)
         public MilitaryDuty MilitaryState;
         public int MilitaryDeferrals;
         public bool MilitarySangmu;
@@ -488,7 +639,7 @@ namespace BaseballDynasty
             float salary = Math.Min(27f, (float)Math.Sqrt(Math.Max(0f, p.SalaryEok)) * 7f);
             float draft = p.DraftOverall > 0 && p.DraftOverall <= 10 ? 6f : 0f;
             return Clamp(12f + variation + experience + salary + draft +
-                (p.IsForeignPlayer ? 4f : 0f) + (PlayerSkillRules.Has(p, PlayerSpecialSkill.Superstar) ? 8f : 0f), 5f, 78f);
+                (p.IsForeignPlayer ? 4f : 0f) + 8f * PlayerSkillRules.Scale(p, PlayerSpecialSkill.Superstar), 5f, 78f);
         }
         public static float Score(PlayerData p) => p.Popularity?.Score ?? Initial(p);
         public static float Peak(PlayerData p) => p.Popularity?.Peak ?? Initial(p);
@@ -512,7 +663,7 @@ namespace BaseballDynasty
             if (delta > 0)
             {
                 delta *= 1f - .004f * data.Score;
-                if (PlayerSkillRules.Has(p, PlayerSpecialSkill.Superstar)) delta *= 1.3f;
+                delta *= 1f + .30f * PlayerSkillRules.Scale(p, PlayerSpecialSkill.Superstar);
             }
             float next = Clamp(data.Score + delta, 0f, 100f);
             if (Math.Abs(next - data.Score) < .0001f) return;

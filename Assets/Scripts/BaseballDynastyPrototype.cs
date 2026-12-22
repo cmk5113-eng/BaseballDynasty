@@ -2117,7 +2117,7 @@ namespace BaseballDynasty
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
                 "\n\n[스킬]\n" + skillText +
-                "\n\n[특수능력]\n" + player.SpecialSkillDescription + "\n(경기 중 능력 보정은 항목당 최대 +12)" +
+                "\n\n[특수능력]\n" + player.SpecialSkillDescription + "\n(B 기준 효과 · C ×0.70 / A ×1.30 / S ×1.60, 경기 중 능력 항목당 최대 +12)" +
                 "\n\n[스카우트 코멘트]\n" + player.GetScoutingComment() +
                 "\n\n※ 내구성·회복력·프로의식·성장성·일관성·클러치·팀워크·적응력은 내부 히든 능력치입니다.";
 

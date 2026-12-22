@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 36 && type == typeof(PlayerData) && field.Name == nameof(PlayerData.SpecialSkillGrades)) return false;
             if(version<35&&((type==typeof(GameSession)&&field.Name==nameof(GameSession.Overseas))||(type==typeof(PlayerData)&&
                 (field.Name==nameof(PlayerData.PostingServiceSeasons)||field.Name==nameof(PlayerData.PostingNegotiation)))))return false;
             if (version < 34 && type == typeof(PlayerData) && field.Name == nameof(PlayerData.Titles)) return false;

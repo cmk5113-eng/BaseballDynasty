@@ -329,6 +329,11 @@ namespace BaseballDynasty
     {
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
 
+        public static float StrikeoutChance(float stuff, float contact, float discipline, PlayerData hitter, PlayerData pitcher) =>
+            Clamp(.184f + (stuff - contact) * .0027f - (discipline - 68f) * .0007f + PlayerSkillRules.StrikeoutBonus(hitter, pitcher), .075f, .35f);
+        public static float WalkChance(float discipline, float effectiveCommand, float walkFactor, PlayerData hitter, PlayerData pitcher) =>
+            Clamp((.082f + (discipline - 68f) * .0014f - (effectiveCommand - 68f) * .0018f) * walkFactor + PlayerSkillRules.WalkBonus(hitter, pitcher), .035f, .19f);
+
         public static bool IsOutfield(string position) => position == "LF" || position == "CF" || position == "RF";
         public static bool IsInfield(string position) => position == "1B" || position == "2B" || position == "3B" || position == "SS";
         // Simplified spray weights by position; hand changes pull-side opportunity, not skill.

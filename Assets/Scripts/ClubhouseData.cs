@@ -329,24 +329,36 @@ namespace BaseballDynasty
         }
         public static float TrainingFactor(RosterData roster, PlayerData pupil, DateTime from, DateTime to, InjuryData injuries)
         {
+            // Passive mentor trait: best active same-position veteran, even without an assigned pair.
+            float passive = 0f;
+            if (PupilEligible(pupil, from))
+                foreach (var veteran in RosterManagement.Players(roster))
+                {
+                    if (veteran == pupil || !MentorEligible(veteran,from)) continue;
+                    float bonus = PlayerSkillRules.MentorBonus(veteran,pupil);
+                    if (bonus <= 0f) continue;
+                    float available = injuries == null ? 1f : Clip(injuries.HealthyDays(veteran,from,to) / (float)Math.Max(1,(to-from).Days),0f,1f);
+                    passive = Math.Max(passive, bonus * available);
+                }
             var pair = Mentoring(roster,pupil);
-            if (pair == null || !PairValid(roster,pair,from) || pair.Assigned >= to) return 1f;
+            if (pair == null || !PairValid(roster,pair,from) || pair.Assigned >= to) return 1f + passive;
             float healthy = injuries == null ? 1f : Clip(injuries.HealthyDays(pair.Mentor,from,to) / (float)Math.Max(1,(to-from).Days),0f,1f);
             float overlap = Clip((float)(to - (pair.Assigned > from ? pair.Assigned : from)).TotalDays / Math.Max(1,(to-from).Days),0f,1f);
             float affinity = Relation(roster,pair.Mentor,pupil)?.Affinity ?? 50f;
-            return 1f + Clip(.05f + Leadership(pair.Mentor) * .0012f + (affinity - 50f) * .0012f,.03f,.18f) * healthy * overlap;
+            return 1f + passive + Clip(.05f + Leadership(pair.Mentor) * .0012f + (affinity - 50f) * .0012f,.03f,.18f) * healthy * overlap;
         }
 
         private static PlayerSpecialSkill Teachable(MentorPair m)
         {
             var p = m.Pupil;
-            var options = p.IsPitcher ? new[] { PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.Closer } :
-                new[] { PlayerSpecialSkill.LeftPitcherKiller, PlayerSpecialSkill.Slugger, PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.LaserThrow, PlayerSpecialSkill.AceKiller };
+            var options = p.IsPitcher ? new[] { PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.Closer, PlayerSpecialSkill.RightBatterKiller, PlayerSpecialSkill.CommandMaster, PlayerSpecialSkill.GroundBallInducer, PlayerSpecialSkill.CrisisManager, PlayerSpecialSkill.StrikeoutMachine, PlayerSpecialSkill.InningsEater, PlayerSpecialSkill.BullpenHeart } :
+                new[] { PlayerSpecialSkill.LeftPitcherKiller, PlayerSpecialSkill.Slugger, PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.LaserThrow, PlayerSpecialSkill.AceKiller, PlayerSpecialSkill.ChanceMaker, PlayerSpecialSkill.WalkMachine, PlayerSpecialSkill.PinchHitSpecialist, PlayerSpecialSkill.BaseStealer, PlayerSpecialSkill.IronWall, PlayerSpecialSkill.RightPitcherKiller, PlayerSpecialSkill.ContactHitter, PlayerSpecialSkill.Utility };
             int bits = (int)p.SpecialSkills, count = 0;
             while (bits > 0) { count += bits & 1; bits >>= 1; }
             if (count >= 3) return PlayerSpecialSkill.None;
             return options.FirstOrDefault(skill => PlayerSkillRules.Has(m.Mentor,skill) && !PlayerSkillRules.Has(p,skill) &&
-                (skill != PlayerSpecialSkill.Closer || p.PrimaryPosition == "CP") && (skill != PlayerSpecialSkill.LaserThrow || p.PrimaryPosition != "DH"));
+                (skill != PlayerSpecialSkill.Closer || p.PrimaryPosition == "CP") && (skill != PlayerSpecialSkill.BullpenHeart || p.PrimaryPosition == "RP" || p.PrimaryPosition == "CP") &&
+                ((skill != PlayerSpecialSkill.LaserThrow && skill != PlayerSpecialSkill.IronWall && skill != PlayerSpecialSkill.Utility) || p.PrimaryPosition != "DH"));
         }
         public static bool CanLearnSkill(MentorPair pair) => pair != null && pair.Pupil.ClubIdentity?.LearnedMentorSkill != true &&
             Teachable(pair) != PlayerSpecialSkill.None;
@@ -406,6 +418,7 @@ namespace BaseballDynasty
                             if (pair.Months >= 6 && pair.SkillProgress >= 6f)
                             {
                                 pair.Pupil.SpecialSkills |= skill;
+                                PlayerSkillRules.SetGrade(pair.Pupil, skill, SpecialSkillGrade.C);
                                 pair.Pupil.ClubIdentity.LearnedMentorSkill = true;
                                 pair.LastReport = "특수능력 전수 완료: " + PlayerSkillRules.Text(pair.Pupil);
                                 Record(s,date,club.Id,pair.Pupil,"멘토링 특수능력 습득",pair.Mentor.Name + " → " + pair.Pupil.Name + " · " + pair.LastReport);

@@ -292,7 +292,8 @@ namespace BaseballDynasty
         }
         private float BaseMerchandise(ClubBusiness club) => (0.55f + club.FanCount / 250000f + club.Loyalty * 0.004f)
             * PlayerPopularity.MerchandiseMultiplier(_league.Clubs[club.ClubId].Roster)
-            * TeamCulture.FranchiseMerchandise(_league.Clubs[club.ClubId].Roster, Cursor);
+            * TeamCulture.FranchiseMerchandise(_league.Clubs[club.ClubId].Roster, Cursor)
+            * PlayerSkillRules.BoxOfficeMerchandise(_league.Clubs[club.ClubId].Roster, Cursor);
 
         public void AdvanceTo(DateTime until)
         {
@@ -326,7 +327,7 @@ namespace BaseballDynasty
                     // 마케팅 집행은 매일 누적. 저예산은 느린 이탈, 과도한 지출은 체감효과.
                     float effect = (float)Math.Sqrt(budget) - 1.20f;
                     club.Popularity = Clamp(club.Popularity + effect * 0.055f + (campaign != null ? 0.025f : 0f), 10, 100);
-                    club.Loyalty = Clamp(club.Loyalty + effect * 0.035f + (campaign != null ? 0.04f : 0f), 10, 100);
+                    club.Loyalty = Clamp(club.Loyalty + effect * 0.035f + (campaign != null ? 0.04f : 0f) + PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster, day), 10, 100);
                     club.Fans = Clamp(club.Fans + effect * 130f + (campaign != null ? 55 : 0), 30000, 650000);
                     if (club.ClubId == 0)
                     {
@@ -362,12 +363,13 @@ namespace BaseballDynasty
             }
             demand += RivalryData.DemandBonus(_league,home.ClubId,away.ClubId,game.Date);
             demand += PlayerPopularity.AttendanceBonus(game.Home.Roster) + .4f * PlayerPopularity.AttendanceBonus(game.Away.Roster);
+            demand += PlayerSkillRules.BoxOfficeAttendance(game.Home.Roster, game.Date) + .4f * PlayerSkillRules.BoxOfficeAttendance(game.Away.Roster, game.Date);
             float referencePrice = 13000f * LeagueEconomy.RevenueIndex(game.Date.Year);
             float elasticity = price > referencePrice ? 1.15f : 0.65f;
             demand *= (float)Math.Pow(referencePrice / Math.Max(1, price), elasticity);
             int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));
             float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
-            merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date);
+            merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date) * PlayerSkillRules.BoxOfficeMerchandise(game.Home.Roster, game.Date);
             if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
             return new MatchBusinessRecord {
                 Attendance = fans, Capacity = capacity, AverageTicketWon = price,

@@ -330,17 +330,81 @@ public static class BaseballDynastyAnalyticsSmokeTest
         hitter.SpecialSkills = PlayerSpecialSkill.LoneAce | PlayerSpecialSkill.GiantKiller | PlayerSpecialSkill.RivalrySpirit | PlayerSpecialSkill.Superstar | PlayerSpecialSkill.Slugger;
         Check(Bat(9, -1, true, true).Power == 12 && Bat(9, -1, true, true).Contact == 12 && hitter.Power == 80 && pitcher.Stuff == 80, "stack cap and immutable ratings");
 
+        // New match context, real rate calculations, grade scaling, and no base-stat mutation.
+        hitter.SpecialSkills = PlayerSpecialSkill.ChanceMaker | PlayerSpecialSkill.PinchHitSpecialist;
+        pitcher.SpecialSkills = PlayerSpecialSkill.CrisisManager | PlayerSpecialSkill.BullpenHeart;
+        Check(Bat().Contact == 0 && Pitch().Stuff == 0, "new situational skills inactive without context");
+        Check(PlayerSkillRules.Batting(hitter,pitcher,5,0,false,false,false,scoringPosition:true).Contact == 5, "runner on second or third");
+        Check(PlayerSkillRules.Batting(hitter,pitcher,8,0,false,false,false,pinchHit:true).Power == 6, "first pinch-hit plate appearance");
+        Check(PlayerSkillRules.Pitching(pitcher,hitter,5,0,false,false,false,scoringPosition:true).Stuff == 5, "pitcher in scoring-position crisis");
+        Check(PlayerSkillRules.Pitching(pitcher,hitter,7,0,false,false,false,middleRelief:true).Command == 5 &&
+            PlayerSkillRules.Pitching(pitcher,hitter,9,2,false,false,true,middleRelief:true).Command == 0, "middle relief excludes closing assignment");
+        hitter.SpecialSkills = PlayerSpecialSkill.RightPitcherKiller;
+        pitcher.SpecialSkills = PlayerSpecialSkill.RightBatterKiller;
+        pitcher.ThrowHand = "우"; hitter.BatSide = "우";
+        Check(Bat().Contact == 5 && Pitch().Stuff == 5, "right-handed matchups");
+        hitter.BatSide = "양"; Check(Pitch().Stuff == 0, "switch hitter bats left against right pitcher");
+        pitcher.ThrowHand = "좌"; Check(Bat().Contact == 0 && Pitch().Stuff == 5, "right batting side against left pitcher");
+
+        hitter.SpecialSkills = PlayerSpecialSkill.WalkMachine | PlayerSpecialSkill.ContactHitter;
+        pitcher.SpecialSkills = PlayerSpecialSkill.None;
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .102f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .159f), "hitter rate effects");
+        pitcher.SpecialSkills = PlayerSpecialSkill.CommandMaster | PlayerSpecialSkill.StrikeoutMachine;
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .082f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .184f), "opposing equal skills cancel");
+        hitter.SpecialSkills = PlayerSpecialSkill.None;
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .062f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .209f), "pitcher rate effects");
+        PlayerSkillRules.SetGrade(pitcher, PlayerSpecialSkill.StrikeoutMachine, SpecialSkillGrade.S);
+        Check(Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .224f), "S grade scales actual strikeout chance");
+
+        pitcher.SpecialSkills = PlayerSpecialSkill.InningsEater | PlayerSpecialSkill.GroundBallInducer;
+        Check(Near(PlayerSkillRules.PitchFatigueMultiplier(pitcher), .8f) &&
+            Near(PlayerSkillRules.GroundBallWeight(pitcher,"SS"), 1.25f) &&
+            Near(PlayerSkillRules.GroundBallWeight(pitcher,"RF"), 1f) &&
+            Near(PlayerSkillRules.GroundBallDoublePlay(pitcher), .03f), "fatigue and ground-ball model");
+        hitter.SpecialSkills = PlayerSpecialSkill.BaseStealer | PlayerSpecialSkill.IronWall | PlayerSpecialSkill.Utility;
+        pitcher.Control = 65; hitter.Athleticism = 60;
+        Check(Near(ManagerTactics.StealSuccess(hitter,pitcher), .72f), "base-stealing success");
+        Check(Near(PlayerSkillRules.FieldingBonus(hitter,"CF"),20f) && PlayerSkillRules.FieldingBonus(hitter,"DH")==0f &&
+            Near(PlayerSkillRules.UtilityFit(hitter,"SS",-18f),-4.7f) && Near(PlayerSkillRules.UtilityFit(hitter,"SS",20f),20f),
+            "actual fielding position and utility");
+        hitter.SpecialSkills = pitcher.SpecialSkills = PlayerSpecialSkill.BigGamePlayer;
+        PlayerSkillRules.SetGrade(hitter,PlayerSpecialSkill.BigGamePlayer,SpecialSkillGrade.S);
+        Check(Bat().Contact == 0 && Pitch().Stuff == 0 &&
+            PlayerSkillRules.Batting(hitter,pitcher,1,0,false,false,false,postseason:true).Contact == 8 &&
+            PlayerSkillRules.Pitching(pitcher,hitter,1,0,false,false,false,postseason:true).Stuff == 5, "postseason only with rating grade");
+        hitter.SpecialSkills = PlayerSpecialSkill.IronMan;
+        PlayerSkillRules.SetGrade(hitter,PlayerSpecialSkill.IronMan,SpecialSkillGrade.S);
+        Check(Near(PlayerSkillRules.InjuryMultiplier(hitter),.68f) && PlayerSkillRules.Text(hitter).Contains("금강불괴 [S]"), "high bit grade and injury reduction");
+
+        var date = new DateTime(2027,5,1);
+        var roster = new RosterData();
+        var veteran = new PlayerData { Name = "멘토", Type = PlayerType.Batter, Age = 33, PrimaryPosition = "SS", ContractYears = 2,
+            SpecialSkills = PlayerSpecialSkill.Mentor | PlayerSpecialSkill.FranchiseStar | PlayerSpecialSkill.BoxOfficeStar };
+        var pupil = new PlayerData { Name = "후배", Type = PlayerType.Batter, Age = 22, PrimaryPosition = "SS", ContractYears = 2 };
+        roster.FirstTeam.Add(veteran); roster.SecondTeam.Add(pupil);
+        Check(Near(TeamCulture.TrainingFactor(roster,pupil,date,date.AddMonths(1),null),1.10f), "passive same-position mentor");
+        pupil.PrimaryPosition = "CF";
+        Check(Near(TeamCulture.TrainingFactor(roster,pupil,date,date.AddMonths(1),null),1f), "different position has no mentor trait bonus");
+        Check(Near(PlayerSkillRules.FranchiseLoyalty(roster,date),.012f) &&
+            Near(PlayerSkillRules.BoxOfficeAttendance(roster,date),.02f) && Near(PlayerSkillRules.BoxOfficeMerchandise(roster,date),1.08f), "club business trait contributions");
+        veteran.Retired = true;
+        Check(Near(PlayerSkillRules.FranchiseLoyalty(roster,date),0f) && Near(PlayerSkillRules.BoxOfficeMerchandise(roster,date),1f), "inactive stars do not contribute");
+
         var session = new GameSession();
         var players = session.Roster.FirstTeam.Concat(session.Roster.SecondTeam).ToList();
         foreach (var player in players)
         {
             var traits = player.SpecialSkills;
+            var gradeBits = player.SpecialSkillGrades;
             PlayerSkillRules.Assign(player);
-            Check(player.SpecialSkills == traits, "deterministic initial traits");
+            Check(player.SpecialSkills == traits && player.SpecialSkillGrades == gradeBits, "deterministic initial traits and grades");
             int count = Enum.GetValues(typeof(PlayerSpecialSkill)).Cast<PlayerSpecialSkill>().Count(skill => PlayerSkillRules.Has(player, skill));
             Check(count <= 3, "max generated traits");
-            if (player.IsPitcher) Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.Slugger | PlayerSpecialSkill.LaserThrow | PlayerSpecialSkill.LeftPitcherKiller | PlayerSpecialSkill.AceKiller | PlayerSpecialSkill.SprayHitter), "pitcher trait eligibility");
-            else Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.LeftBatterKiller | PlayerSpecialSkill.Closer), "hitter trait eligibility");
+            if (player.IsPitcher) Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.Slugger | PlayerSpecialSkill.LaserThrow | PlayerSpecialSkill.LeftPitcherKiller | PlayerSpecialSkill.AceKiller | PlayerSpecialSkill.SprayHitter | PlayerSpecialSkill.ChanceMaker | PlayerSpecialSkill.WalkMachine | PlayerSpecialSkill.PinchHitSpecialist | PlayerSpecialSkill.BaseStealer | PlayerSpecialSkill.IronWall | PlayerSpecialSkill.RightPitcherKiller | PlayerSpecialSkill.ContactHitter | PlayerSpecialSkill.Utility), "pitcher trait eligibility");
+            else Check(!PlayerSkillRules.Has(player, PlayerSpecialSkill.LeftBatterKiller | PlayerSpecialSkill.Closer | PlayerSpecialSkill.CrisisManager | PlayerSpecialSkill.InningsEater | PlayerSpecialSkill.RightBatterKiller | PlayerSpecialSkill.CommandMaster | PlayerSpecialSkill.StrikeoutMachine | PlayerSpecialSkill.GroundBallInducer | PlayerSpecialSkill.BullpenHeart), "hitter trait eligibility");
         }
         var first = players[0];
         var initial = first.SpecialSkills;
@@ -349,7 +413,21 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Check(saved.Roster.FirstTeam[0].SpecialSkills == first.SpecialSkills, "v24 save trait roundtrip");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV23ForTest(session), 23);
         Check(legacy.Roster.FirstTeam[0].SpecialSkills == initial, "v23 migration generates stable traits");
-        Debug.Log("Player special skill triggers, position effects, eligibility, stacking cap and legacy save migration passed.");
+        var graded = session.Roster.FirstTeam.First(x => !x.IsPitcher);
+        graded.SpecialSkills = PlayerSpecialSkill.IronMan | PlayerSpecialSkill.BoxOfficeStar | PlayerSpecialSkill.ContactHitter;
+        graded.SpecialSkillGrades = 0;
+        PlayerSkillRules.SetGrade(graded, PlayerSpecialSkill.IronMan, SpecialSkillGrade.S);
+        PlayerSkillRules.SetGrade(graded, PlayerSpecialSkill.BoxOfficeStar, SpecialSkillGrade.A);
+        PlayerSkillRules.SetGrade(graded, PlayerSpecialSkill.ContactHitter, SpecialSkillGrade.C);
+        int gradedIndex = session.Roster.FirstTeam.IndexOf(graded);
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(session),GameSaveStore.FormatVersion).Roster.FirstTeam[gradedIndex];
+        Check(restored.SpecialSkills == graded.SpecialSkills && restored.SpecialSkillGrades == graded.SpecialSkillGrades &&
+            PlayerSkillRules.Grade(restored, PlayerSpecialSkill.IronMan) == SpecialSkillGrade.S, "v36 packed grade save roundtrip");
+        graded.SpecialSkills = PlayerSpecialSkill.SprayHitter;
+        PlayerSkillRules.SetGrade(graded, PlayerSpecialSkill.SprayHitter, SpecialSkillGrade.S);
+        var old35 = GameSaveStore.Decode(GameSaveStore.EncodeV35ForTest(session),35).Roster.FirstTeam[gradedIndex];
+        Check(old35.SpecialSkills == PlayerSpecialSkill.SprayHitter && PlayerSkillRules.Grade(old35,PlayerSpecialSkill.SprayHitter) == SpecialSkillGrade.B, "v35 legacy B grade");
+        Debug.Log("31 special skills, rate/context effects, grades, eligibility, stacking cap and save migration passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/FA Contract Window")]

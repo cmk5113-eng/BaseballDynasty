@@ -124,6 +124,6 @@ namespace BaseballDynasty
             return Clip(chance, 0f, .10f);
         }
         public static float StealSuccess(PlayerData runner, PlayerData pitcher)
-            => Clip(.66f + (runner.Athleticism - 60) * .006f - (pitcher.Control - 65) * .0015f, .45f, .88f);
+            => Clip(.66f + (runner.Athleticism - 60) * .006f - (pitcher.Control - 65) * .0015f + PlayerSkillRules.StealBonus(runner), .45f, .88f);
     }
 }
