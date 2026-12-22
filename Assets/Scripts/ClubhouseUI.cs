@@ -172,7 +172,7 @@ namespace BaseballDynasty
             }
             else
             {
-                TradeLabel(dialog.transform,"활동 중인 25세 이하 선수 · 멘토 한 명 최대 2명 · 훈련 성장 및 기술 전수",20,_muted,.035f,.745f,.70f,.825f);
+                TradeLabel(dialog.transform,"25세 이하 선수 · 멘토당 최대 2명 · 특수능력 5개까지 반복 전수",20,_muted,.035f,.745f,.70f,.825f);
                 RuntimeUI.Button(dialog.transform,"자동 배정",_panel2,_white,new Vector2(.73f,.75f),new Vector2(.965f,.825f),Vector2.zero,Vector2.zero,()=>
                 {
                     _cultureNotice="멘토링 "+TeamCulture.AutoMentors(s.Roster,date)+"쌍 신규 지정"; AutoSaveReport();ShowCultureCenter();
@@ -183,7 +183,7 @@ namespace BaseballDynasty
                 for(int i=0;i<rows.Count;i++)
                 {
                     var p=rows[i]; var pair=TeamCulture.Mentoring(s.Roster,p);
-                    string progress=p.ClubIdentity?.LearnedMentorSkill==true?"완료":pair==null?"-":!TeamCulture.CanLearnSkill(pair)?"조언":(pair.SkillProgress/6f*100f).ToString("0")+"%";
+                    string progress=PlayerSkillRules.Count(p)>=PlayerSkillRules.MaxSkills?"5/5 완료":pair==null?"-":!TeamCulture.CanLearnSkill(pair)?"조언":(TeamCulture.MentorProgress(pair)/6f*100f).ToString("0")+"% ("+PlayerSkillRules.Count(p)+"/5)";
                     LeagueColumns(LeagueRow(content,i,pair!=null,()=>
                     {
                         if(pair==null)ShowMentorPicker(p);
@@ -207,7 +207,8 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform,pupil.Name+" · 멘토 지정",34,_white,.035f,.91f,.965f,.985f,true);
             TradeLabel(dialog.transform,"같은 투타 유형 · 만 30세 이상 또는 만 27세 이상 경력 7년 · 담당 2명까지",20,_muted,.035f,.825f,.965f,.905f);
             var rows=RosterManagement.Players(s.Roster).Where(p=>TeamCulture.MentorProblem(s.Roster,p,pupil,date)==null)
-                .OrderByDescending(TeamCulture.Leadership).ToList();
+                .OrderByDescending(p=>TeamCulture.CanLearnSkill(new MentorPair{Mentor=p,Pupil=pupil}))
+                .ThenByDescending(TeamCulture.Leadership).ToList();
             float[] bounds={0,.25f,.36f,.51f,.68f,.84f,1f};
             var content=CareerTable(dialog.transform,new[]{"선수","나이","포지션","리더십","현재 관계","담당"},bounds,rows.Count,.81f);
             for(int i=0;i<rows.Count;i++)

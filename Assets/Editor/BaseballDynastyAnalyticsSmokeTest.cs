@@ -87,7 +87,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
         var pupil=roster.SecondTeam.First(p=>!p.IsPitcher);
         mentor.Age=34; mentor.ContractYears=2; mentor.MilitaryState=MilitaryDuty.Completed;
         mentor.SpecialSkills=PlayerSpecialSkill.SprayHitter;
-        pupil.Age=21; pupil.ContractYears=2; pupil.MilitaryState=MilitaryDuty.Exempt; pupil.SpecialSkills=PlayerSpecialSkill.None;
+        pupil.Age=21; pupil.ContractYears=2; pupil.MilitaryState=MilitaryDuty.Exempt; pupil.SpecialSkills=PlayerSpecialSkill.LoneAce | PlayerSpecialSkill.GiantKiller | PlayerSpecialSkill.RivalrySpirit;
         mentor.ClubIdentity.Joined=date.AddYears(-10); mentor.ClubIdentity.EstimatedTenure=false;
         mentor.Popularity=new PlayerPopularityData { Score=82f, Peak=82f };
         Check(TeamCulture.FranchiseLevel(mentor,date)==2 && Near(TeamCulture.FranchiseMerchandise(roster,date),1.1f),"club legend and merchandise");
@@ -108,6 +108,18 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Check(pair.Months==6 && pupil.ClubIdentity.LearnedMentorSkill && PlayerSkillRules.Has(pupil,PlayerSpecialSkill.SprayHitter),"rare bounded skill transfer");
         TeamCulture.Advance(s,date,date.AddMonths(1));
         Check(pair.Months==6,"monthly processing idempotent");
+        Check(Near(pair.SkillProgress,0f), "learning resets progress");
+        mentor.SpecialSkills |= PlayerSpecialSkill.WalkMachine;
+        Check(TeamCulture.CanLearnSkill(pair) && TeamCulture.NextMentorSkill(pair) == PlayerSpecialSkill.WalkMachine, "a former pupil may learn another skill");
+        pair.SkillProgress=5.95f;
+        TeamCulture.Advance(s,date.AddMonths(1),date.AddMonths(2));
+        Check(PlayerSkillRules.Has(pupil,PlayerSpecialSkill.WalkMachine) && PlayerSkillRules.Count(pupil)==PlayerSkillRules.MaxSkills &&
+            PlayerSkillRules.Grade(pupil,PlayerSpecialSkill.WalkMachine)==SpecialSkillGrade.C && Near(pair.SkillProgress,0f), "second transfer after previous completion");
+        mentor.SpecialSkills |= PlayerSpecialSkill.IronMan | PlayerSpecialSkill.ChanceMaker;
+        Check(!TeamCulture.CanLearnSkill(pair), "mentoring cannot exceed five slots");
+        pair.SkillProgress=6f; // v36 legacy completed-lesson state
+        Check(Near(TeamCulture.MentorProgress(pair),0f), "legacy completed progress does not grant instant next trait");
+
         var loaded=GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
         var lc=loaded.Roster.Culture;
         var lp=loaded.Roster.SecondTeam.First(p=>p.JerseyNumber==pupil.JerseyNumber);
@@ -430,6 +442,67 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Debug.Log("31 special skills, rate/context effects, grades, eligibility, stacking cap and save migration passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Skill Learning Events")]
+    public static void RunSkillLearning()
+    {
+        var player = new PlayerData { Name = "학습 검사", Type = PlayerType.Batter, PrimaryPosition = "SS" };
+        var five = new[] { PlayerSpecialSkill.Slugger, PlayerSpecialSkill.WalkMachine, PlayerSpecialSkill.ChanceMaker,
+            PlayerSpecialSkill.Utility, PlayerSpecialSkill.IronWall };
+        for(int i=0;i<five.Length;i++)
+            Check(PlayerSkillRules.TryLearn(player,five[i],SpecialSkillGrade.C) && PlayerSkillRules.Count(player)==i+1,"five-slot acquisition " + i);
+        Check(!PlayerSkillRules.TryLearn(player,PlayerSpecialSkill.Superstar,SpecialSkillGrade.S) &&
+            !PlayerSkillRules.TryLearn(player,PlayerSpecialSkill.Slugger,SpecialSkillGrade.S) &&
+            PlayerSkillRules.Grade(player,PlayerSpecialSkill.Slugger)==SpecialSkillGrade.C,"sixth trait and duplicate rejected");
+        Check(!PlayerSkillRules.TryLearn(new PlayerData { Type = PlayerType.Pitcher },PlayerSpecialSkill.Slugger,SpecialSkillGrade.B),"role legality");
+
+        // Isolate a real recorded month: no fabricated awards for unplayed games,
+        // one successful discovery at most, no repeat on the same date.
+        var sim = new GameSession();
+        var p = sim.Roster.FirstTeam.First(x=>!x.IsPitcher);
+        p.SpecialSkills=PlayerSpecialSkill.None; p.SpecialSkillGrades=0; p.MilitaryState=MilitaryDuty.Exempt; p.ContractYears=2;
+        var april = new DateTime(2027,4,1); var may = april.AddMonths(1);
+        SkillLearningEvents.Advance(sim,april,may);
+        Check(PlayerSkillRules.Count(p)==0,"no event on unplayed games");
+        var games = sim.League.Current.Schedule.Where(g=>g.Involves(0) && g.Date.Month==4).Take(12).ToList();
+        Check(games.Count==12,"monthly record fixture");
+        foreach (var game in games)
+        {
+            game.Played=true;
+            var batters = game.Home.Id==0 ? game.HomeBatters : game.AwayBatters;
+            batters.Add(new BattingLine { Player=p, Position=p.PrimaryPosition, PA=5, AB=4, H=2, HR=1, BB=1, RBI=2 });
+        }
+        // The outcome is reproducible for each seed; try distinct fixture identities
+        // to exercise the rare-success branch without using the match random stream.
+        for(int i=0;i<300 && PlayerSkillRules.Count(p)==0;i++)
+        {
+            p.Name="습득 테스트"+i;
+            SkillLearningEvents.Advance(sim,april,may);
+        }
+        Check(PlayerSkillRules.Count(p)==1 && sim.Clubhouse.History.Count(e=>e.Player==p && e.Kind==SkillLearningEvents.EventKind)==1,
+            "actual monthly performance event");
+        var learned = p.SpecialSkills;
+        SkillLearningEvents.Advance(sim,april,may);
+        Check(p.SpecialSkills==learned && sim.Clubhouse.History.Count(e=>e.Player==p && e.Kind==SkillLearningEvents.EventKind)==1,
+            "duplicate monthly processing");
+        Check(SkillLearningEvents.RecentHistory(sim,p).Contains("특수능력 습득 이력"),"player history");
+
+        // Persist an acquisition in a fresh valid session without changing the graph schema.
+        var saved = new GameSession(); var date=saved.Calendar.CurrentDate;
+        var learner=saved.Roster.FirstTeam.First(x=>!x.IsPitcher);
+        learner.SpecialSkills=PlayerSpecialSkill.None; learner.SpecialSkillGrades=0; learner.MilitaryState=MilitaryDuty.Exempt; learner.ContractYears=2;
+        Check(SkillLearningEvents.TryAward(saved,learner,0,date,PlayerSpecialSkill.WalkMachine,SpecialSkillGrade.A,"테스트 훈련 성과"),"event grant");
+        Check(!SkillLearningEvents.TryAward(saved,learner,0,date,PlayerSpecialSkill.Slugger,SpecialSkillGrade.B,"중복 검사"),"one event per month");
+        saved.Newsroom.Synchronize(saved,date);
+        Check(saved.Newsroom.Articles.Any(n=>n.Player==learner && n.Headline.Contains(SkillLearningEvents.EventKind)),"event reaches news");
+        int index=saved.Roster.FirstTeam.IndexOf(learner);
+        var loaded=GameSaveStore.Decode(GameSaveStore.Encode(saved));
+        var restored=loaded.Roster.FirstTeam[index];
+        Check(PlayerSkillRules.Grade(restored,PlayerSpecialSkill.WalkMachine)==SpecialSkillGrade.A &&
+            loaded.Clubhouse.History.Any(e=>e.Player==restored && e.Kind==SkillLearningEvents.EventKind) &&
+            !SkillLearningEvents.TryAward(loaded,restored,0,date,PlayerSpecialSkill.Slugger,SpecialSkillGrade.B,"재로딩 검사"),"skill, grade, history and dedup survive load");
+        Debug.Log("Five skill slots, repeated mentoring, monthly discovery, news and save persistence passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/FA Contract Window")]
     public static void RunFAContractWindow()
     {
@@ -501,6 +574,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
     public static void Run()
     {
         RunSpecialSkills();
+        RunSkillLearning();
         RunMilitaryAndCompensation();
         RunPlayerHonors();
         RunFAContractWindow();

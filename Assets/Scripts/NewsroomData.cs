@@ -136,8 +136,12 @@ namespace BaseballDynasty
                 Publish(e.ActualReturn.Value, NewsCategory.Medical, e.Player.Name + " 복귀 가능",
                     "치료·등록 제한이 종료됐습니다. 실제 1군 등록과 출전은 감독이 검토합니다.", 0, player: e.Player);
             }
-            foreach (var e in NewRows("clubhouse", s.Clubhouse.History).Where(e => e.ClubId == 0))
-                Publish(e.Date, NewsCategory.Clubhouse, e.Kind, e.Detail, 0, true, true, player: e.Player);
+            foreach (var e in NewRows("clubhouse", s.Clubhouse.History).Where(e => e.ClubId == 0 || SkillLearningEvents.IsLearning(e.Kind)))
+            {
+                if (SkillLearningEvents.IsLearning(e.Kind))
+                    Publish(e.Date, NewsCategory.Event, (e.Player?.Name ?? "선수") + " · " + e.Kind, e.Detail, e.ClubId, e.ClubId == 0, player: e.Player);
+                else Publish(e.Date, NewsCategory.Clubhouse, e.Kind, e.Detail, 0, true, true, player: e.Player);
+            }
             foreach (var group in NewRows("retire", s.Career.Retirements).GroupBy(r => r.Date))
             {
                 var list = group.ToList();

@@ -256,7 +256,8 @@ namespace BaseballDynasty
             foreach (var pupil in players.Where(p => PupilEligible(p,date)).OrderBy(p=>p.Age))
             {
                 var mentor = players.Where(p => MentorProblem(roster,p,pupil,date) == null)
-                    .OrderByDescending(p => Leadership(p) + (Relation(roster,p,pupil)?.Affinity ?? NaturalAffinity(p,pupil)) * .25f).FirstOrDefault();
+                    .OrderByDescending(p => CanLearnSkill(new MentorPair { Mentor = p, Pupil = pupil }))
+                    .ThenByDescending(p => Leadership(p) + (Relation(roster,p,pupil)?.Affinity ?? NaturalAffinity(p,pupil)) * .25f).FirstOrDefault();
                 if (mentor != null && AssignMentor(roster,mentor,pupil,date) == null) count++;
             }
             return count;
@@ -353,15 +354,16 @@ namespace BaseballDynasty
             var p = m.Pupil;
             var options = p.IsPitcher ? new[] { PlayerSpecialSkill.LeftBatterKiller, PlayerSpecialSkill.Closer, PlayerSpecialSkill.RightBatterKiller, PlayerSpecialSkill.CommandMaster, PlayerSpecialSkill.GroundBallInducer, PlayerSpecialSkill.CrisisManager, PlayerSpecialSkill.StrikeoutMachine, PlayerSpecialSkill.InningsEater, PlayerSpecialSkill.BullpenHeart } :
                 new[] { PlayerSpecialSkill.LeftPitcherKiller, PlayerSpecialSkill.Slugger, PlayerSpecialSkill.SprayHitter, PlayerSpecialSkill.LaserThrow, PlayerSpecialSkill.AceKiller, PlayerSpecialSkill.ChanceMaker, PlayerSpecialSkill.WalkMachine, PlayerSpecialSkill.PinchHitSpecialist, PlayerSpecialSkill.BaseStealer, PlayerSpecialSkill.IronWall, PlayerSpecialSkill.RightPitcherKiller, PlayerSpecialSkill.ContactHitter, PlayerSpecialSkill.Utility };
-            int bits = (int)p.SpecialSkills, count = 0;
-            while (bits > 0) { count += bits & 1; bits >>= 1; }
-            if (count >= 3) return PlayerSpecialSkill.None;
-            return options.FirstOrDefault(skill => PlayerSkillRules.Has(m.Mentor,skill) && !PlayerSkillRules.Has(p,skill) &&
-                (skill != PlayerSpecialSkill.Closer || p.PrimaryPosition == "CP") && (skill != PlayerSpecialSkill.BullpenHeart || p.PrimaryPosition == "RP" || p.PrimaryPosition == "CP") &&
-                ((skill != PlayerSpecialSkill.LaserThrow && skill != PlayerSpecialSkill.IronWall && skill != PlayerSpecialSkill.Utility) || p.PrimaryPosition != "DH"));
+            var common = new[] { PlayerSpecialSkill.BigGamePlayer, PlayerSpecialSkill.LoneAce, PlayerSpecialSkill.GiantKiller,
+                PlayerSpecialSkill.RivalrySpirit, PlayerSpecialSkill.Mentor };
+            return options.Concat(common).FirstOrDefault(skill => PlayerSkillRules.Has(m.Mentor,skill) && PlayerSkillRules.CanLearn(p,skill));
         }
-        public static bool CanLearnSkill(MentorPair pair) => pair != null && pair.Pupil.ClubIdentity?.LearnedMentorSkill != true &&
-            Teachable(pair) != PlayerSpecialSkill.None;
+        public static PlayerSpecialSkill NextMentorSkill(MentorPair pair) => pair == null || pair.Mentor == null || pair.Pupil == null ?
+            PlayerSpecialSkill.None : Teachable(pair);
+        public static bool CanLearnSkill(MentorPair pair) => NextMentorSkill(pair) != PlayerSpecialSkill.None;
+        // Completed pairs from older saves retained progress=6. Treat that as a completed
+        // previous lesson rather than allowing the next trait to be learned instantly.
+        public static float MentorProgress(MentorPair pair) => pair == null || pair.SkillProgress >= 6f && pair.Pupil?.ClubIdentity?.LearnedMentorSkill == true ? 0f : pair.SkillProgress;
         public static void Advance(GameSession s, DateTime from, DateTime to)
         {
             for (var date = new DateTime(from.Year,from.Month,1).AddMonths(1); date <= to; date = date.AddMonths(1))
@@ -411,19 +413,22 @@ namespace BaseballDynasty
                         var mood = ClubhouseData.Profile(pair.Pupil);
                         mood.Morale = Clip(mood.Morale + 1.2f,0f,100f);
                         pair.LastReport = "훈련 조언 및 적응 지원";
-                        var skill = Teachable(pair);
-                        if (pair.Pupil.ClubIdentity != null && !pair.Pupil.ClubIdentity.LearnedMentorSkill && skill != PlayerSpecialSkill.None)
+                        var skill = NextMentorSkill(pair);
+                        pair.SkillProgress = MentorProgress(pair);
+                        if (skill != PlayerSpecialSkill.None)
                         {
                             pair.SkillProgress = Math.Min(6f,pair.SkillProgress + .35f + Leadership(pair.Mentor) * .004f + relation.Affinity * .002f);
-                            if (pair.Months >= 6 && pair.SkillProgress >= 6f)
+                            if (pair.Months >= 6 && pair.SkillProgress >= 6f && PlayerSkillRules.TryLearn(pair.Pupil,skill,SpecialSkillGrade.C))
                             {
-                                pair.Pupil.SpecialSkills |= skill;
-                                PlayerSkillRules.SetGrade(pair.Pupil, skill, SpecialSkillGrade.C);
-                                pair.Pupil.ClubIdentity.LearnedMentorSkill = true;
-                                pair.LastReport = "특수능력 전수 완료: " + PlayerSkillRules.Text(pair.Pupil);
-                                Record(s,date,club.Id,pair.Pupil,"멘토링 특수능력 습득",pair.Mentor.Name + " → " + pair.Pupil.Name + " · " + pair.LastReport);
+                                // Keep the historical flag for old saves/UI history; it no longer blocks further lessons.
+                                if (pair.Pupil.ClubIdentity != null) pair.Pupil.ClubIdentity.LearnedMentorSkill = true;
+                                pair.SkillProgress = 0f;
+                                pair.LastReport = "특수능력 전수 완료: " + PlayerSkillRules.Name(skill) + " [C]";
+                                Record(s,date,club.Id,pair.Pupil,SkillLearningEvents.MentorKind,pair.Mentor.Name + " → " + pair.Pupil.Name + " · " + pair.LastReport +
+                                    " (" + PlayerSkillRules.Count(pair.Pupil) + "/" + PlayerSkillRules.MaxSkills + ")");
                             }
                         }
+                        else pair.SkillProgress = 0f;
                     }
                     if (club.Id != 0) AutoMentors(roster,date);
                 }

@@ -102,7 +102,61 @@ namespace BaseballDynasty
             "부상 발생 위험 20% 감소"
         };
 
+        public const int MaxSkills = 5;
+        public const int MaxInnateSkills = 3;
         public static bool Has(PlayerData p, PlayerSpecialSkill skill) => p != null && (p.SpecialSkills & skill) != 0;
+        public static int Count(PlayerData p)
+        {
+            uint bits = p == null ? 0u : (uint)p.SpecialSkills;
+            int count = 0;
+            while (bits != 0) { bits &= bits - 1; count++; }
+            return count;
+        }
+        public static string Name(PlayerSpecialSkill skill) => Names[Index(skill)];
+        public static bool CanLearn(PlayerData p, PlayerSpecialSkill skill)
+        {
+            uint bit = (uint)skill;
+            if (p == null || p.Retired || bit == 0 || (bit & (bit - 1)) != 0 || bit > (1u << 30) ||
+                Count(p) >= MaxSkills || Has(p,skill)) return false;
+            switch (skill)
+            {
+                case PlayerSpecialSkill.Closer:
+                case PlayerSpecialSkill.BullpenHeart:
+                    return p.IsPitcher && (p.PrimaryPosition == "RP" || p.PrimaryPosition == "CP");
+                case PlayerSpecialSkill.LeftBatterKiller:
+                case PlayerSpecialSkill.RightBatterKiller:
+                case PlayerSpecialSkill.CrisisManager:
+                case PlayerSpecialSkill.InningsEater:
+                case PlayerSpecialSkill.CommandMaster:
+                case PlayerSpecialSkill.StrikeoutMachine:
+                case PlayerSpecialSkill.GroundBallInducer:
+                    return p.IsPitcher;
+                case PlayerSpecialSkill.LaserThrow:
+                case PlayerSpecialSkill.IronWall:
+                case PlayerSpecialSkill.Utility:
+                    return !p.IsPitcher && p.PrimaryPosition != "DH";
+                case PlayerSpecialSkill.LeftPitcherKiller:
+                case PlayerSpecialSkill.RightPitcherKiller:
+                case PlayerSpecialSkill.AceKiller:
+                case PlayerSpecialSkill.Slugger:
+                case PlayerSpecialSkill.SprayHitter:
+                case PlayerSpecialSkill.ChanceMaker:
+                case PlayerSpecialSkill.WalkMachine:
+                case PlayerSpecialSkill.PinchHitSpecialist:
+                case PlayerSpecialSkill.BaseStealer:
+                case PlayerSpecialSkill.ContactHitter:
+                    return !p.IsPitcher;
+                default:
+                    return true;
+            }
+        }
+        public static bool TryLearn(PlayerData p, PlayerSpecialSkill skill, SpecialSkillGrade grade)
+        {
+            if (!CanLearn(p,skill) || (int)grade < 0 || (int)grade > 3) return false;
+            SetGrade(p,skill,grade);
+            p.SpecialSkills |= skill;
+            return true;
+        }
         private static int Index(PlayerSpecialSkill skill)
         {
             uint bits = (uint)skill;
@@ -149,7 +203,7 @@ namespace BaseballDynasty
                 var rng = new GameRandom(seed);
                 var grades = new GameRandom(seed ^ 0x4b1d5c23);
                 int roll = rng.Next(100);
-                int count = roll < 28 ? 0 : roll < 75 ? 1 : roll < 95 ? 2 : 3;
+                int count = roll < 28 ? 0 : roll < 75 ? 1 : roll < 95 ? 2 : MaxInnateSkills;
                 p.SpecialSkills = PlayerSpecialSkill.None;
                 p.SpecialSkillGrades = 0;
                 var pool = new List<(PlayerSpecialSkill Skill, int Weight)>();

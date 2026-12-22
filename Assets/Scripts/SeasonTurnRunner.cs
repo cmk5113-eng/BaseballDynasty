@@ -104,6 +104,7 @@ namespace BaseballDynasty
                 : "";
             string rosterSummary = s.RosterManagement.AdvanceBetween(previousDate, milestone.Date);
             TeamCulture.Advance(s, previousDate, milestone.Date);
+            SkillLearningEvents.Advance(s, previousDate, milestone.Date);
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
             string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
