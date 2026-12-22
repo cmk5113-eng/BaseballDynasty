@@ -64,8 +64,53 @@ public static class BaseballDynastyNewsSmokeTest
         newsroom.Decisions.Add(expiring);
         newsroom.Advance(s, date, date.AddDays(31), null);
         Check(expiring.Selected == -2 && !expiring.Pending, "기한 경과 자동 종료");
-        Debug.Log("Baseball Dynasty v0.24 newsroom smoke test passed.");
+        VerifyFeatureArticles();
+        Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
+    private static void VerifyFeatureArticles()
+    {
+        var s = new GameSession { ClubName = "기획기사 테스트 구단" };
+        var start = s.Calendar.CurrentDate;
+        var news = s.Newsroom;
+        news.Synchronize(s, start);
+        Check(s.Business.TryLaunchCampaign(s.Business.Campaigns[0], start, out _), "홍보 행사 시작");
+        news.Synchronize(s,start);
+        int count = news.Articles.Count;
+        Check(news.Articles.Count(a => a.Source.Contains("홍보실") && a.Headline.Contains(s.Business.Campaigns[0].Name)) == 1, "실제 캠페인 기사");
+        news.Synchronize(s,start);
+        Check(news.Articles.Count == count, "홍보 기사 중복 방지");
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        restored.Newsroom.Synchronize(restored,start);
+        Check(restored.Newsroom.Articles.Count == count, "홍보 기사 저장 후 중복 방지");
+
+        var season=s.League.Current;
+        var player=s.Roster.FirstTeam.First(p=>!p.IsPitcher);
+        var first=season.Schedule.First(g=>g.Home.Id==0);
+        var second=season.Schedule.First(g=>g.Home.Id==0&&g.Date>first.Date);
+        var prior=new SeasonPlayerRecord { Player=player, LastClubId=0, BattingGames=400 };
+        prior.Batting.Player=player;prior.Batting.H=999;prior.Batting.AB=2500;
+        season.Players.Add(player,prior);
+        first.AwayRuns=3;first.HomeRuns=4;
+        first.HomeBatters.Add(new BattingLine { Player=player, Position=player.PrimaryPosition, PA=4, AB=4, H=1, HR=1, RBI=2, R=1 });
+        first.Business=new MatchBusinessRecord { Attendance=24000, Capacity=24000 };
+        first.TacticalReport=new ManagerGameReport();
+        first.TacticalReport.Add(0,9,false,2,-1,"주목:끝내기 홈런","9회말 2아웃 실제 끝내기",player);
+        season.ApplyResult(first);
+        second.AwayRuns=1;second.HomeRuns=2;
+        second.HomeBatters.Add(new BattingLine { Player=player, Position=player.PrimaryPosition, PA=4, AB=4, H=2, RBI=1 });
+        second.Business=new MatchBusinessRecord { Attendance=24000, Capacity=24000 };
+        season.ApplyResult(second);
+        news.Advance(s,first.Date,second.Date.AddDays(1),null);
+        var record=news.Articles.Where(a=>a.Player==player&&a.Headline.Contains("통산")&&a.Headline.Contains(1000.ToString("N0")+"안타")).ToList();
+        Check(record.Count==1&&record[0].Game==first&&record[0].Date==first.Date,"빠른 진행 정확한 통산 기록 달성일");
+        Check(record[0].Body.Contains("안타 "+1000.ToString("N0")), "달성 직후 집계 (나중 경기 미포함)");
+        Check(news.Articles.Any(a=>a.Player==player&&a.Game==first&&a.Headline.Contains("끝내기 홈런")&&a.Body.Contains("9회말 2아웃")),"실제 플레이 기사와 연결");
+        Check(news.Articles.Count(a=>a.Headline.Contains("시즌 첫 홈경기 매진"))==1,"매진 뉴스 최초 1회");
+        count=news.Articles.Count;
+        news.Advance(s,first.Date,second.Date.AddDays(1),null);
+        Check(news.Articles.Count==count,"동일 진행 기사 중복 방지");
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException("Newsroom test: " + message);

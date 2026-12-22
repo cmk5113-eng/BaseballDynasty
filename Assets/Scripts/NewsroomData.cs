@@ -36,7 +36,7 @@ namespace BaseballDynasty
         public bool Pending => Selected == -1;
     }
 
-    public sealed class NewsroomData
+    public sealed partial class NewsroomData
     {
         public readonly List<NewsArticle> Articles = new();
         public readonly List<NewsDecision> Decisions = new();
@@ -105,6 +105,7 @@ namespace BaseballDynasty
                     "에서 새 시즌 준비를 시작했습니다. 구단과 리그의 실제 진행 상황이 이 피드에 누적됩니다.", 0);
                 Publish(date, NewsCategory.League, date.Year + " 시즌 일정 확정", "10개 구단의 정규시즌 일정이 편성되었습니다. 구단별 144경기 및 퓨처스리그 일정을 확인할 수 있습니다.");
             }
+            SynchronizePromotion(s, date);
             foreach (var t in NewRows("trade", s.Trades.History))
                 Publish(t.Date, NewsCategory.Market, s.ClubName + "–" + t.ClubName + " 트레이드",
                     "영입: " + t.Received + " / 이적: " + t.Sent + " / 연봉 변동 " + t.PayrollChangeEok.ToString("+0.0;-0.0;0.0") + "억", 0);
@@ -221,6 +222,7 @@ namespace BaseballDynasty
         {
             Synchronize(s, date);
             if (LastTurn >= date.Date) return "";
+            var featureFrom = LastTurn > from ? LastTurn : from;
             LastTurn = date.Date;
             Expire(s, date);
             var games = Games(s, from, date).ToList();
@@ -247,18 +249,7 @@ namespace BaseballDynasty
                         a.Mvp?.LastClubId == 0 || a.Rookie?.LastClubId == 0);
                 }
             }
-            // One noteworthy real boxscore per turn, never a fabricated score or quote.
-            var highlight = games.Where(g => !g.Forfeit && (Math.Abs(g.AwayRuns - g.HomeRuns) >= 9 || g.AwayInnings.Count >= 10 ||
-                g.AwayBatters.Concat(g.HomeBatters).Any(b => b.HR >= 3)))
-                .OrderByDescending(g => g.Involves(0)).ThenByDescending(g => g.AwayBatters.Concat(g.HomeBatters).Any(b => b.HR >= 3))
-                .ThenByDescending(g => Math.Abs(g.AwayRuns - g.HomeRuns)).FirstOrDefault();
-            if (highlight != null)
-            {
-                var star = highlight.AwayBatters.Concat(highlight.HomeBatters).OrderByDescending(b => b.HR).ThenByDescending(b => b.H).FirstOrDefault();
-                Publish(highlight.Date, NewsCategory.League, "주목 경기 · " + highlight.Away.Name(s.ClubName) + " " + highlight.AwayRuns + ":" + highlight.HomeRuns + " " + highlight.Home.Name(s.ClubName),
-                    (highlight.AwayInnings.Count >= 10 ? "연장 접전" : "주목할 경기 결과") +
-                    (star != null ? "\n" + star.Player.Name + " " + star.AB + "타수 " + star.H + "안타 " + star.HR + "홈런" : ""), -1, highlight.Involves(0), game: highlight, player: star?.Player);
-            }
+            PublishFeatureNews(s, featureFrom, date, games.Where(g => g.Date >= featureFrom).Distinct().ToList());
             PublishPlayerHonors(s, from, date, games);
             // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
             float drift = 1f - (float)Math.Pow(1f - .045f, Math.Max(0, (date - from).TotalDays) / 30.4375);

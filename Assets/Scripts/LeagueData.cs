@@ -834,6 +834,20 @@ namespace BaseballDynasty
                 runner.Responsible.R++; if (!runner.Unearned) runner.Responsible.ER++; // 자동 승부치기 주자는 비자책
                 if (batter != null) batter.RBI++;
             }
+            // Record only decisive actual outcomes in the existing per-game tactical log.
+            // No additional random rolls and no persistent schema changes.
+            void ScoringHighlight(BattingLine hitter, string outcome, int before, bool grandSlam = false)
+            {
+                if (futures || offense.Report == null || offense.Runs <= before) return;
+                bool ending = home && inning >= 9 && before <= defense.Runs && offense.Runs > defense.Runs;
+                bool lateReverse = inning >= 8 && before < defense.Runs && offense.Runs > defense.Runs;
+                if (!ending && !grandSlam && !lateReverse) return;
+                string kind = ending ? "끝내기 " + (grandSlam ? "만루홈런" : outcome) :
+                    grandSlam ? "만루홈런" : "역전 " + outcome;
+                string detail = inning + "회" + (top ? "초" : "말") + " " + outs + "아웃, " + hitter.Player.Name + " " + kind +
+                    " · " + before + ":" + defense.Runs + " → " + offense.Runs + ":" + defense.Runs + " (공격 팀 기준)";
+                offense.Report.Add(offense.Club.Id, inning, top, outs, before - defense.Runs, "주목:" + kind, detail, hitter.Player);
+            }
             while (outs < 3 && plate < 100 && (walkOff < 0 || offense.Runs < walkOff))
             {
                 int slot = offense.BatIndex % offense.Order.Count;
@@ -866,6 +880,7 @@ namespace BaseballDynasty
                 TryPinchHit(offense, pitcher, slot, inning, top, outs, battingLead, date, futures);
                 var b = offense.Order[slot]; offense.BatIndex++;
                 var batter = b.Player; b.PA++; plate++;
+                int runsBefore = offense.Runs;
                 var runner = new Runner { Batter = b, Responsible = p };
                 // Late intentional walk: open first base, close score and a much less threatening next hitter.
                 var nextHitter = offense.Order[offense.BatIndex % offense.Order.Count].Player;
@@ -925,14 +940,19 @@ namespace BaseballDynasty
                         if (bases[1] != null) { if (bases[2] != null) Run(bases[2], b); bases[2] = bases[1]; }
                         bases[1] = bases[0];
                     }
-                    bases[0] = runner; continue;
+                    bases[0] = runner;
+                    ScoringHighlight(b, roll < bb ? "볼넷" : "몸에 맞는 공", runsBefore);
+                    continue;
                 }
                 roll -= bb + hp;
                 if (roll < hr)
                 {
+                    bool grandSlam = bases[0] != null && bases[1] != null && bases[2] != null;
                     b.AB++; b.H++; b.HR++; p.H++; p.HR++;
                     for (int i = 2; i >= 0; i--) { Run(bases[i], b, true); bases[i] = null; }
-                    Run(runner, b, true); continue;
+                    Run(runner, b, true);
+                    ScoringHighlight(b, "홈런", runsBefore, grandSlam);
+                    continue;
                 }
                 roll -= hr;
                 var fielder = PickFielder(fielders, random, batter.BatSide);
@@ -951,7 +971,9 @@ namespace BaseballDynasty
                 {
                     b.AB++; b.H++; b.Triples++; p.H++;
                     for (int i = 2; i >= 0; i--) { Run(bases[i], b); bases[i] = null; }
-                    bases[2] = runner; continue;
+                    bases[2] = runner;
+                    ScoringHighlight(b, "3루타", runsBefore);
+                    continue;
                 }
                 roll -= triple;
                 if (roll < dbl)
@@ -962,7 +984,9 @@ namespace BaseballDynasty
                     if (bases[2] != null && (walkOff < 0 || offense.Runs < walkOff) &&
                         !PreventAdvance(Thrower(fielder), random, PlateAppearanceModel.ExtraBaseChance(.42f, bases[2].Batter.Player.Athleticism, outs)))
                     { Run(bases[2], b); bases[2] = null; }
-                    bases[1] = runner; continue;
+                    bases[1] = runner;
+                    ScoringHighlight(b, "2루타", runsBefore);
+                    continue;
                 }
                 roll -= dbl;
                 if (roll < single)
@@ -972,7 +996,9 @@ namespace BaseballDynasty
                     if (bases[2] != null && (walkOff < 0 || offense.Runs < walkOff) &&
                         !PreventAdvance(Thrower(fielder), random, PlateAppearanceModel.ExtraBaseChance(.60f, bases[2].Batter.Player.Athleticism, outs)))
                     { Run(bases[2], b); bases[2] = null; }
-                    bases[1] = bases[0]; bases[0] = runner; continue;
+                    bases[1] = bases[0]; bases[0] = runner;
+                    ScoringHighlight(b, "안타", runsBefore);
+                    continue;
                 }
                 if (outs < 2 && bases[0] != null && PlateAppearanceModel.IsInfield(fielder.Position))
                 {
@@ -990,6 +1016,7 @@ namespace BaseballDynasty
                     !PreventAdvance(fielder, random, Clamp(2.25f * PlateAppearanceModel.SacrificeFlyChance(power, bases[2].Batter.Player.Athleticism), .05f, .90f)))
                 {
                     b.SF++; Run(bases[2], b); bases[2] = null;
+                    ScoringHighlight(b, "희생플라이", runsBefore);
                 }
                 else b.AB++;
                 outs++; p.Outs++;
