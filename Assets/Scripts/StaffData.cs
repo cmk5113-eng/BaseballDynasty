@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BaseballDynasty
 {
@@ -20,6 +21,7 @@ namespace BaseballDynasty
     public sealed class StaffMember
     {
         public string Name;
+        public PlayerData FormerPlayer; // same identity as the retirement and career records
         public int Age;
         public StaffRole Role;
         public float SalaryEok;
@@ -224,11 +226,15 @@ namespace BaseballDynasty
 
         public void HireCandidate(StaffMember candidate, float negotiatedSalary)
         {
+            if (candidate == null || !Candidates.Contains(candidate) ||
+                (candidate.FormerPlayer != null && Members.Any(m => m.FormerPlayer == candidate.FormerPlayer))) return;
             var current = GetByRole(candidate.Role);
             if (current != null)
-                Members.Remove(current);
+                Fire(current);
 
             Candidates.Remove(candidate);
+            if (candidate.FormerPlayer != null)
+                Candidates.RemoveAll(c => c.FormerPlayer == candidate.FormerPlayer);
             candidate.SalaryEok = negotiatedSalary;
             candidate.LastTrainingYear = -1;
             Members.Add(candidate);
@@ -237,7 +243,35 @@ namespace BaseballDynasty
 
         public void Fire(StaffMember staff)
         {
-            Members.Remove(staff);
+            if (!Members.Remove(staff)) return;
+            if (staff.FormerPlayer != null && !Candidates.Any(c => c.FormerPlayer == staff.FormerPlayer))
+            {
+                staff.ContractYears = 2;
+                Candidates.Add(staff);
+            }
+        }
+
+        // One retired player = one person in the staff market. Retain profiles across refreshes.
+        public void SyncRetiredCandidates(CareerData career, DateTime date)
+        {
+            if (career == null) return;
+            var employed = new HashSet<PlayerData>(Members.Where(m => m.FormerPlayer != null).Select(m => m.FormerPlayer));
+            var existing = Candidates.Where(c => c.FormerPlayer != null).GroupBy(c => c.FormerPlayer)
+                .ToDictionary(g => g.Key, g => g.First());
+            var retired = career.Retirements.Where(r => r.Player != null && r.Player.Retired && r.Date <= date &&
+                    date.Year - r.Date.Year <= 5 && r.Age + date.Year - r.Date.Year <= 65 && !employed.Contains(r.Player))
+                .OrderByDescending(r => r.LastClubId == 0).ThenByDescending(r => r.Date)
+                .GroupBy(r => r.Player).Select(g => g.First()).Take(36).ToList();
+            Candidates.RemoveAll(c => c.FormerPlayer != null);
+            var profiles = new List<StaffMember>();
+            foreach (var entry in retired)
+            {
+                if (!existing.TryGetValue(entry.Player, out var profile))
+                    profile = StaffGenerator.FromRetirement(entry);
+                profile.Age = entry.Age + date.Year - entry.Date.Year;
+                profiles.Add(profile);
+            }
+            Candidates.InsertRange(0, profiles);
         }
 
         public static string Department(StaffRole role) => role switch
@@ -325,6 +359,7 @@ namespace BaseballDynasty
                 {
                     if (member.ContractYears > 0)
                         member.ContractYears--;
+                    if (member.FormerPlayer != null) member.Age++;
                 }
             }
         }
@@ -332,7 +367,7 @@ namespace BaseballDynasty
         public void RefreshCandidates()
         {
             _candidateSearchIndex++;
-            Candidates.Clear();
+            Candidates.RemoveAll(c => c.FormerPlayer == null);
             StaffGenerator.FillCandidates(this, 20270200 + _candidateSearchIndex * 31);
         }
 
@@ -397,6 +432,36 @@ namespace BaseballDynasty
                     data.Candidates.Add(Create(rng, serial++, role, salary, years, style));
                 }
             }
+        }
+
+        public static StaffMember FromRetirement(RetirementRecord entry)
+        {
+            var p = entry.Player;
+            var rng = new Random(unchecked(GameRandom.StableHash(p.Name ?? "") + entry.Date.Year * 313 +
+                entry.LastClubId * 419 + entry.LastJerseyNumber * 37 + (p.Appearance?.Seed ?? 0)));
+            bool mentor = PlayerSkillRules.Has(p, PlayerSpecialSkill.Mentor);
+            int roll = rng.Next(100);
+            StaffRole role = p.IsPitcher ? StaffRole.PitchingCoach : StaffRole.HittingCoach;
+            if (p.Teamwork >= 75 && p.Professionalism >= 70 && roll < 12) role = StaffRole.Manager;
+            else if (p.Teamwork >= 70 && roll < 28) role = StaffRole.BenchCoach;
+            else if (mentor && roll < 52) role = StaffRole.DevelopmentDirector;
+            else if (p.Adaptability >= 65 && roll >= 85) role = StaffRole.ScoutingDirector;
+
+            int experience = Math.Min(15, Math.Max(p.ServiceSeasons, Math.Max(0, p.PostingServiceSeasons)));
+            int Rating(int trait, int bonus = 0) =>
+                Math.Max(40, Math.Min(94, 45 + trait * 3 / 10 + experience / 2 + bonus + rng.Next(-9, 10)));
+            return new StaffMember
+            {
+                FormerPlayer = p, Name = p.Name, Age = entry.Age, Role = role,
+                SalaryEok = (float)Math.Round(GetCandidateSalary(role, rng) * (0.78f + experience * 0.015f), 2),
+                ContractYears = rng.Next(1, 4),
+                Leadership = Rating(p.Teamwork), Negotiation = Rating(p.Adaptability, -9),
+                PlayerEvaluation = Rating(p.Consistency, 3), DataAnalysis = Rating(p.Adaptability, -5),
+                Development = Rating(p.Professionalism, mentor ? 12 : 4),
+                Tactics = Rating(p.Clutch, 3), PlayerManagement = Rating(p.Teamwork, mentor ? 8 : 2),
+                Medical = Rating(p.Recovery, -12),
+                Style = GetStyle(role, rng.Next(2)) + " · 현역 선수 경험을 살리는 지도자"
+            };
         }
 
         private static float GetCandidateSalary(StaffRole role, Random rng)

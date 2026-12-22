@@ -273,6 +273,7 @@ namespace BaseballDynasty
                 for (int id = 1; id < league.Clubs.Count; id++)
                     if (HonorJersey(entry.Player, id, league, date) == null) jersey++;
             }
+            session.Staff.SyncRetiredCandidates(this, date);
             var ownRetired = Retirements.Where(r => r.Date == date && (r.LastClubId == 0 || Totals(league, r.Player, 0).Played)).ToList();
             int total = Retirements.Count(r => r.Date == date);
             string summary = "\n\n커리어 결산: 리그 은퇴 " + total + "명 / 명예의 전당 헌액 " + inducted + "명 / 타 구단 영구결번 " + jersey + "건";

@@ -1560,6 +1560,7 @@ namespace BaseballDynasty
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
+            _session.Staff.SyncRetiredCandidates(_session.Career, _session.Calendar.CurrentDate);
 
             var sidebar = RuntimeUI.Panel(_screen.transform, "Sidebar", new Color(0.028f, 0.038f, 0.058f, 1f),
                 new Vector2(0, 0), new Vector2(0.16f, 1), Vector2.zero, Vector2.zero);
@@ -1599,7 +1600,7 @@ namespace BaseballDynasty
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             string negotiationText = gm == null ? "단장 공석" : gm.Name + "  협상 " + gm.GetGrade(gm.Negotiation);
             AddMetricCard(main.transform, "협상 담당", negotiationText, "계약 제안액에 반영", 0.035f, 0.715f, 0.30f, 0.81f);
-            AddMetricCard(main.transform, "후보 수", _session.Staff.Candidates.Count + "명", "보직별 후보", 0.32f, 0.715f, 0.52f, 0.81f);
+            AddMetricCard(main.transform, "후보 수", _session.Staff.Candidates.Count + "명", "은퇴 선수 출신 " + _session.Staff.Candidates.Count(c => c.FormerPlayer != null) + "명", 0.32f, 0.715f, 0.52f, 0.81f);
             AddMetricCard(main.transform, "공석", _session.Staff.GetVacancyCount() + "개", "미충원 핵심 보직", 0.54f, 0.715f, 0.74f, 0.81f);
             AddMetricCard(main.transform, "현재 현금", FormatMoney(_session.Finance.CashEok), "계약·보상금 재원", 0.76f, 0.715f, 0.965f, 0.81f);
 
@@ -1641,7 +1642,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(row.transform, candidate.RoleLabel, 18, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, candidate.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(row.transform, candidate.Name + (candidate.FormerPlayer != null ? "\n은퇴 선수" : ""), candidate.FormerPlayer != null ? 17 : 20, candidate.FormerPlayer != null ? new Color(.54f,.82f,.62f) : _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.19f, 0), new Vector2(0.34f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, candidate.Age.ToString(), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.35f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
@@ -1694,6 +1695,7 @@ namespace BaseballDynasty
                 "\n선수관리 " + candidate.GetGrade(candidate.PlayerManagement) +
                 "     메디컬 " + candidate.GetGrade(candidate.Medical) +
                 "\n\n[성향]\n" + candidate.Style;
+            body = StaffCareerText(candidate) + body;
 
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
@@ -1704,8 +1706,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(dialog.transform, candidate.Name + "  ·  " + candidate.RoleLabel, 36, _white,
                 TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.06f, 0.85f), new Vector2(0.94f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(dialog.transform, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.06f, 0.17f), new Vector2(0.94f, 0.83f), Vector2.zero, Vector2.zero);
+            DrawStaffProfile(dialog.transform, candidate, body);
 
             RuntimeUI.Button(dialog.transform, "계약 제안", _session.ClubColor, Color.white,
                 new Vector2(0.54f, 0.045f), new Vector2(0.74f, 0.13f), Vector2.zero, Vector2.zero,
@@ -1716,6 +1717,12 @@ namespace BaseballDynasty
 
         private void HireStaffCandidate(StaffMember candidate)
         {
+            if (!_session.Staff.Candidates.Contains(candidate) ||
+                (candidate.FormerPlayer != null && _session.Staff.Members.Any(m => m.FormerPlayer == candidate.FormerPlayer)))
+            {
+                ShowModal("계약 실패", "이미 고용되었거나 채용 시장에서 제외된 후보입니다.", "확인");
+                return;
+            }
             float negotiatedSalary = _session.Staff.GetNegotiatedSalary(candidate);
             float replacementCost = _session.Staff.GetReplacementCost(candidate.Role);
             float signingBonus = negotiatedSalary * 0.25f;
@@ -1755,7 +1762,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(row.transform, staff.RoleLabel, 18, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.02f, 0), new Vector2(0.19f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, staff.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(row.transform, staff.Name + (staff.FormerPlayer != null ? "\n은퇴 선수 출신" : ""), staff.FormerPlayer != null ? 17 : 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.20f, 0), new Vector2(0.34f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, staff.Age.ToString(), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.35f, 0), new Vector2(0.42f, 1), Vector2.zero, Vector2.zero);
@@ -1766,6 +1773,34 @@ namespace BaseballDynasty
             RuntimeUI.Label(row.transform, staff.GetRoleSummary(), 17, new Color(0.70f, 0.78f, 0.90f),
                 TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.66f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
+        }
+
+        private string StaffCareerText(StaffMember staff)
+        {
+            if (staff.FormerPlayer == null) return "";
+            var player = staff.FormerPlayer;
+            var retired = _session.Career.Retirement(player);
+            var career = CareerData.Totals(_session.League, player);
+            return "[선수 출신] " + player.PrimaryPosition +
+                (retired == null ? "" : " · " + retired.Date.Year + "년 은퇴 / 마지막 구단 " + CareerClub(retired.LastClubId)) +
+                "\n통산 " + (career.Played ? career.Brief : "1군 기록 없음") + "\n\n";
+        }
+
+        private void DrawStaffProfile(Transform parent, StaffMember staff, string body)
+        {
+            if (staff.FormerPlayer == null)
+            {
+                RuntimeUI.Label(parent, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
+                    new Vector2(.05f,.17f), new Vector2(.95f,.84f), Vector2.zero,Vector2.zero);
+                return;
+            }
+            var retired = _session.Career.Retirement(staff.FormerPlayer);
+            var snapshot = retired?.LastAppearance;
+            var face = snapshot != null && snapshot.IsValid() ? snapshot.Face : AppearanceRules.Ensure(staff.FormerPlayer);
+            DrawPlayerPortrait(parent, face, staff.Age, null, 0, .05f,.40f,.30f,.84f);
+            var report = RuntimeUI.ScrollArea(parent,"FormerPlayerStaffReport",new Vector2(.33f,.17f),new Vector2(.95f,.84f),
+                Vector2.zero,Vector2.zero,Mathf.Max(580f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/38f)))*30f));
+            RuntimeUI.Label(report,body,21,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
         }
 
         private void ShowStaffDetail(StaffMember staff)
@@ -1790,7 +1825,7 @@ namespace BaseballDynasty
                 "\n\n연수 상태: " + trainingLabel + " / 포상: " + (staff.LastRewardYear == _session.Calendar.CurrentDate.Year ? "완료" : "가능") +
                 "\n※ 직원 연봉은 재무에 반영됩니다. 연수로 핵심 능력을 성장시킬 수 있고, 재계약·해고·교체도 가능합니다.";
 
-            ShowStaffActionModal(staff, body);
+            ShowStaffActionModal(staff, StaffCareerText(staff) + body);
             RecordTutorial(TutorialAction.StaffDetail);
         }
 
@@ -1805,8 +1840,7 @@ namespace BaseballDynasty
 
             RuntimeUI.Label(dialog.transform, staff.Name + "  ·  " + staff.RoleLabel, 38, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(dialog.transform, body, 22, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                new Vector2(0.05f, 0.17f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
+            DrawStaffProfile(dialog.transform, staff, body);
 
             RuntimeUI.Button(dialog.transform, "포상 " + ExactEok(StaffData.RewardCost(staff)), _panel2, _white,
                 new Vector2(0.05f, 0.045f), new Vector2(0.31f, 0.13f), Vector2.zero, Vector2.zero, () => RewardStaff(staff));
