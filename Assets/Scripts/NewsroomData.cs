@@ -142,15 +142,23 @@ namespace BaseballDynasty
             {
                 var list = group.ToList();
                 var own = list.Where(r => r.LastClubId == 0 || CareerData.Totals(s.League, r.Player, 0).Played).ToList();
+                foreach(var r in own.Concat(list.Except(own).OrderByDescending(r=>CareerData.Totals(s.League,r.Player).Games).Take(3)))
+                    PublishRetirementFeature(s,r);
                 Publish(group.Key, NewsCategory.League, list.Count + "명 현역 은퇴",
                     string.Join(", ", list.Take(9).Select(r => r.Player.Name + "(" + Club(s, r.LastClubId) + ")")) +
                     (list.Count > 9 ? " 외 " + (list.Count - 9) + "명" : "") + (own.Count > 0 ? "\n우리 구단 출신 " + string.Join(", ", own.Take(6).Select(r => r.Player.Name)) : ""), -1, own.Count > 0);
             }
             foreach (var h in NewRows("hall", s.Career.HallOfFame))
+            {
                 Publish(h.Date, NewsCategory.League, h.Player.Name + " 명예의 전당 헌액", h.Achievement, -1,
                     CareerData.Totals(s.League, h.Player, 0).Played, player: h.Player);
+                TitleArticle(s,h.Player,PlayerTitles.Evaluate(s,h.Player,date),date);
+            }
             foreach (var j in NewRows("jersey", s.Career.JerseyHonors))
+            {
                 Publish(j.Date, NewsCategory.Club, Club(s, j.ClubId) + " #" + j.Number + " 영구결번", j.Player.Name + "의 등번호를 영구결번으로 지정했습니다.", j.ClubId, player: j.Player);
+                TitleArticle(s,j.Player,PlayerTitles.Evaluate(s,j.Player,date),date);
+            }
             foreach (var r in NewRows("roster", s.RosterManagement.History).Where(x => x.Title.EndsWith(" 방출") || x.Title.EndsWith(" 연봉 재계약")))
                 Publish(r.Date, NewsCategory.Market, r.Title, r.Detail, 0, true, true);
             var ownPicks = new List<DraftPick>();
@@ -251,6 +259,7 @@ namespace BaseballDynasty
             }
             PublishFeatureNews(s, featureFrom, date, games.Where(g => g.Date >= featureFrom).Distinct().ToList());
             PublishPlayerHonors(s, from, date, games);
+            PublishNarrativeNews(s,featureFrom,date,games.Where(g=>g.Date>=featureFrom).Distinct().ToList());
             // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
             float drift = 1f - (float)Math.Pow(1f - .045f, Math.Max(0, (date - from).TotalDays) / 30.4375);
             PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * drift, 0f, 100f);

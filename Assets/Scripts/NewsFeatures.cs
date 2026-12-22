@@ -156,8 +156,16 @@ namespace BaseballDynasty
                     if (rule.RookieFirst && d.ClubId == 0 && d.Player.DraftEntrySeason > 0 && before == 0)
                         reached.Add("첫 " + rule.Unit);
                     foreach (int mark in rule.Marks)
+                    {
                         if (before < mark * rule.Divisor && sum[i] >= mark * rule.Divisor)
                             reached.Add(mark.ToString("N0") + rule.Unit);
+                        int margin=i==0?25:i==1?5:i==6?3:i==7?20:i==8?5:0;
+                        bool major=i==0?mark>=1000:i==1||i==6||i==8?mark>=100:i==7&&mark>=1000;
+                        if(margin>0&&major&&d.ClubId==0&&before<(mark-margin)*rule.Divisor&&sum[i]>=(mark-margin)*rule.Divisor&&sum[i]<mark*rule.Divisor)
+                            Publish(d.Game.Date,NewsCategory.League,"기록 도전 · "+d.Player.Name+", 통산 "+mark.ToString("N0")+rule.Unit+" 눈앞",
+                                "실제 경기 종료 집계 기준 "+(sum[i]/rule.Divisor).ToString("N0")+rule.Unit+". 대기록까지 "+
+                                (mark-sum[i]/rule.Divisor)+rule.Unit+" 남았다.\n"+ScoreLine(s,d.Game),d.ClubId,true,game:d.Game,player:d.Player);
+                    }
                     if (reached.Count > 0 && (rule.Marks.Any(m => before < m * rule.Divisor && sum[i] >= m * rule.Divisor) ||
                         (rule.RookieFirst && d.ClubId == 0 && d.Player.DraftEntrySeason > 0 && before == 0)))
                         updated.Add(rule.Unit + " " + (rule.Divisor == 3 ? (sum[i] / 3) + "." + (sum[i] % 3) : sum[i].ToString("N0")));

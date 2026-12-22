@@ -65,6 +65,7 @@ public static class BaseballDynastyNewsSmokeTest
         newsroom.Advance(s, date, date.AddDays(31), null);
         Check(expiring.Selected == -2 && !expiring.Pending, "기한 경과 자동 종료");
         VerifyFeatureArticles();
+        VerifyTitlesSave();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
     private static void VerifyFeatureArticles()
@@ -106,9 +107,31 @@ public static class BaseballDynastyNewsSmokeTest
         Check(record[0].Body.Contains("안타 "+1000.ToString("N0")), "달성 직후 집계 (나중 경기 미포함)");
         Check(news.Articles.Any(a=>a.Player==player&&a.Game==first&&a.Headline.Contains("끝내기 홈런")&&a.Body.Contains("9회말 2아웃")),"실제 플레이 기사와 연결");
         Check(news.Articles.Count(a=>a.Headline.Contains("시즌 첫 홈경기 매진"))==1,"매진 뉴스 최초 1회");
+        Check(PlayerTitles.Earned(player).Any(t=>t.Id=="hits1000"),"실제 통산 기록 칭호");
+        Check(PlayerTitles.Earned(player).Any(t=>t.Id=="walkoff"&&t.Date==first.Date),"실제 끝내기 칭호");
+        Check(news.Articles.Any(a=>a.Player==player&&a.Headline.Contains("칭호 획득")),"칭호 획득 기사");
         count=news.Articles.Count;
         news.Advance(s,first.Date,second.Date.AddDays(1),null);
         Check(news.Articles.Count==count,"동일 진행 기사 중복 방지");
+    }
+
+    private static void VerifyTitlesSave()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var player=s.Roster.FirstTeam.First();
+        PlayerPopularity.Ensure(player).Peak=95f;
+        var earned=PlayerTitles.Evaluate(s,player,date);
+        Check(earned.Any(t=>t.Id=="star90"),"인기도 칭호 부여");
+        Check(PlayerTitles.Evaluate(s,player,date).Count==0,"칭호 중복 방지");
+        PlayerPopularity.Ensure(player).Score=30f;
+        var clone=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var same=clone.Roster.FirstTeam.First(p=>p.JerseyNumber==player.JerseyNumber);
+        Check(PlayerTitles.Earned(same).Any(t=>t.Id=="star90"&&t.Date==date.Date),"칭호 저장 복원 및 인기도 하락 후 유지");
+        var old=GameSaveStore.Decode(GameSaveStore.EncodeV33ForTest(s));
+        var migrated=old.Roster.FirstTeam.First(p=>p.JerseyNumber==player.JerseyNumber);
+        Check(PlayerTitles.Earned(migrated).Any(t=>t.Id=="star90"),"v33 기존 성과 소급 인정");
+        Check(!old.Newsroom.Articles.Any(a=>a.Headline.Contains("칭호 획득")),"마이그레이션 기사 폭주 방지");
     }
 
     private static void Check(bool condition, string message)

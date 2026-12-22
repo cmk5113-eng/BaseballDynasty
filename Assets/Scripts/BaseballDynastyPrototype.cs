@@ -2136,6 +2136,7 @@ namespace BaseballDynasty
                 " / 감독 관계 " + ClubhouseData.TrustLabel(psych.ManagerTrust) + " / " + ClubhouseData.ConcernLabel(psych);
             var careerTotals = CareerData.Totals(_session.League, player);
             body += "\n\n[1군 통산] " + (careerTotals.Played ? careerTotals.Seasons + "시즌 / " + careerTotals.Brief : "기록 없음");
+            body += "\n\n[획득 칭호 · "+PlayerTitles.Earned(player).Count+"개]\n"+PlayerTitles.Profile(player);
             var futuresRecord = _session.League.Futures.ForYear(_session.Calendar.CurrentDate.Year)?.Record(player);
             body += "\n\n[퓨처스리그 기록] " + FuturesRecordSummary(futuresRecord) + "\n최근 60일 감독 평가: " + _session.League.Futures.FormLabel(player, _session.Calendar.CurrentDate);
             var currentPostseason = _session.League.Current.Postseason;
@@ -2152,7 +2153,8 @@ namespace BaseballDynasty
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             body += "\n\n[메디컬] " + _session.Injuries.Status(player, _session.Calendar.CurrentDate) + (injury == null ? "" : " / " + injury.Diagnosis + " / 복귀 예정 " + injury.ExpectedReturn.ToString("yyyy-MM-dd")) +
                 "\n부상 이력 " + _session.Injuries.PlayerHistory(player).Count + "건 / 재부상 위험 " + _session.Injuries.RecurrenceRiskLabel(player, _session.Calendar.CurrentDate);
-            ShowPlayerModal(player.Name + "  ·  " + player.PrimaryPosition, body, player, returnToList);
+            string title = PlayerTitles.Primary(player);
+            ShowPlayerModal((title.Length==0?"":"「"+title+"」 ") + player.Name + "  ·  " + player.PrimaryPosition, body, player, returnToList);
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.PlayerDetail);
         }
 

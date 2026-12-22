@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 34 && type == typeof(PlayerData) && field.Name == nameof(PlayerData.Titles)) return false;
             if (version < 33 && ((type == typeof(PlayerData) && (field.Name == nameof(PlayerData.Ambition) || field.Name == nameof(PlayerData.ContractDetails))) ||
                 (type == typeof(FAOffer) && field.Name == nameof(FAOffer.Terms)))) return false;
             if (version < 32 && ((type == typeof(PlayerData) && field.Name == nameof(PlayerData.ClubIdentity)) ||
@@ -335,6 +336,7 @@ namespace BaseballDynasty
                 if (_version < 26 && value is LeagueClub oldClub) oldClub.OriginalIndex = oldClub.Id;
                 if (_version < 26 && value is FacilityData oldStadium) oldStadium.BaseStadiumSeats = 24000;
                 if (_version < 25 && value is FAMarket oldFA) oldFA.PendingCompensations = new List<PendingFACompensation>();
+                if (_version < 34 && value is PlayerData oldTitles) oldTitles.Titles = new List<PlayerTitleRecord>();
                 if (_version < 24 && value is PlayerData oldPlayer) PlayerSkillRules.Assign(oldPlayer);
                 if (_version < 23 && value is GameSession oldTutorial) oldTutorial.Tutorial = new TutorialProgress();
                 if (_version < 21 && value is TryoutMarket oldSupply) oldSupply.Supply = new PlayerSupply();

@@ -294,6 +294,7 @@ namespace BaseballDynasty
         public PlayerClubIdentity ClubIdentity;
         public PlayerAmbitionState Ambition;
         public PlayerContractDetails ContractDetails;
+        public List<PlayerTitleRecord> Titles = new();
         public string Name;
         public int Age;
         public PlayerType Type;
