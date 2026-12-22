@@ -22,7 +22,8 @@ namespace BaseballDynasty
         ExpandedRoster,
         GameTurn,
         FADeadline,
-        International
+        International,
+        OverseasPosting
     }
 
     [Serializable]
@@ -63,7 +64,9 @@ namespace BaseballDynasty
                 new(SeasonPhase.ExpandedRoster, new DateTime(year, 8, 25), "확대 엔트리", "정규시즌 막바지 확대 엔트리를 운영합니다."),
                 new(SeasonPhase.Draft, DraftMarket.EventDate(year), "신인 드래프트", "다음 시즌 신인 선수 11라운드 지명을 진행합니다."),
                 new(SeasonPhase.PostSeason, new DateTime(year, 10, 1), "포스트시즌", "가을야구 일정이 시작됩니다."),
+                new(SeasonPhase.OverseasPosting,OverseasRules.Opening(year),"해외 포스팅 시작","구단 승인 하에 해외 진출을 신청할 수 있습니다."),
                 new(SeasonPhase.Awards, new DateTime(year, 11, 20), "시상식", "시즌을 결산하는 시상식이 열립니다."),
+                new(SeasonPhase.OverseasPosting,OverseasRules.Closing(year),"해외 포스팅 신청 마감","오늘까지 해외 포스팅 및 일본 구단 양도 승인을 검토할 수 있습니다."),
                 new(SeasonPhase.StoveLeague, FAMarket.OpeningDate(year), "스토브리그", "FA 계약 기간이 시작됩니다. 다음 해 3월 24일까지 FA 계약을 체결할 수 있습니다.")
             };
             var eventDate = InternationalData.EventDate(year);
@@ -172,6 +175,7 @@ namespace BaseballDynasty
         public ScoutingData Scouting = new();
         public GmDelegation Delegation = new();
         public InternationalData International = new();
+        public OverseasData Overseas = new();
         public OwnerProfile Owner = new();
         public TutorialProgress Tutorial = new();
         public int FanCount => Business.Own.FanCount;
@@ -891,7 +895,7 @@ namespace BaseballDynasty
 
             float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
-                "초기 자금 포함", 0.035f, 0.715f, 0.245f, 0.82f);
+                "올해 해외 이적료 "+_session.Overseas.Income(0,_session.Calendar.CurrentDate.Year).ToString("N1")+"억", 0.035f, 0.715f, 0.245f, 0.82f);
             AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
                 "1군 + 2군", 0.265f, 0.715f, 0.475f, 0.82f);
             AddMetricCard(main.transform, "예상 영업손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)),
@@ -1001,6 +1005,8 @@ namespace BaseballDynasty
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.81f), new Vector2(0.85f, 0.87f), Vector2.zero, Vector2.zero);
 
+            RuntimeUI.Button(main.transform,"해외 진출 · 포스팅 ("+_session.Overseas.OwnPending+")",_session.ClubColor,_white,
+                new Vector2(.41f,.885f),new Vector2(.715f,.96f),Vector2.zero,Vector2.zero,OpenOverseasCenter);
             RuntimeUI.Button(main.transform, "스카우팅 · 전력분석", _panel2, _white,
                 new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenScoutingCenter);
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
@@ -2137,6 +2143,7 @@ namespace BaseballDynasty
             var careerTotals = CareerData.Totals(_session.League, player);
             body += "\n\n[1군 통산] " + (careerTotals.Played ? careerTotals.Seasons + "시즌 / " + careerTotals.Brief : "기록 없음");
             body += "\n\n[획득 칭호 · "+PlayerTitles.Earned(player).Count+"개]\n"+PlayerTitles.Profile(player);
+            if(!player.IsForeignPlayer)body+="\n\n[해외 진출]\n"+_session.Overseas.PlayerSummary(player,_session.Calendar.CurrentDate);
             var futuresRecord = _session.League.Futures.ForYear(_session.Calendar.CurrentDate.Year)?.Record(player);
             body += "\n\n[퓨처스리그 기록] " + FuturesRecordSummary(futuresRecord) + "\n최근 60일 감독 평가: " + _session.League.Futures.FormLabel(player, _session.Calendar.CurrentDate);
             var currentPostseason = _session.League.Current.Postseason;
@@ -2183,7 +2190,10 @@ namespace BaseballDynasty
             DrawScoutStars(dialog.transform, rating.Current, .22f, .76f, .48f, .83f);
             TradeLabel(dialog.transform, "잠재력", 20, _muted, .51f, .76f, .65f, .83f);
             DrawScoutStars(dialog.transform, rating.Potential, .65f, .76f, .94f, .83f);
-            TradeLabel(dialog.transform, "스카우터 추정 · 실제 능력과 다를 수 있음", 18, _muted, .06f, .72f, .94f, .76f);
+            TradeLabel(dialog.transform, "스카우터 추정 · 실제 능력과 다를 수 있음", 18, _muted, .06f, .72f, .68f, .76f);
+            if(!player.IsForeignPlayer)
+                RuntimeUI.Button(dialog.transform,"해외 진출",_panel2,_white,new Vector2(.72f,.72f),new Vector2(.94f,.76f),Vector2.zero,Vector2.zero,
+                    ()=>ShowOverseasDetail(player,_session.Overseas.Active(player),RememberModalScroll(()=>ShowPlayerDetail(player,returnToList))));
 
             var report = RuntimeUI.ScrollArea(dialog.transform, "PlayerReport", new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.715f),
                 Vector2.zero, Vector2.zero, Mathf.Max(820f, body.Split('\n').Sum(line => Mathf.Max(1, Mathf.CeilToInt(line.Length / 46f))) * 30f));

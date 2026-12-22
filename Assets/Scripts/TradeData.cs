@@ -174,7 +174,7 @@ namespace BaseballDynasty
         {
             var distinct = new HashSet<PlayerData>();
             foreach (var p in players)
-                if (p == null || p.ContractYears <= 0 || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || date < p.TradeBlockedUntil || !distinct.Add(p) ||
+                if (p == null || p.ContractYears <= 0 || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || p.PostingNegotiation || date < p.TradeBlockedUntil || !distinct.Add(p) ||
                     (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return false;
             return true;
         }

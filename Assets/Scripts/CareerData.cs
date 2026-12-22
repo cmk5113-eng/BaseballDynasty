@@ -146,7 +146,7 @@ namespace BaseballDynasty
         // 계약 만료 후 호출된다. 해당 시즌 연봉·등록일수·성과급은 이미 결산된 상태다.
         public bool TryRetireFromRoster(PlayerData p, RosterData roster, int clubId, LeagueSimulation league, DateTime date)
         {
-            if (p.ContractYears > 0 || !RetirementDecision(p, league, date, false)) return false;
+            if (p.ContractYears > 0 || p.PostingNegotiation || !RetirementDecision(p, league, date, false)) return false;
             // 최소 뎁스를 지키되 44세 이상 계약 만료 선수는 은퇴를 보장한다.
             var remaining = RosterManagement.Players(roster).Where(x => x != p && !x.Retired && x.DraftEntrySeason <= date.Year + 1).ToList();
             if (p.Age < 44 && (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)) return false;
@@ -245,6 +245,7 @@ namespace BaseballDynasty
             foreach (var c in session.FreeAgents.Candidates) employed.Add(c.Player);
             foreach (var c in session.Tryouts.Candidates) employed.Add(c.Player);
             foreach (var c in session.ForeignMarket.Candidates) employed.Add(c.Player);
+            foreach(var c in session.Overseas.Cases.Where(x=>x.Away))employed.Add(c.Player);
             foreach (var p in KnownPlayers(league).Where(p => !p.Retired && !employed.Contains(p)).ToList())
             {
                 if (session.Rivals.LastRelease(p)?.Date == date) continue;

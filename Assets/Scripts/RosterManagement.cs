@@ -82,6 +82,8 @@ namespace BaseballDynasty
 
         public static void CreditRegistrationSeason(PlayerData p, int year)
         {
+            OverseasRules.EnsureService(p);
+            int priorService=p.ServiceSeasons;
             int days = p.RegistrationSeason == year ? p.RegistrationDays : 0;
             p.LastSeasonRegistrationDays = days;
             if (days >= RegistrationDaysPerSeason) p.ServiceSeasons++;
@@ -102,6 +104,7 @@ namespace BaseballDynasty
                 p.ServiceCarryDays = 0;
                 p.ServiceSeasons++;
             }
+            p.PostingServiceSeasons+=Math.Max(0,p.ServiceSeasons-priorService);
             p.RegistrationDays = 0;
             p.RegistrationSeason = year + 1;
         }
@@ -397,6 +400,7 @@ namespace BaseballDynasty
         private string RenewalInputProblem(PlayerData p, float salary, float bonus, DateTime date)
         {
             if (!Owns(p) || p.RenewalPendingSeason <= 0) return "현재 연봉협상 대상이 아닙니다.";
+            if(p.PostingNegotiation)return "해외 계약 협상 종료 후 재계약할 수 있습니다.";
             if (p.IsForeignPlayer && !FAMarket.IsOpen(date)) return "외국인 재계약은 개막 전까지 체결해야 합니다.";
             if (p.RenewalPendingSeason < date.Year || p.RenewalPendingSeason > date.Year + (date.Month == 12 ? 1 : 0))
                 return "현재 협상 가능한 시즌이 아닙니다.";
@@ -553,6 +557,7 @@ namespace BaseballDynasty
         public string CanRelease(PlayerData p, DateTime date)
         {
             if (!Owns(p)) return "현재 소속 선수가 아닙니다.";
+            if(p.PostingNegotiation)return "해외 계약 협상 중에는 방출할 수 없습니다.";
             if (p.IsForeignPlayer && p.RenewalPendingSeason > 0) return null;
             if (MilitaryRules.IsServing(p, date) || p.FACompensationReserved) return "군 복무 또는 FA 보상 대기 선수는 방출할 수 없습니다.";
             var remaining = Players(_own).Where(x => x != p).ToList();

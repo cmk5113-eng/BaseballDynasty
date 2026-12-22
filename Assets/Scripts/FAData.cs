@@ -567,9 +567,15 @@ namespace BaseballDynasty
             }
         }
 
+        public void RestoreReturnedCandidate(FACandidate c)
+        {
+            if(c==null||c.Player==null||c.Player.Retired||Candidates.Any(x=>x.Player==c.Player))return;
+            Candidates.Add(c);DeclaredCount=Math.Max(DeclaredCount,Candidates.Count);
+        }
+
         public static int ProtectionLimit(FACandidate c) => c.Grade == "A" ? 20 : c.Grade == "B" ? 25 : 0;
         public List<PlayerData> ProtectionPool(TradeClub club = null)
-            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && !p.Retired && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && !MilitaryRules.IsServing(p) && !p.FACompensationReserved && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
+            => Players(Roster(club)).Where(p => !p.IsForeignPlayer && !p.Retired && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && !MilitaryRules.IsServing(p) && !p.FACompensationReserved && !p.PostingNegotiation && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
                 .OrderByDescending(ProtectionValue).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
 
         private static float ProtectionValue(PlayerData p)
@@ -786,6 +792,7 @@ namespace BaseballDynasty
             }
             var p = c.Player;
             if (p.FAContractsSigned == 0) p.FirstFAGrade = c.Grade;
+            OverseasRules.EnsureService(p);
             p.FAContractsSigned++;
             p.ServiceSeasons = 0;
             p.ServiceCarryDays = 0;

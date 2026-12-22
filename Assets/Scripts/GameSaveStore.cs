@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 34;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == FormatVersion;
+        public const int FormatVersion = 35;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -43,7 +43,7 @@ namespace BaseballDynasty
             if (session == null || session.Calendar == null || session.Roster == null || session.Finance == null ||
                 session.Finance.Budget == null || session.Staff == null || session.League == null || session.Trades == null || session.Injuries == null ||
                 session.Business == null || session.Facilities == null || session.RosterManagement == null || session.RosterManagement.Development == null || session.RosterManagement.SalaryNegotiations == null ||
-                session.Draft == null || session.FreeAgents == null || session.FreeAgents.PendingCompensations == null || session.Tryouts == null || session.Tryouts.Supply == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null || session.Scouting == null || session.Delegation == null || session.International == null || session.Owner == null || !session.Owner.IsValid() || session.Tutorial == null || !session.Tutorial.IsValid() ||
+                session.Draft == null || session.FreeAgents == null || session.FreeAgents.PendingCompensations == null || session.Tryouts == null || session.Tryouts.Supply == null || session.ForeignMarket == null || session.Career == null || session.Rivals == null || session.Clubhouse == null || session.Newsroom == null || session.Board == null || session.Scouting == null || session.Delegation == null || session.International == null || session.Overseas == null || session.Owner == null || !session.Owner.IsValid() || session.Tutorial == null || !session.Tutorial.IsValid() ||
                 string.IsNullOrWhiteSpace(session.ClubName) || session.League.Clubs.Count != 10 ||
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
@@ -84,6 +84,7 @@ namespace BaseballDynasty
             for (int i = 0; i < session.League.Seasons.Count; i++)
                 if (session.League.Seasons[i].Year != session.League.Futures.Seasons[i].Year)
                     throw new InvalidDataException("1군과 2군 시즌이 일치하지 않습니다.");
+            if(!session.Overseas.Valid(session))throw new InvalidDataException("해외 진출 선수 소속 정보가 일치하지 않습니다.");
             if (session.Calendar.CurrentDate != session.Injuries.Cursor || session.Calendar.CurrentDate != session.Facilities.CurrentDate ||
                 session.Calendar.CurrentDate != session.Business.Cursor)
                 throw new InvalidDataException("일정 정산이 끝난 다음 저장할 수 있습니다.");
@@ -126,6 +127,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV31ForTest(GameSession session) => EncodeVersion(session, 31);
         public static byte[] EncodeV32ForTest(GameSession session) => EncodeVersion(session, 32);
         public static byte[] EncodeV33ForTest(GameSession session) => EncodeVersion(session, 33);
+        public static byte[] EncodeV34ForTest(GameSession session) => EncodeVersion(session, 34);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {

@@ -41,6 +41,7 @@ namespace BaseballDynasty
         {
             var date = s.Calendar.CurrentDate;
             var limit = s.Calendar.GetNextTurn().Date;
+            var overseas=s.Overseas.NextBoundary(date);if(overseas.HasValue&&overseas.Value<limit)limit=overseas.Value;
             var season = s.League.Current;
             var next = season.OwnGames.Where(g => !g.Played && g.Date >= date).Select(g => (DateTime?)g.Date).Min();
             var playoff = season.Postseason?.NextGameDate;
@@ -63,7 +64,11 @@ namespace BaseballDynasty
             if (s == null) throw new ArgumentNullException(nameof(s));
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
+            if(target.Date<=previousDate)throw new ArgumentOutOfRangeException(nameof(target));
+            s.Overseas.Prepare(s,previousDate);
             var scheduled = s.Calendar.GetNextTurn();
+            var overseasBoundary=s.Overseas.NextBoundary(previousDate);
+            if(overseasBoundary.HasValue&&target>overseasBoundary.Value)target=overseasBoundary.Value;
             var planned = s.Calendar.GetTurnThrough(target);
             bool managementBoundary = planned.Date == scheduled.Date;
             string militarySummary = MilitaryRules.Advance(s, previousDate, true);
@@ -98,6 +103,7 @@ namespace BaseballDynasty
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
             string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
+            faSummary+=s.Overseas.Advance(s,previousDate,milestone.Date);
             string draftSummary = s.Draft.Advance(milestone.Date, s.Tryouts);
             var completedSeason = s.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)

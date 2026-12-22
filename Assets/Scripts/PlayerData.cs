@@ -327,6 +327,8 @@ namespace BaseballDynasty
 
         // FA 인정연수 및 계약 이력 (정규시즌 등록일수 시스템 전까지 연 단위로 관리)
         public int ServiceSeasons;
+        public int PostingServiceSeasons = -1; // lifetime credited KBO seasons, not reset by FA
+        public bool PostingNegotiation;
         public bool IsCollegeGraduate;
         public int FAContractsSigned;
         public string FirstFAGrade = "";

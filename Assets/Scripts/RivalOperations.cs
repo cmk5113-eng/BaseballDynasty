@@ -230,7 +230,7 @@ namespace BaseballDynasty
         // Called only after the player's current contract and prior-season obligations have expired.
         public bool TryNonRenewal(PlayerData p, TradeClub club, int clubId, LeagueSimulation league, DateTime date, TryoutMarket tryouts)
         {
-            if (club == null || clubId <= 0 || p.ContractYears > 0 || p.Retired || p.DraftEntrySeason > date.Year) return false;
+            if (club == null || clubId <= 0 || p.ContractYears > 0 || p.Retired || p.PostingNegotiation || p.DraftEntrySeason > date.Year) return false;
             var roster = Players(club).ToList();
             if (roster.Count < 46 || roster.Count(x => x.IsPitcher == p.IsPitcher) < 20) return false;
             if (Moves.Count(m => m.Date == date && m.ClubId == clubId && m.Kind == "재계약 포기") >= 6) return false;
