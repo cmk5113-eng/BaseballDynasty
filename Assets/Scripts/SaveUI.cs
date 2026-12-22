@@ -94,6 +94,7 @@ namespace BaseballDynasty
                 string detail = data.Valid ? data.OwnerName + " / " + data.Difficulty + " / " + data.GameDate.ToString("yyyy.MM.dd") +
                     " / 현금 " + FormatMoney(data.CashEok) + "\n저장 " + data.SavedUtc.ToLocalTime().ToString("yyyy.MM.dd HH:mm") :
                     data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일정 진행 및 드래프트 지명 후 자동 저장" : "새 수동 저장 가능");
+                if (data.Valid && DynastyEnding.IsComplete(data.GameDate)) detail += "  ·  100년 완료";
                 if (data.Valid && data.Version < GameSaveStore.FormatVersion) detail += "  ·  이전 버전(복원 시 변환)";
                 if (backup.Valid) detail += "  ·  백업 " + backup.GameDate.ToString("yyyy.MM.dd");
                 TradeLabel(card.transform, detail, 19, _muted, 0.025f, 0.05f, 0.59f, 0.56f);
@@ -164,6 +165,7 @@ namespace BaseballDynasty
             // 모든 검사 후에만 기존 세션을 교체한다.
             _session = loaded;
             ResetSessionNavigation();
+            if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(); return; }
             if (_session.Draft.InProgress) ShowDraftMarket();
             else ShowHome();
             ShowModal("불러오기 완료", _session.ClubName + " / " + FormatDate(_session.Calendar.CurrentDate) +

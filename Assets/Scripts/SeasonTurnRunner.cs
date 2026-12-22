@@ -40,7 +40,8 @@ namespace BaseballDynasty
         public static DateTime NextGameTurnDate(GameSession s)
         {
             var date = s.Calendar.CurrentDate;
-            var limit = s.Calendar.GetNextTurn().Date;
+            if (DynastyEnding.IsComplete(s)) return date;
+            var limit = DynastyEnding.ClampTarget(s.Calendar.GetNextTurn().Date);
             var overseas=s.Overseas.NextBoundary(date);if(overseas.HasValue&&overseas.Value<limit)limit=overseas.Value;
             var season = s.League.Current;
             var next = season.OwnGames.Where(g => !g.Played && g.Date >= date).Select(g => (DateTime?)g.Date).Min();
@@ -62,6 +63,8 @@ namespace BaseballDynasty
         public static SeasonTurnResult Advance(GameSession s, DateTime target)
         {
             if (s == null) throw new ArgumentNullException(nameof(s));
+            if (DynastyEnding.IsComplete(s)) throw new InvalidOperationException("100년의 구단 운영이 종료되었습니다.");
+            target = DynastyEnding.ClampTarget(target);
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
             if(target.Date<=previousDate)throw new ArgumentOutOfRangeException(nameof(target));
@@ -78,7 +81,8 @@ namespace BaseballDynasty
             s.Board.Ensure(s, previousDate);
             s.Clubhouse.CaptureRosters(s, previousDate);
             var milestone = s.Calendar.AdvanceThrough(planned.Date);
-            var leagueReport = s.League.Advance(previousDate, milestone.Date);
+            bool finalTurn = DynastyEnding.IsComplete(s);
+            var leagueReport = s.League.Advance(previousDate, milestone.Date, !finalTurn);
             var optionReminder = new DateTime(milestone.Date.Year,11,20);
             if(previousDate<optionReminder && milestone.Date>=optionReminder)
             {
@@ -103,18 +107,26 @@ namespace BaseballDynasty
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
             string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
-            faSummary+=s.Overseas.Advance(s,previousDate,milestone.Date);
-            string draftSummary = s.Draft.Advance(milestone.Date, s.Tryouts);
+            faSummary+=s.Overseas.Advance(s,previousDate,milestone.Date,!finalTurn);
+            string draftSummary = finalTurn ? "" : s.Draft.Advance(milestone.Date, s.Tryouts);
             var completedSeason = s.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)
                 s.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
             string careerSummary = s.Career.ProcessSeasonEnd(s, milestone.Date);
-            string rivalSummary = s.Rivals.Advance(s, milestone.Date);
+            string rivalSummary = finalTurn ? "" : s.Rivals.Advance(s, milestone.Date);
             s.RosterManagement.ReviewAll(milestone.Date);
             s.Clubhouse.CaptureRosters(s, milestone.Date);
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
-            string boardSummary = s.Board.Advance(s, previousDate, milestone.Date);
-            string delegationSummary = s.Delegation.Advance(s);
+            string boardSummary = s.Board.Advance(s, previousDate, milestone.Date, !finalTurn);
+            string delegationSummary = finalTurn ? "" : s.Delegation.Advance(s);
+            if (finalTurn)
+            {
+                var legacy = DynastyEnding.Summarize(s);
+                s.Newsroom.Publish(milestone.Date, NewsCategory.Club, s.ClubName + ", 100년의 역사 완성",
+                    DynastyEnding.StartYear + "년부터 " + DynastyEnding.LastYear + "년까지의 구단 운영이 마무리되었습니다. " +
+                    "한국시리즈 우승 " + legacy.Championships + "회 · 정규시즌 " + legacy.Wins + "승 " + legacy.Losses + "패 " + legacy.Ties + "무. " +
+                    "선수는 떠나도 역사는 남는다.", 0, true);
+            }
             var result = new SeasonTurnResult
             {
                 PreviousDate = previousDate,

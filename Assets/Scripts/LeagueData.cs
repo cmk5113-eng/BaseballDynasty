@@ -358,7 +358,7 @@ namespace BaseballDynasty
         public LeagueSeason LastCompleted => Seasons.LastOrDefault(s => s.Complete);
         // Past games use their immutable environment snapshot; previews never advance random state.
         public GameEnvironment EnvironmentFor(BallGame game) => game.Environment ?? (game.Played ? null : ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures));
-        public LeagueAdvanceReport Advance(DateTime from, DateTime to)
+        public LeagueAdvanceReport Advance(DateTime from, DateTime to, bool startNextSeason = true)
         {
             var report = new LeagueAdvanceReport { From = from, To = to };
             PlayerPopularity.InitializeRosters(this);
@@ -412,7 +412,7 @@ namespace BaseballDynasty
                         report.AwardsPublished = true;
                     }
                 }
-                if (Current.Year >= to.Year || !Current.Complete || Current.Postseason == null || !Current.Postseason.Complete) break;
+                if (!startNextSeason || Current.Year >= to.Year || !Current.Complete || Current.Postseason == null || !Current.Postseason.Complete) break;
                 Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
                 Futures.StartSeason(Current.Year);
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear(); _lastGame.Clear();

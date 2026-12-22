@@ -22,6 +22,9 @@ public static class BaseballDynastyLongRunTest
     [MenuItem("Baseball Dynasty/Tests/Long Run - 10 Seasons")]
     public static void RunTenSeasons() => Run(DifficultyRules.Normal, 10);
 
+    [MenuItem("Baseball Dynasty/Tests/Long Run - 100 Seasons (Very Slow)")]
+    public static void RunHundredSeasons() => Run(DifficultyRules.Normal, DynastyEnding.Years);
+
     [MenuItem("Baseball Dynasty/Tests/Long Run - All Difficulties (5 Seasons Each)")]
     public static void RunAllDifficulties()
     {
@@ -66,11 +69,14 @@ public static class BaseballDynastyLongRunTest
                 Check(result.PreviousDate == from && result.Milestone.Date == date && date > from && date <= end, "Calendar did not advance correctly");
                 if (s.Draft.InProgress) s.Draft.DelegateRemaining(65);
                 Check(!s.Draft.InProgress, "Delegated draft did not finish");
+                if (!DynastyEnding.IsComplete(s))
+                {
                 if (date.Month <= 3 || date.Month == 12) s.RosterManagement.AutoRenewAll(date);
                 // Pending rights can be signed on a later turn if cash or roster capacity improves.
                 foreach (var pick in s.Draft.History.Where(p => p.IsOwn && p.Status == DraftPickStatus.Pending).ToList())
                     if (s.Draft.ReviewContract(pick, pick.AskingBonusEok, 50, date) == null)
                         Check(s.Draft.SignOwn(pick, pick.AskingBonusEok, 50, date) == null, "Validated rookie contract was rejected");
+                }
                 AuditLive(s);
 
                 if (date.Year == from.Year) continue;
@@ -115,6 +121,13 @@ public static class BaseballDynastyLongRunTest
                 Debug.Log("Long-run " + difficulty + ": " + year + " audited; " + bytes.Length + " compressed bytes.");
             }
             Check(completed == years, "Not all requested seasons completed");
+            if (years == DynastyEnding.Years)
+            {
+                Check(DynastyEnding.IsComplete(s) && s.League.Seasons.Count == DynastyEnding.Years, "100-year ending did not persist");
+                bool blocked = false;
+                try { SeasonTurnRunner.Advance(s); } catch (InvalidOperationException) { blocked = true; }
+                Check(blocked, "Completed campaign could still advance after load");
+            }
             status = warnings == 0 ? "PASS" : "PASS WITH WARNINGS";
         }
         catch (OperationCanceledException)
@@ -143,8 +156,9 @@ public static class BaseballDynastyLongRunTest
     {
         var date = s.Calendar.CurrentDate;
         Check(s.League.Clubs.Count == 10 && s.Trades.Clubs.Count == 9, "Invalid league size");
-        Check(s.League.Current.Year == date.Year && s.League.Futures.Current.Year == date.Year &&
-            s.League.Seasons.Count == date.Year - FirstYear + 1 && s.League.Futures.Seasons.Count == s.League.Seasons.Count, "Season/calendar mismatch");
+        int activeYear = DynastyEnding.IsComplete(s) ? DynastyEnding.LastYear : date.Year;
+        Check(s.League.Current.Year == activeYear && s.League.Futures.Current.Year == activeYear &&
+            s.League.Seasons.Count == activeYear - FirstYear + 1 && s.League.Futures.Seasons.Count == s.League.Seasons.Count, "Season/calendar mismatch");
         Check(s.Business.Cursor == date && s.Injuries.Cursor == date && s.Facilities.CurrentDate == date, "Subsystem date mismatch");
         Check(ReferenceEquals(s.League.Clubs[0].Roster, s.Roster), "Owner roster reference mismatch");
         var active = new HashSet<PlayerData>();

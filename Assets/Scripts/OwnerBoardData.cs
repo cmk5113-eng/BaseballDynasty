@@ -246,7 +246,7 @@ namespace BaseballDynasty
         }
 
         // Execute after all league and monthly finance settlement, before autosave.
-        public string Advance(GameSession s, DateTime from, DateTime date)
+        public string Advance(GameSession s, DateTime from, DateTime date, bool startNextYear = true)
         {
             if (Current == null) { StartYear(s, from, false); LastAdvance = from.Date; }
             if (date.Date <= LastAdvance) return "";
@@ -264,9 +264,9 @@ namespace BaseballDynasty
                     var reviewed = RecordReview(s, m, boundary, quarter, final);
                     messages.Add(year + "년 " + (final ? "연간" : quarter + "분기") + " 평가 " + Grade(reviewed.Score) + " · 신임 " + Trust.ToString("0"));
                 }
-                if (final && Current.Year < boundary.Year) StartYear(s, boundary, false);
+                if (startNextYear && final && Current.Year < boundary.Year) StartYear(s, boundary, false);
             }
-            if (Current.Year != date.Year) StartYear(s, date, true);
+            if (startNextYear && Current.Year != date.Year) StartYear(s, date, true);
             if (date.Month >= 3) Current.PlanLocked = true;
             LastAdvance = date.Date;
             return messages.Count == 0 ? "" : "\n\n모기업 보고: " + string.Join(" / ", messages);

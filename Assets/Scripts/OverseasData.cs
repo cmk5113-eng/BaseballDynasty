@@ -403,7 +403,7 @@ namespace BaseballDynasty
 
         // Called after year-end domestic FA/option/cap settlement and before
         // retirement/AI operations. No extra simulation of foreign games.
-        public string Advance(GameSession s,DateTime from,DateTime date)
+        public string Advance(GameSession s,DateTime from,DateTime date,bool scoutNew = true)
         {
             int initial=Cases.Count;int pending=Cases.Count(x=>x.Pending);
             AdvanceReturns(s,date);
@@ -413,8 +413,7 @@ namespace BaseballDynasty
                 else if(date>OverseasRules.Closing(c.Offseason)||!Owned(s,c.OriginClubId,c.Player))
                     Fail(s,c,date,OverseasStatus.Cancelled,"신청 기한 경과 또는 소속 변경");
             }
-            ScoutPostings(s,date);
-            ScoutFreeAgents(s,date);
+            if(scoutNew) { ScoutPostings(s,date); ScoutFreeAgents(s,date); }
             if(Cases.Count==initial&&pending==Cases.Count(x=>x.Pending)&&OwnPending==0)return "";
             return "\n\n해외 진출: 구단 승인 대기 "+OwnPending+"건 / 우리 구단 협상 "+
                 Cases.Count(x=>x.OriginClubId==0&&x.Status==OverseasStatus.Negotiating)+"건 / 이적료 누적 "+TotalIncome(0).ToString("N2")+"억";

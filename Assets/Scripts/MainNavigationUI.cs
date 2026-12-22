@@ -51,6 +51,11 @@ namespace BaseballDynasty
         private void OpenMainSection(MainSection section)
         {
             if (_session == null) return;
+            if (DynastyEnding.IsComplete(_session) && (section == MainSection.Club || section == MainSection.Roster || section == MainSection.Search))
+            {
+                ShowHome();
+                return;
+            }
             switch (section)
             {
                 case MainSection.News: _newsFilter = 0; _newsPage = 0; ShowNews(); break;
@@ -127,6 +132,8 @@ namespace BaseballDynasty
                     section == active ? _session.ClubColor : Color.clear, section == active ? _white : _muted,
                     new Vector2(.055f, y), new Vector2(.945f, y + .052f), Vector2.zero, Vector2.zero,
                     () => OpenMainSection(section));
+                if (DynastyEnding.IsComplete(_session) && (section == MainSection.Club || section == MainSection.Roster || section == MainSection.Search))
+                    button.interactable = false;
                 var label = button.GetComponentInChildren<Text>();
                 label.fontSize = 24; label.alignment = TextAnchor.MiddleLeft;
                 label.rectTransform.offsetMin = new Vector2(18, 0);

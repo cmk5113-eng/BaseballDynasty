@@ -153,7 +153,7 @@ namespace BaseballDynasty
         public string HomeCity = "서울";
         public string Difficulty = "보통";
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
-        public readonly SeasonCalendar Calendar = new(2027);
+        public readonly SeasonCalendar Calendar = new(DynastyEnding.StartYear);
         public readonly RosterData Roster;
         public readonly FinanceData Finance = new();
         public readonly StaffData Staff = StaffGenerator.Generate();
@@ -2271,6 +2271,7 @@ namespace BaseballDynasty
 
         private void PresentTurn(SeasonTurnResult turn, string saveMessage, bool showSummary = true)
         {
+            if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(saveMessage); return; }
             var previousDate = turn.PreviousDate;
             var milestone = turn.Milestone;
             var leagueReport = turn.LeagueReport;

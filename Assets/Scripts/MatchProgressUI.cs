@@ -53,20 +53,27 @@ namespace BaseballDynasty
 
         private void DrawAdvanceButtons(Transform parent)
         {
+            if (DynastyEnding.IsComplete(_session))
+            {
+                ProgressButton(parent, "엔딩 다시보기", _session.ClubColor, .805f, .16f, .990f, .84f, () => ShowDynastyEnding(), 21);
+                return;
+            }
             ProgressButton(parent, "일반진행 ▶", _session.ClubColor, .805f, .16f, .903f, .84f, AdvanceSchedule, 21);
             ProgressButton(parent, "빠른진행", _panel2, .910f, .16f, .990f, .84f, OpenQuickCalendar, 20);
         }
 
         private void DrawAdvanceDate(Transform parent, float left, float right)
         {
-            var b = ProgressButton(parent, FormatDate(_session.Calendar.CurrentDate) + " ▾",
+            bool ended = DynastyEnding.IsComplete(_session);
+            var b = ProgressButton(parent, FormatDate(_session.Calendar.CurrentDate) + (ended ? " · 종료" : " ▾"),
                 _panel2, left + .006f, .16f, right - .006f, .84f, OpenQuickCalendar, 21);
             b.gameObject.name = "AdvanceCalendar";
+            b.interactable = !ended;
         }
 
         private bool CanAdvance()
         {
-            if (_session == null || _progressBusy) return false;
+            if (_session == null || _progressBusy || DynastyEnding.IsComplete(_session)) return false;
             if (!_session.Draft.InProgress) return true;
             ShowDraftMarket();
             ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
@@ -244,7 +251,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(root, month.ToString("yyyy년 M월"), 32, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.19f, .80f), new Vector2(.81f, .89f), Vector2.zero, Vector2.zero);
             ProgressButton(root, "▶", _panel2, .82f, .80f, .95f, .89f,
-                () => DrawQuickCalendar(month.AddMonths(1), selected)).interactable = month.Year < 9998;
+                () => DrawQuickCalendar(month.AddMonths(1), selected)).interactable = month < new DateTime(DynastyEnding.EndDate.Year, DynastyEnding.EndDate.Month, 1);
             string[] weekdays = { "일", "월", "화", "수", "목", "금", "토" };
             const float width = .90f / 7f;
             for (int col = 0; col < 7; col++)
@@ -259,8 +266,8 @@ namespace BaseballDynasty
                 DateTime date = month.AddDays(day - 1);
                 int slot = offset + day - 1, col = slot % 7, row = slot / 7;
                 float x = .05f + col * width, top = .74f - row * .082f;
-                string mark = date == today ? "오늘" : events.ContainsKey(date) ? "일정" : own.Contains(date) ? "경기" : "";
-                bool enabled = date > today;
+                string mark = date == today ? "오늘" : date == DynastyEnding.EndDate ? "엔딩" : events.ContainsKey(date) ? "일정" : own.Contains(date) ? "경기" : "";
+                bool enabled = date > today && date <= DynastyEnding.EndDate;
                 var b = ProgressButton(root, day + (mark == "" ? "" : "\n" + mark),
                     date == selected ? _session.ClubColor : _panel2, x + .003f, top - .076f, x + width - .003f, top,
                     () => DrawQuickCalendar(month, date), 21);
@@ -281,6 +288,7 @@ namespace BaseballDynasty
 
         private IEnumerator QuickAdvance(DateTime target)
         {
+            target = DynastyEnding.ClampTarget(target);
             var start = _session.Calendar.CurrentDate;
             var before = new HashSet<BallGame>(CompletedOwnGames());
             CloseModal();
@@ -308,7 +316,7 @@ namespace BaseballDynasty
             // Run one bounded turn per frame. Keep the scene responsive and
             // allow stopping after the last fully committed game/event boundary.
             yield return null;
-            while (!_cancelQuick && !_session.Draft.InProgress && _session.Calendar.CurrentDate < target)
+            while (!_cancelQuick && !_session.Draft.InProgress && !DynastyEnding.IsComplete(_session) && _session.Calendar.CurrentDate < target)
             {
                 try
                 {
@@ -328,6 +336,7 @@ namespace BaseballDynasty
             }
             var end = _session.Calendar.CurrentDate;
             string saveMessage = end > start ? AutoSaveReport() : "";
+            if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(saveMessage); yield break; }
             var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
             int wins = played.Count(g => g.ResultFor(0) > 0), losses = played.Count(g => g.ResultFor(0) < 0);
             string reason = _session.Draft.InProgress ? "드래프트 지명이 필요해 여기서 중단했습니다." :

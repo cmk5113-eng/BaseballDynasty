@@ -41,6 +41,7 @@ namespace BaseballDynasty
 
         private void DrawDashboard()
         {
+            if (DynastyEnding.IsComplete(_session)) { DrawDynastyArchive(); return; }
             var date = _session.Calendar.CurrentDate;
             _session.Newsroom.Synchronize(_session, date);
             _session.Board.Ensure(_session, date);
