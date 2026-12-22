@@ -70,10 +70,18 @@ namespace BaseballDynasty
             Label(article.Headline.Substring(JoiningCeremony.Prefix.Length), 58, _white,
                 .06f, .75f, .94f, .88f, true);
 
+            var uniform = article.JoiningUniform;
+            bool hasUniform = uniform != null && uniform.IsValid();
+            if (hasUniform)
+            {
+                DrawUniformJersey(dialog.transform, uniform.Design, true, uniform.PlayerName, uniform.JerseyNumber,
+                    .035f,.245f,.41f,.705f);
+                Label("입단 당시 홈 유니폼", 21, gold, .045f,.17f,.40f,.24f);
+            }
             string body = (article.Body ?? "") + (saveReport ?? "");
             var content = RuntimeUI.ScrollArea(dialog.transform, "JoiningCeremonyDetails",
-                new Vector2(.055f, .16f), new Vector2(.945f, .70f), Vector2.zero, Vector2.zero,
-                Mathf.Max(420f, (body.Length / 39f + body.Count(c => c == '\n') + 2) * 33f));
+                new Vector2(hasUniform ? .43f : .055f, .16f), new Vector2(.945f, .70f), Vector2.zero, Vector2.zero,
+                Mathf.Max(420f, (body.Length / (hasUniform ? 24f : 39f) + body.Count(c => c == '\n') + 2) * 33f));
             RuntimeUI.Label(content, body, 25, _white, TextAnchor.UpperLeft, FontStyle.Normal,
                 new Vector2(.025f, 0), new Vector2(.975f, 1), new Vector2(0, 10), new Vector2(0, -12));
 

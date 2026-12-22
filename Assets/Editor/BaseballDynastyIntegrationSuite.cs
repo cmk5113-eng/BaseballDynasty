@@ -54,6 +54,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Tutorial", BaseballDynastyTutorialSmokeTest.Run),
             ("Venue", BaseballDynastyVenueSmokeTest.Run),
             ("Management lifecycle", BaseballDynastyManagementIntegrationTest.Run),
+            ("Uniform design and save migration", BaseballDynastyUniformSmokeTest.Run),
             ("Save file integrity", BaseballDynastySaveFileIntegrityTest.Run),
             ("Alpha UI and resume", BaseballDynastyAlphaSmokeTest.Run),
         };

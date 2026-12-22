@@ -178,6 +178,7 @@ namespace BaseballDynasty
         public OverseasData Overseas = new();
         public OwnerProfile Owner = new();
         public TutorialProgress Tutorial = new();
+        public UniformSet Uniforms; // null = current club defaults
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
         public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
@@ -789,7 +790,9 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
 
             RuntimeUI.Label(main.transform, "구단 현황", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.035f, 0.88f), new Vector2(0.40f, 0.97f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.88f), new Vector2(0.26f, 0.97f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(main.transform, "유니폼 디자인", _panel2, _white,
+                new Vector2(.275f,.885f), new Vector2(.46f,.96f), Vector2.zero, Vector2.zero, () => ShowUniformCenter());
             RuntimeUI.Button(main.transform, "선수단 분위기", _panel2, _white,
                 new Vector2(0.48f, 0.885f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero, OpenClubhouseCenter);
             RuntimeUI.Button(main.transform, "구단 역사 / 통산 기록", _session.ClubColor, _white,
@@ -2186,7 +2189,11 @@ namespace BaseballDynasty
             DrawScoutStars(dialog.transform, rating.Current, .22f, .76f, .48f, .83f);
             TradeLabel(dialog.transform, "잠재력", 20, _muted, .51f, .76f, .65f, .83f);
             DrawScoutStars(dialog.transform, rating.Potential, .65f, .76f, .94f, .83f);
-            TradeLabel(dialog.transform, "스카우터 추정 · 실제 능력과 다를 수 있음", 18, _muted, .06f, .72f, .68f, .76f);
+            TradeLabel(dialog.transform, "스카우터 추정 · 실제 능력과 다를 수 있음", 18, _muted, .06f, .72f, .48f, .76f);
+            var uniformClub = _session.League.Clubs.FirstOrDefault(c => RosterManagement.Players(c.Roster).Contains(player));
+            if (uniformClub != null)
+                RuntimeUI.Button(dialog.transform,"유니폼",_panel2,_white,new Vector2(.50f,.72f),new Vector2(.70f,.76f),Vector2.zero,Vector2.zero,
+                    ()=>ShowPlayerUniform(player,uniformClub.Id,false,RememberModalScroll(()=>ShowPlayerDetail(player,returnToList))));
             if(!player.IsForeignPlayer)
                 RuntimeUI.Button(dialog.transform,"해외 진출",_panel2,_white,new Vector2(.72f,.72f),new Vector2(.94f,.76f),Vector2.zero,Vector2.zero,
                     ()=>ShowOverseasDetail(player,_session.Overseas.Active(player),RememberModalScroll(()=>ShowPlayerDetail(player,returnToList))));

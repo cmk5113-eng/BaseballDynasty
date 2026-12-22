@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 36;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == FormatVersion;
+        public const int FormatVersion = 37;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -48,6 +48,7 @@ namespace BaseballDynasty
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
                 throw new InvalidDataException("구단 운영 데이터가 누락되었습니다.");
+            if (session.Uniforms != null && !session.Uniforms.IsValid()) throw new InvalidDataException("유니폼 디자인 데이터가 유효하지 않습니다.");
             if (float.IsNaN(session.Finance.CashEok) || float.IsInfinity(session.Finance.CashEok) ||
                 session.Trades.Clubs.Any(c => float.IsNaN(c.CashEok) || float.IsInfinity(c.CashEok)))
                 throw new InvalidDataException("구단 현금 데이터가 유효하지 않습니다.");
@@ -129,6 +130,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV33ForTest(GameSession session) => EncodeVersion(session, 33);
         public static byte[] EncodeV34ForTest(GameSession session) => EncodeVersion(session, 34);
         public static byte[] EncodeV35ForTest(GameSession session) => EncodeVersion(session, 35);
+        public static byte[] EncodeV36ForTest(GameSession session) => EncodeVersion(session, 36);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {

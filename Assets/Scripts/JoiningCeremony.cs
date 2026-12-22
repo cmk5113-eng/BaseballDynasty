@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
-    // A ceremony is an immutable snapshot in the existing saved newsroom. No new save fields.
+    // A ceremony stores the original contract text and a copy of the entry-day uniform.
     public static class JoiningCeremony
     {
         public const string Prefix = "입단식 · ";
@@ -38,7 +38,9 @@ namespace BaseballDynasty
                 "영입 경로  |  " + route + "\n" + terms + "\n\n" +
                 "선수의 첫인사\n“" + greeting + "”\n\n" +
                 "당신의 모든 걸음에 우리가 함께하겠습니다. 함께 새로운 역사를 써 내려갑시다.";
-            return session.Newsroom.Publish(date, NewsCategory.Event, Prefix + number + player.Name, body, 0, true, player: player);
+            var article = session.Newsroom.Publish(date, NewsCategory.Event, Prefix + number + player.Name, body, 0, true, player: player);
+            article.JoiningUniform = UniformCatalog.Capture(session, player);
+            return article;
         }
     }
 }

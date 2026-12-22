@@ -16,6 +16,7 @@ namespace BaseballDynasty
         public bool Read, Internal, OwnRelated;
         public BallGame Game;
         public PlayerData Player;
+        public UniformSnapshot JoiningUniform;
     }
 
     public sealed class NewsChoice
