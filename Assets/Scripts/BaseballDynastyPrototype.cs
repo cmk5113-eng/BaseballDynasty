@@ -2147,6 +2147,7 @@ namespace BaseballDynasty
                 "\n병역: " + MilitaryRules.Label(player) +
                 (player.IsForeignPlayer ? "" : "  ·  FA 인정 " + player.ServiceSeasons + "/" + FAMarket.RequiredService(player) + "년" + "\n대표팀 FA 잔여 포상 " + player.NationalFAPoints + "일") +
                 (player.DraftEntrySeason > 0 ? "\n" + player.DraftEntrySeason + " 드래프트 " + player.DraftRound + "R / " + player.DraftOverall + "순위" : "") +
+                (string.IsNullOrEmpty(player.FamilySummary) ? "" : "\n\n[야구인 가족]\n" + player.FamilySummary) +
                 "\n\n[현재 능력]\n" + abilityText +
                 "\n\n[멘탈]\n" + player.Mental + " / 100" +
                 "\n\n[스킬]\n" + skillText +

@@ -58,6 +58,75 @@ public static class BaseballDynastyRookieSmokeTest
         var loaded = GameSaveStore.Decode(GameSaveStore.Encode(s));
         Check(Signature(loaded.Draft) == Signature(s.Draft), "Save preserves generated players");
         Check(loaded.Draft.Prospects[0].ObservationLevel == 1, "Save preserves observation");
+        LegacyFamilyMarket();
         Debug.Log("Rookie generation smoke test passed.");
+    }
+
+    private static void FinishDraft(DraftMarket draft)
+    {
+        draft.Start(DraftMarket.EventDate(draft.ClassYear - 1));
+        while (draft.IsOwnTurn) draft.PassOwn();
+        Check(draft.Complete, "Draft completion for family test");
+    }
+
+    private static void LegacyFamilyMarket()
+    {
+        var s = new GameSession();
+        var date = s.Calendar.CurrentDate;
+        int nextClass = s.Draft.ClassYear + 1;
+        var fathers = RosterManagement.Players(s.Roster).Where(p => !p.IsForeignPlayer &&
+            p.DraftEntrySeason <= date.Year).Take(4).ToArray();
+        Check(fathers.Length == 4, "Legacy fixture");
+        for (int index = 0; index < fathers.Length; index++)
+        {
+            var father = fathers[index];
+            father.Age = 44;
+            father.ContractYears = 0;
+            father.PostingNegotiation = false;
+            father.Titles.Clear();
+            // Choose a deterministic eligible draw, without exposing a forced-production code path.
+            bool selected = false;
+            for (int seed = 1; seed < 10000; seed++)
+            {
+                father.Appearance = AppearanceRules.Generate(seed + index * 10000);
+                if (DraftMarket.LegacySonDraw(father, nextClass) < DraftMarket.LegacySonAnnualChance)
+                { selected = true; break; }
+            }
+            Check(selected, "Legacy draw fixture");
+            Check(s.Career.TryRetireFromRoster(father, s.Roster, 0, s.League, date, s), "Retire legacy fixture");
+            if (index < 3) s.Career.HallOfFame.Add(new HallInduction
+                { Player = father, Date = date, Achievement = "테스트 레전드" });
+        }
+
+        FinishDraft(s.Draft);
+        s.Draft.Advance(new DateTime(nextClass - 1, 1, 1), s.Tryouts, s);
+        var children = s.Draft.Prospects.Where(c => c.Player.LegacyFather != null).Select(c => c.Player).ToList();
+        Check(s.Draft.Prospects.Count == DraftMarket.ProspectCount &&
+            s.Draft.Prospects.Select(c => c.Player.Name).Distinct().Count() == DraftMarket.ProspectCount, "Legacy class size and names");
+        Check(children.Count == DraftMarket.AnnualLegacySonLimit && children.All(p => !p.IsCollegeGraduate && p.Age == 19 &&
+            p.LegacyFather != fathers[3] && p.LegacyFather.LegacySon == p && p.LegacyDraftClassYear == nextClass &&
+            p.Name[0] == p.LegacyFather.Name[0] && p.Name != p.LegacyFather.Name &&
+            p.PotentialOverall >= Ability(p) && p.PotentialOverall <= 98 &&
+            p.Appearance != p.LegacyFather.Appearance && p.Appearance.Eyes == p.LegacyFather.Appearance.Eyes &&
+            p.Appearance.Nose == p.LegacyFather.Appearance.Nose && p.Appearance.IsValid()), "Legacy eligibility, age, identity and inheritance");
+        Check(s.Newsroom.Articles.Count(a => a.Headline.Contains("레전드의 아들")) == children.Count, "Legacy draft news");
+
+        var saved = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        foreach (var c in saved.Draft.Prospects.Where(c => c.Player.LegacyFather != null))
+        {
+            var son = c.Player;
+            Check(son.LegacyFather.LegacySon == son && saved.Career.Retirement(son.LegacyFather) != null &&
+                !string.IsNullOrEmpty(son.LegacyFatherAchievement), "Legacy family reference roundtrip");
+        }
+        Check(saved.Draft.Prospects.Count(c => c.Player.LegacyFather != null) == children.Count, "Legacy family save count");
+        var old = GameSaveStore.Decode(GameSaveStore.EncodeV39ForTest(s), 39);
+        Check(old.Draft.Prospects.All(c => c.Player.LegacyFather == null) &&
+            old.Career.Retirements.All(r => r.Player.LegacySon == null), "v39 migration");
+
+        FinishDraft(s.Draft);
+        s.Draft.Advance(new DateTime(nextClass, 1, 1), s.Tryouts, s);
+        Check(children.All(p => p.LegacyFather.LegacySon == p) &&
+            !s.Draft.Prospects.Any(c => children.Any(p => p.LegacyFather == c.Player.LegacyFather)),
+            "No duplicate son in later classes");
     }
 }

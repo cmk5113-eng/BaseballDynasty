@@ -62,7 +62,7 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "국내 선수단", DraftMarket.DomesticCount(_session.Roster) + " / 68명",
                 "현금 " + FormatMoney(_session.Finance.CashEok), 0.746f, 0.71f, 0.965f, 0.82f);
 
-            string[] filters = { "전체", "투수", "야수" };
+            string[] filters = { "전체", "투수", "야수", "2세 선수" };
             for (int i = 0; i < filters.Length; i++)
             {
                 int filter = i;
@@ -71,23 +71,31 @@ namespace BaseballDynasty
                     new Vector2(x, 0.638f), new Vector2(x + 0.11f, 0.692f), Vector2.zero, Vector2.zero,
                     () => { _draftFilter = filter; ShowDraftMarket(); });
             }
-            TradeLabel(main.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억" + " / 최대 2회", 19, _muted, 0.415f, 0.64f, 0.715f, 0.692f);
+            TradeLabel(main.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억 / 2회", 16, _muted, 0.52f, 0.64f, 0.715f, 0.692f);
             var header = RuntimeUI.Panel(main.transform, "DraftHeader", _panel2,
                 new Vector2(0.035f, 0.578f), new Vector2(0.715f, 0.627f), Vector2.zero, Vector2.zero);
             TradeLabel(header.transform, "순위 / 선수", 18, _muted, 0.025f, 0, 0.28f, 1, true);
             TradeLabel(header.transform, "출신 / 나이", 18, _muted, 0.29f, 0, 0.50f, 1, true);
             TradeLabel(header.transform, "아마추어 성적", 18, _muted, 0.51f, 0, 0.79f, 1, true);
             TradeLabel(header.transform, "현재 / 잠재", 18, _muted, 0.80f, 0, 0.98f, 1, true);
-            var prospects = draft.Prospects.FindAll(c => _draftFilter == 0 || (_draftFilter == 1 ? c.Player.IsPitcher : !c.Player.IsPitcher));
+            var prospects = draft.Prospects.FindAll(c => _draftFilter == 0 ||
+                (_draftFilter == 1 && c.Player.IsPitcher) || (_draftFilter == 2 && !c.Player.IsPitcher) ||
+                (_draftFilter == 3 && c.Player.LegacyFather != null));
             var content = RuntimeUI.ScrollArea(main.transform, "ProspectList",
                 new Vector2(0.035f, 0.035f), new Vector2(0.715f, 0.57f), Vector2.zero, Vector2.zero, Mathf.Max(450f, prospects.Count * 64f));
+            if (prospects.Count == 0)
+                TradeLabel(content, _draftFilter == 3 ? "올해 남아 있는 야구인 2세 유망주가 없습니다." : "해당 유망주가 없습니다.",
+                    22, _muted, .03f,.83f,.97f,.98f);
             for (int i = 0; i < prospects.Count; i++)
             {
                 var c = prospects[i];
                 float y = -i * 64f;
                 var row = RuntimeUI.Button(content, "", i % 2 == 0 ? _panel : _panel2, _white,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y), () => ShowDraftProspect(c));
-                TradeLabel(row.transform, c.PublicRank + "  " + c.Player.Name + "  " + c.Player.PrimaryPosition, 20, _white, 0.025f, 0, 0.28f, 1, true);
+                var father = c.Player.LegacyFather;
+                TradeLabel(row.transform, c.PublicRank + "  " + c.Player.Name + "  " + c.Player.PrimaryPosition +
+                    (father == null ? "" : "\n" + father.Name + "의 아들"), father == null ? 20 : 17,
+                    father == null ? _white : _green, 0.025f, 0, 0.28f, 1, true);
                 TradeLabel(row.transform, c.School + " / " + c.Player.Age, 18, _muted, 0.29f, 0, 0.50f, 1);
                 TradeLabel(row.transform, c.AmateurStats, 17, _muted, 0.51f, 0, 0.79f, 1);
                 var rating = draft.StarRating(c, DraftScoutEvaluation);
@@ -136,16 +144,23 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "ProspectDetail", _panel,
                 new Vector2(0.20f, 0.13f), new Vector2(0.80f, 0.87f), Vector2.zero, Vector2.zero);
             TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Player.PrimaryPosition, 38, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
-            DrawCandidatePortrait(dialog.transform,c.Player,.05f,.59f,.26f,.88f);
+            var father = c.Player.LegacyFather;
+            DrawCandidatePortrait(dialog.transform,c.Player,.05f,father == null ? .59f : .65f,.26f,.88f);
+            if (father != null)
+                RuntimeUI.Button(dialog.transform, "부친 커리어", _panel2, _white,
+                    new Vector2(.05f,.585f), new Vector2(.26f,.645f),Vector2.zero,Vector2.zero,
+                    () => ShowCareerPlayer(father, false, () => ShowDraftProspect(c)));
             TradeLabel(dialog.transform, "공개 순위 " + c.PublicRank + "위  ·  " + c.School + " (" + c.Education + ")  ·  " +
                 c.Player.Age + "세  ·  " + c.Player.HandednessLabel, 24, _muted, 0.29f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, "아마추어 시즌 성적", 24, _white, 0.29f, 0.70f, 0.95f, 0.79f, true);
+            TradeLabel(dialog.transform, father == null ? "아마추어 시즌 성적" : "야구인 2세 · " + father.Name + "의 아들",
+                24, father == null ? _white : _green, 0.29f, 0.70f, 0.95f, 0.79f, true);
             TradeLabel(dialog.transform, c.AmateurStats, 30, _white, 0.29f, 0.60f, 0.95f, 0.70f);
             var rating = draft.StarRating(c, DraftScoutEvaluation);
             StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력은 비공개", .05f, .42f, .32f, .57f);
             StarCard(dialog.transform, "잠재력 추정", rating.Potential, "성장 상한의 추정치", .365f, .42f, .635f, .57f);
             AddMetricCard(dialog.transform, "평가 신뢰도", draft.Confidence(c, DraftScoutEvaluation), "관찰 " + c.ObservationLevel + "/2", 0.68f, 0.42f, 0.95f, 0.57f);
-            TradeLabel(dialog.transform, draft.DetailedGrades(c, DraftScoutEvaluation) + "\n특수능력: " + c.Player.SpecialSkillText +
+            TradeLabel(dialog.transform, (father == null ? "" : c.Player.FamilySummary + "\n") +
+                draft.DetailedGrades(c, DraftScoutEvaluation) + "\n특수능력: " + c.Player.SpecialSkillText +
                 "\n\n추정치는 스카우트 능력과 관찰 횟수에 따라 실제 능력과 차이가 있습니다.", 22, _muted, 0.05f, 0.16f, 0.95f, 0.39f);
             var observe = RuntimeUI.Button(dialog.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억", _panel2, _white,
                 new Vector2(0.05f, 0.045f), new Vector2(0.37f, 0.13f), Vector2.zero, Vector2.zero, () =>
@@ -194,7 +209,8 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, pick.ClassYear + "  " + pick.Round + "R / " + pick.Overall + "번",
                     20, _muted, 0.02f, 0, 0.18f, 1, true);
                 TradeLabel(row.transform, draft.ClubName(pick.Club, _session.ClubName), 20, _muted, 0.19f, 0, 0.37f, 1);
-                TradeLabel(row.transform, pick.Prospect == null ? "패스" : pick.Prospect.Player.Name + "  " + pick.Prospect.Player.PrimaryPosition,
+                TradeLabel(row.transform, pick.Prospect == null ? "패스" : pick.Prospect.Player.Name + "  " + pick.Prospect.Player.PrimaryPosition +
+                    (pick.Prospect.Player.LegacyFather == null ? "" : " (2세)"),
                     22, _white, 0.38f, 0, 0.59f, 1, true);
                 TradeLabel(row.transform, pick.Status == DraftPickStatus.Signed ? "계약금 " + DraftBonus(pick.PaidBonusEok) :
                     pick.Status == DraftPickStatus.Pending ? "희망 " + DraftBonus(pick.AskingBonusEok) : pick.StatusLabel, 20, _muted, 0.60f, 0, 0.79f, 1);

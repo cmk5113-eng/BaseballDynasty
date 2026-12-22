@@ -109,7 +109,7 @@ namespace BaseballDynasty
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
             string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
             faSummary+=s.Overseas.Advance(s,previousDate,milestone.Date,!finalTurn);
-            string draftSummary = finalTurn ? "" : s.Draft.Advance(milestone.Date, s.Tryouts);
+            string draftSummary = finalTurn ? "" : s.Draft.Advance(milestone.Date, s.Tryouts, s);
             var completedSeason = s.League.LastCompleted;
             if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)
                 s.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));

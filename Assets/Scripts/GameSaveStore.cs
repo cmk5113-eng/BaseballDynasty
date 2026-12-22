@@ -21,8 +21,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 39;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == FormatVersion;
+        public const int FormatVersion = 40;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -133,6 +133,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV36ForTest(GameSession session) => EncodeVersion(session, 36);
         public static byte[] EncodeV37ForTest(GameSession session) => EncodeVersion(session, 37);
         public static byte[] EncodeV38ForTest(GameSession session) => EncodeVersion(session, 38);
+        public static byte[] EncodeV39ForTest(GameSession session) => EncodeVersion(session, 39);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version)
         {

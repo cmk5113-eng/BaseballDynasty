@@ -500,6 +500,15 @@ namespace BaseballDynasty
         public PlayerAmbitionState Ambition;
         public PlayerContractDetails ContractDetails;
         public List<PlayerTitleRecord> Titles = new();
+        // Persistent family links, including undrafted sons. Historical identities are shared, never cloned.
+        public PlayerData LegacyFather, LegacySon;
+        public int LegacyDraftClassYear;
+        public string LegacyFatherAchievement;
+        public string FamilySummary =>
+            (LegacyFather == null ? "" : "부친: " + LegacyFather.Name + " (" + LegacyFather.PrimaryPosition + ")" +
+                (string.IsNullOrEmpty(LegacyFatherAchievement) ? "" : " · " + LegacyFatherAchievement)) +
+            (LegacySon == null ? "" : (LegacyFather == null ? "" : "\n") + "아들: " + LegacySon.Name +
+                " · " + LegacySon.LegacyDraftClassYear + "년 신인 드래프트");
         public string Name;
         public int Age;
         public PlayerType Type;

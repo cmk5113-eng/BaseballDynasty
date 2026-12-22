@@ -78,7 +78,93 @@ namespace BaseballDynasty
             (p.Stuff + p.Control + p.Velocity + p.Stamina) / 4f :
             (p.Contact + p.Power + p.Discipline + p.Athleticism) / 4f;
 
-        private void Generate(int year)
+        public const int AnnualLegacySonLimit = 2;
+        public const double LegacySonAnnualChance = 0.08;
+
+        // The father must plausibly have a high-school graduate and already have earned
+        // a legendary career. Use a separate stable stream so reloading won't reroll the family.
+        public static double LegacySonDraw(PlayerData father, int classYear) =>
+            new GameRandom(unchecked(GameRandom.StableHash(father.Name) * 397 +
+                AppearanceRules.Ensure(father).Seed + classYear * 1039)).NextDouble();
+
+        private static string LegacyAchievement(GameSession session, PlayerData father)
+        {
+            var hall = session.Career.Induction(father);
+            if (hall != null) return "명예의 전당 · " + hall.Achievement;
+            var honor = session.Career.JerseyHonors.FirstOrDefault(h => h.Player == father);
+            if (honor != null) return "영구결번 #" + honor.Number;
+            var title = father.Titles?.FirstOrDefault(t => t.Id != null && t.Id.StartsWith("legend:", StringComparison.Ordinal));
+            if (title != null) return title.Name;
+            var merit = CareerData.HallAchievement(CareerData.Totals(session.League, father));
+            return merit == null ? null : "통산 " + merit;
+        }
+
+        private static Queue<(PlayerData Father, string Achievement)> LegacyFathers(GameSession session, int classYear)
+        {
+            var result = new List<(PlayerData Father, string Achievement, double Draw)>();
+            if (session == null || session.League == null) return new Queue<(PlayerData, string)>();
+            int year = classYear - 1;
+            var retired = session.Career.Retirements.Where(r => r.Player != null && r.Date.Year <= year)
+                .GroupBy(r => r.Player).ToDictionary(g => g.Key, g => g.First());
+            var players = session.League.Clubs.SelectMany(c => Players(c.Roster)).Concat(retired.Keys).Distinct();
+            foreach (var p in players)
+            {
+                if (p.IsForeignPlayer || p.LegacySon != null || string.IsNullOrEmpty(p.Name) ||
+                    p.Name[0] < '가' || p.Name[0] > '힣') continue;
+                int age = retired.TryGetValue(p, out var retirement) ? retirement.Age + year - retirement.Date.Year : p.Age;
+                if (age < 39 || age > 58) continue;
+                double draw = LegacySonDraw(p, classYear);
+                if (draw >= LegacySonAnnualChance) continue;
+                string achievement = LegacyAchievement(session, p);
+                if (!string.IsNullOrEmpty(achievement)) result.Add((p, achievement, draw));
+            }
+            return new Queue<(PlayerData, string)>(result.OrderBy(x => x.Draw).ThenBy(x => x.Father.Name, StringComparer.Ordinal)
+                .Take(AnnualLegacySonLimit).Select(x => (x.Father, x.Achievement)));
+        }
+
+        private static string LegacyName(PlayerData father, string[] given, HashSet<string> usedNames, GameRandom rng)
+        {
+            string family = father.Name.Substring(0, 1);
+            int start = rng.Next(given.Length);
+            for (int i = 0; i < given.Length; i++)
+            {
+                string name = family + given[(start + i) % given.Length];
+                if (name != father.Name && usedNames.Add(name)) return name;
+            }
+            // Reserve additional given names outside the ordinary cohort pool.
+            foreach (string extra in new[] { "도윤", "서준", "지호", "서진" })
+            {
+                string name = family + extra;
+                if (name != father.Name && usedNames.Add(name)) return name;
+            }
+            throw new InvalidOperationException("2세 선수 이름 생성 실패");
+        }
+
+        private static void InheritTool(PlayerData son, PlayerData father, GameRandom rng)
+        {
+            if (son.IsPitcher != father.IsPitcher) return;
+            var tools = father.IsPitcher ? new[] { father.Stuff, father.Control, father.Velocity, father.Stamina } :
+                new[] { father.Contact, father.Power, father.Discipline, father.Athleticism };
+            int best = Array.IndexOf(tools, tools.Max());
+            int boost = rng.Next(4, 10);
+            if (son.IsPitcher)
+            {
+                if (best == 0) son.Stuff = Clamp(son.Stuff + boost, 35, 96);
+                else if (best == 1) son.Control = Clamp(son.Control + boost, 35, 96);
+                else if (best == 2) son.Velocity = Clamp(son.Velocity + boost, 35, 96);
+                else son.Stamina = Clamp(son.Stamina + boost, 35, 96);
+                son.PitchSkills[0] = "포심 " + son.GetGrade(son.Stuff);
+            }
+            else
+            {
+                if (best == 0) son.Contact = Clamp(son.Contact + boost, 35, 96);
+                else if (best == 1) son.Power = Clamp(son.Power + boost, 35, 96);
+                else if (best == 2) son.Discipline = Clamp(son.Discipline + boost, 35, 96);
+                else son.Athleticism = Clamp(son.Athleticism + boost, 35, 96);
+            }
+        }
+
+        private void Generate(int year, GameSession session = null)
         {
             ClassYear = year;
             Started = false;
@@ -112,11 +198,22 @@ namespace BaseballDynasty
                 int j = rng.Next(i + 1);
                 string swap = names[i]; names[i] = names[j]; names[j] = swap;
             }
+            var legacy = LegacyFathers(session, year);
+            var usedNames = new HashSet<string>(names.Take(ProspectCount));
             var publicScores = new Dictionary<DraftProspect, float>();
             for (int i = 0; i < ProspectCount; i++)
             {
                 bool isCollege = rng.NextDouble() < collegeShare;
                 bool pitcher = rng.NextDouble() < pitcherShare;
+                PlayerData father = null;
+                string achievement = null;
+                GameRandom familyRng = null;
+                if (!isCollege && legacy.Count > 0)
+                {
+                    (father, achievement) = legacy.Dequeue();
+                    familyRng = new GameRandom(unchecked(AppearanceRules.Ensure(father).Seed * 31 + year * 479 + i));
+                    if (familyRng.NextDouble() < 0.70) pitcher = father.IsPitcher;
+                }
                 // Rare franchise talent, high-upside starters, regulars and depth prospects.
                 // Ceiling is sampled first, then readiness; an advanced college player
                 // need not have a high ceiling, and a raw high-school player can be elite.
@@ -127,6 +224,8 @@ namespace BaseballDynasty
                 int ceiling = tier < elite ? rng.Next(88, 99) :
                     tier < highTier ? rng.Next(78, 88) :
                     tier < regular ? rng.Next(68, 78) : rng.Next(52, 68);
+                // A modest family-background advantage, not guaranteed elite ability.
+                if (father != null) ceiling = Clamp(ceiling + familyRng.Next(3, 13), 52, 98);
                 int gap = rng.Next(isCollege ? 5 : 12, isCollege ? 22 : 34);
                 if (rng.NextDouble() < 0.13) gap -= 5; // polished prospects
                 int baseline = Clamp(ceiling - gap, 38, 76);
@@ -170,9 +269,27 @@ namespace BaseballDynasty
                     p.Athleticism = RookieSkill(rng, baseline, archetype, 3);
                 }
                 p.PositionSkills.Add(p.PrimaryPosition + " A");
+                if (father != null)
+                {
+                    usedNames.Remove(p.Name);
+                    p.Name = LegacyName(father, given, usedNames, familyRng);
+                    p.LegacyFather = father;
+                    p.LegacyFatherAchievement = achievement;
+                    p.LegacyDraftClassYear = year;
+                    father.LegacySon = p;
+                    InheritTool(p, father, familyRng);
+                }
                 p.PotentialOverall = Math.Max(ceiling, (int)Math.Ceiling(Ability(p)));
                 PlayerSkillRules.Assign(p);
-                AppearanceRules.Ensure(p, unchecked(year * 1009 + i));
+                var face = AppearanceRules.Ensure(p, unchecked(year * 1009 + i));
+                if (father != null)
+                {
+                    var parentFace = AppearanceRules.Ensure(father);
+                    face.Eyes = parentFace.Eyes;
+                    face.Nose = parentFace.Nose;
+                    if (familyRng.NextDouble() < 0.55) face.Face = parentFace.Face;
+                    if (familyRng.NextDouble() < 0.55) face.Skin = parentFace.Skin;
+                }
                 // Amateur results reflect current skills, opposition and small-sample noise,
                 // not the hidden career ceiling.
                 float apparent = Ability(p) + rng.Next(-14, 15) - (isCollege ? 4 : 0);
@@ -216,6 +333,7 @@ namespace BaseballDynasty
             int college = Prospects.Count(c => c.Player.IsCollegeGraduate);
             int top = Prospects.Count(c => c.PublicRank <= 20);
             return "잔여 " + Prospects.Count + "명 / 공개 상위 20위 중 " + top + "명\n" +
+                "야구인 2세 " + Prospects.Count(c => c.Player.LegacyFather != null) + "명\n" +
                 "투수 " + pitchers + "명 / 야수 " + (Prospects.Count - pitchers) + "명\n" +
                 "고교 " + (Prospects.Count - college) + "명 / 대학 " + college + "명\n\n" +
                 "잠재력 추정 등급\n" + string.Join("  ", Enumerable.Range(1, 10).Reverse()
@@ -280,7 +398,7 @@ namespace BaseballDynasty
             AutoUntilOwnTurn();
         }
 
-        public string Advance(DateTime date, TryoutMarket tryouts = null)
+        public string Advance(DateTime date, TryoutMarket tryouts = null, GameSession session = null)
         {
             int exited = tryouts?.Supply.Advance(tryouts, date) ?? 0;
             int expired = 0, entrants = 0;
@@ -302,7 +420,20 @@ namespace BaseballDynasty
             if (date.Year + 1 > ClassYear && Complete)
             {
                 if (tryouts != null) entrants += tryouts.Supply.ImportUndrafted(tryouts, Prospects, ClassYear, date);
-                Generate(date.Year + 1);
+                Generate(date.Year + 1, session);
+                if (session != null)
+                    foreach (var prospect in Prospects.Where(c => c.Player.LegacyFather != null))
+                    {
+                        var son = prospect.Player;
+                        var father = son.LegacyFather;
+                        // Prospect abilities remain in the draft scouting UI, not in a direct full-profile link.
+                        session.Newsroom.Publish(date, NewsCategory.Market, "레전드의 아들 " + son.Name + ", 신인 드래프트 도전",
+                            father.Name + "(" + father.PrimaryPosition + ", " + son.LegacyFatherAchievement + ")의 아들 " +
+                            son.Name + "이 " + prospect.School + " 출신 " + son.PrimaryPosition + " 유망주로 " +
+                            ClassYear + "년 신인 드래프트 대상에 포함됐다. 아버지의 뒤를 이을지 야구계의 관심이 모인다.",
+                            own: session.Career.Retirement(father)?.LastClubId == 0 || Players(session.Roster).Contains(father) ||
+                                CareerData.Totals(session.League, father, 0).Played);
+                    }
             }
             if (date == EventDate(ClassYear - 1)) Start(date);
             return (expired > 0 ? "\n\n신인 미계약 " + expired + "명 교섭권 만료" : "") +
@@ -423,7 +554,9 @@ namespace BaseballDynasty
             JoiningCeremony.Record(_finance.DifficultySession, pick.Prospect.Player, date, "신인 드래프트",
                 pick.ClassYear + "년 입단 · " + pick.Round + "라운드 전체 " + pick.Overall + "순위\n" +
                 "첫 계약 1년 · 연봉 " + JoiningCeremony.Money(RookieSalaryEok) + "\n계약금 " + JoiningCeremony.Money(pick.PaidBonusEok),
-                "꿈꾸던 프로 선수가 되었습니다. 이 유니폼이 자랑스러울 수 있도록 매일 성장하겠습니다.");
+                pick.Prospect.Player.LegacyFather == null ?
+                    "꿈꾸던 프로 선수가 되었습니다. 이 유니폼이 자랑스러울 수 있도록 매일 성장하겠습니다." :
+                    "아버지처럼 사랑받는 선수가 되고 싶습니다. 이제는 제 이름으로 이 팀의 역사를 쓰겠습니다.");
             return null;
         }
 
