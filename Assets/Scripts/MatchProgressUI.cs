@@ -160,11 +160,15 @@ namespace BaseballDynasty
 
             var board = RuntimeUI.Panel(root, "ReplayScore", _panel2, new Vector2(.045f, .56f), new Vector2(.955f, .81f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(board.transform, LeagueName(game.Away) + "\n원정", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.02f, .05f), new Vector2(.31f, .95f), Vector2.zero, Vector2.zero);
+                new Vector2(.02f, .38f), new Vector2(.31f, .95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(board.transform,"선발  "+MatchStarterLabel(game,false),23,_green,TextAnchor.MiddleCenter,FontStyle.Bold,
+                new Vector2(.02f,.05f),new Vector2(.31f,.36f),Vector2.zero,Vector2.zero);
             RuntimeUI.Label(board.transform, replay.Score(false) + "  :  " + replay.Score(true), 60, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.31f, .05f), new Vector2(.69f, .95f), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(board.transform, LeagueName(game.Home) + "\n홈", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.69f, .05f), new Vector2(.98f, .95f), Vector2.zero, Vector2.zero);
+                new Vector2(.69f, .38f), new Vector2(.98f, .95f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Label(board.transform,"선발  "+MatchStarterLabel(game,true),23,_green,TextAnchor.MiddleCenter,FontStyle.Bold,
+                new Vector2(.69f,.05f),new Vector2(.98f,.36f),Vector2.zero,Vector2.zero);
 
             if (!game.Forfeit && replay.TotalInnings > 0)
             {

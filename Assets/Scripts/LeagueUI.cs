@@ -218,10 +218,10 @@ namespace BaseballDynasty
                 played.Count(g => g.ResultFor(0) == 0) + "무" : played.Count + " / " + games.Count + "경기";
             TradeLabel(parent, summary, 22, _green, .77f, .66f, .965f, .718f, true);
             string[] heads = _leagueOwnOnly
-                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수", "날씨" }
-                : new[] { "일자", "원정", "홈", "스코어", "결과", "안타", season.IsFutures ? "비고" : "관중", "수훈선수", "날씨" };
-            float[] bounds = _leagueOwnOnly ? new[] { 0, .085f, .255f, .32f, .42f, .49f, .57f, .71f, .86f, 1f }
-                : new[] { 0, .08f, .215f, .35f, .45f, .53f, .61f, .74f, .86f, 1f };
+                ? new[] { "일자", "상대 구단", "구분", "스코어", "결과", "안타", "우리 선발", "상대 선발", "수훈선수" }
+                : new[] { "일자", "원정", "홈", "스코어", "결과", "안타", "원정 선발", "홈 선발", "수훈선수" };
+            float[] bounds = _leagueOwnOnly ? new[] { 0, .073f, .235f, .30f, .40f, .47f, .55f, .70f, .85f, 1f }
+                : new[] { 0, .07f, .20f, .33f, .42f, .49f, .56f, .705f, .85f, 1f };
             const int pageSize = 45;
             int pages = Math.Max(1, (games.Count + pageSize - 1) / pageSize);
             _leagueSchedulePage = Mathf.Clamp(_leagueSchedulePage, 0, pages - 1);
@@ -239,16 +239,23 @@ namespace BaseballDynasty
                 var g = games[i]; bool home = g.Home.Id == 0;
                 bool own = g.Involves(0);
                 string score = g.Played ? (_leagueOwnOnly && home ? g.HomeRuns + " : " + g.AwayRuns : g.AwayRuns + " : " + g.HomeRuns) : "예정";
+                if(g.Forfeit) score += " 몰수";
                 string result = !g.Played ? "-" : _leagueOwnOnly
                     ? (g.ResultFor(0) > 0 ? "승" : g.ResultFor(0) < 0 ? "패" : "무")
                     : (g.HomeRuns == g.AwayRuns ? "무" : g.HomeRuns > g.AwayRuns ? "홈 승" : "원정 승");
                 string[] values = { g.Date.ToString("MM.dd"), LeagueName(_leagueOwnOnly && home ? g.Away : _leagueOwnOnly ? g.Home : g.Away),
                     _leagueOwnOnly ? (home ? "홈" : "원정") : LeagueName(g.Home), score, result,
                     g.Played ? (_leagueOwnOnly && home ? g.HomeHits + " / " + g.AwayHits : g.AwayHits + " / " + g.HomeHits) : "-",
-                    g.IsFutures ? (g.Forfeit ? "몰수" : g.AwayInnings.Count > 9 ? "승부치기" : "-") : g.Business == null ? "-" : g.Business.Attendance.ToString("N0") + (g.Business.SoldOut ? " 매진" : ""), PlayerHonors.Match(g)?.Player.Name ?? "-", _session.League.EnvironmentFor(g)?.WeatherShort ?? "-" };
+                    MatchStarterLabel(g,_leagueOwnOnly && home), MatchStarterLabel(g,!(_leagueOwnOnly && home)), PlayerHonors.Match(g)?.Player.Name ?? "-" };
                 var row = LeagueRow(content, i, own && (!_leagueOwnOnly || (g.Played && g.ResultFor(0) > 0)), g.Played ? (Action)(() => ShowBoxScore(g)) : null);
                 LeagueColumns(row.transform, values, bounds);
             }
+        }
+
+        private string MatchStarterLabel(BallGame game,bool home)
+        {
+            var player=_session.League.GameStarter(game,home,_session.Calendar.CurrentDate);
+            return player==null?(game.Played?"-":"미정"):(game.Played?player.Name:player.Name+" (예상)");
         }
 
         private void DrawParkCenter(Transform parent, LeagueSeason season)

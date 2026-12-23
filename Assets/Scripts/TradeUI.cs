@@ -74,7 +74,7 @@ namespace BaseballDynasty
                 new Vector2(0.51f, 0.24f), new Vector2(0.965f, 0.82f), Vector2.zero, Vector2.zero);
 
             TradeLabel(left.transform, _session.ClubName, 27, _white, 0.04f, 0.87f, 0.96f, 0.98f, true);
-            TradeLabel(left.transform, "보낼 선수 선택  ·  1군 / 2군  ·  최대 3명", 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
+            TradeLabel(left.transform, "이름: 상세 보기  ·  선택: 최대 3명", 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
             RuntimeUI.Button(right.transform, "◀", _panel2, _white,
                 new Vector2(0.02f, 0.88f), new Vector2(0.11f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(-1));
             RuntimeUI.Button(right.transform, "▶", _panel2, _white,
@@ -82,7 +82,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(right.transform, club.Name + "  (" + (_tradeClubIndex + 1) + "/" + _session.Trades.Clubs.Count + ")",
                 24, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(0.12f, 0.88f), new Vector2(0.88f, 0.98f), Vector2.zero, Vector2.zero);
-            TradeLabel(right.transform, club.Strategy + " / 보강 희망: " + club.PriorityPosition + "  ·  받을 선수 선택",
+            TradeLabel(right.transform, club.Strategy + " / 보강 희망: " + club.PriorityPosition + "  ·  이름: 상세 보기",
                 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
 
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
@@ -155,7 +155,12 @@ namespace BaseballDynasty
             });
             string desc = (firstTeam ? "1군" : "2군") + "  " + player.Name + "  " + player.PrimaryPosition +
                 "  " + player.Age + "세  ·  " + player.SalaryLabel + " / " + player.ContractYears + "년";
-            TradeLabel(row.transform, desc, 19, _white, 0.025f, 0.50f, 0.82f, 0.99f, true);
+            // The name/details and selection are independent hit targets, including ineligible trade players.
+            var profile = RuntimeUI.Button(row.transform, desc, Color.clear, new Color(.65f,.83f,1f),
+                new Vector2(.025f,.50f),new Vector2(.82f,.99f),Vector2.zero,Vector2.zero,
+                () => ShowPlayerDetail(player, CloseModal, readOnly:true));
+            var profileText=profile.GetComponentInChildren<Text>();
+            profileText.fontSize=19; profileText.alignment=TextAnchor.MiddleLeft; profileText.raycastTarget=false;
             string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "FA 이적 후 1년간 트레이드 제한" :
                 rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
             TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);

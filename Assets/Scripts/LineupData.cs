@@ -39,6 +39,28 @@ namespace BaseballDynasty
         private ManagerPlan LineupPlan(LeagueClub club, DateTime date)
             => ManagerTactics.ForClub(club, _staff, false, club.Id == 0 ? Facilities?.AnalyticsPreparation(date) ?? 0f : 0f);
 
+        // Actual starters come from the immutable pitching lines, even after a trade or retirement.
+        // For future fixtures, only project each club's next game: later rotations depend on intervening games.
+        public PlayerData GameStarter(BallGame game, bool home, DateTime today)
+        {
+            if (game == null || game.Forfeit) return null;
+            if (game.Played) return (home ? game.HomePitchers : game.AwayPitchers).FirstOrDefault(p => p.Starts > 0)?.Player;
+            var season = game.IsFutures ? Futures.Current : Current;
+            var club = home ? game.Home : game.Away;
+            if (club == null || season == null || game.Date.Year != season.Year || game.Date.Date < today.Date) return null;
+            var schedule = season.Schedule.AsEnumerable();
+            var bracket = season.Postseason;
+            if (bracket != null)
+            {
+                if (bracket.NextTiebreaker != null) schedule = schedule.Append(bracket.NextTiebreaker);
+                if (bracket.Current?.NextGame != null) schedule = schedule.Append(bracket.Current.NextGame);
+            }
+            if (schedule.Any(g => !g.Played && g.Date.Date >= today.Date && g.Date < game.Date && g.Involves(club.Id))) return null;
+            var plan = ManagerTactics.ForClub(club, _staff, game.IsFutures,
+                club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f);
+            return Starter(club, game.Date, game.IsFutures, plan, true);
+        }
+
         public LineupSnapshot PreviewLineup(LeagueClub club, DateTime today)
         {
             // Only include actual scheduled fixtures; never manufacture a next opponent.

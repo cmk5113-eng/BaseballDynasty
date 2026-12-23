@@ -37,6 +37,12 @@ public static class BaseballDynastyLineupSmokeTest
         var away = league.PreviewLineup(game.Away, game.Date);
         var home = league.PreviewLineup(game.Home, game.Date);
         Check(away.Date == game.Date && home.Date == game.Date && away.Opponent == game.Home && home.Opponent == game.Away, "same matchup");
+        var beforeStarters = GameSaveStore.Encode(s);
+        Check(league.GameStarter(game,false,game.Date)==away.StartingPitcher && league.GameStarter(game,true,game.Date)==home.StartingPitcher,
+            "schedule next game matches lineup projection");
+        var later = league.Current.Schedule.First(g=>g.Date>game.Date && g.Involves(game.Home.Id));
+        Check(league.GameStarter(later,later.Home.Id==game.Home.Id,game.Date)==null,"later rotation is not invented");
+        Check(beforeStarters.SequenceEqual(GameSaveStore.Encode(s)),"starter preview is read-only");
         var simulate = typeof(LeagueSimulation).GetMethod("Simulate", BindingFlags.Instance | BindingFlags.NonPublic);
         Check(simulate != null, "simulation method");
         simulate.Invoke(league, new object[] { game, 11 });
@@ -52,6 +58,10 @@ public static class BaseballDynastyLineupSmokeTest
         }
         Compare(away, league.LatestActualLineup(game.Away, game.Date));
         Compare(home, league.LatestActualLineup(game.Home, game.Date));
+        Check(league.GameStarter(game,false,game.Date.AddDays(30))==game.AwayPitchers.First(p=>p.Starts>0).Player &&
+            league.GameStarter(game,true,game.Date.AddDays(30))==game.HomePitchers.First(p=>p.Starts>0).Player,
+            "played game keeps actual starters");
+        Check(league.GameStarter(new BallGame { Played=true,Forfeit=true },true,date)==null,"forfeit has no starter");
         Check(!league.LatestActualLineup(game.Home, game.Date.AddDays(-1)).HasGame, "no future actual results");
 
         var retired = home.Batters[0].Player;

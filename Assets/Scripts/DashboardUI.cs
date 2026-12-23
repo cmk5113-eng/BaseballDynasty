@@ -64,10 +64,9 @@ namespace BaseballDynasty
                 TradeLabel(nextCard.transform, next.Date.ToString("yyyy.MM.dd") + "  /  " + (next.Home.Id == 0 ? "홈" : "원정"),
                     24, _muted, .05f, .61f, .95f, .79f);
                 TradeLabel(nextCard.transform, "vs  " + Opponent(next), 40, _white, .05f, .35f, .95f, .61f, true);
-                var env=_session.League.EnvironmentFor(next);
-                TradeLabel(nextCard.transform, (next.PostseasonStage != -1 ? "포스트시즌" : "1군 경기") +
-                    (env==null?"":" · "+env.City+" "+env.WeatherShort+" / PF "+(env.EffectiveRuns*100f).ToString("0")), 22, _green,
-                    .05f, .20f, .95f, .35f);
+                bool ownHome=next.Home.Id==0;
+                TradeLabel(nextCard.transform,"선발  우리 "+MatchStarterLabel(next,ownHome)+"  /  상대 "+MatchStarterLabel(next,!ownHome),
+                    22,_green,.05f,.20f,.95f,.35f);
             }
             else
             {
