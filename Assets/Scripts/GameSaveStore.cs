@@ -135,17 +135,21 @@ namespace BaseballDynasty
         public static byte[] EncodeV38ForTest(GameSession session) => EncodeVersion(session, 38);
         public static byte[] EncodeV39ForTest(GameSession session) => EncodeVersion(session, 39);
 #endif
-        private static byte[] EncodeVersion(GameSession session, int version)
+        private static byte[] EncodeVersion(GameSession session, int version, bool fast = false)
         {
             ValidateSession(session);
             using var memory = new MemoryStream();
-            using (var zip = new GZipStream(memory, System.IO.Compression.CompressionLevel.Optimal, true))
-            using (var writer = new BinaryWriter(zip, Encoding, true))
+            // Buffer the graph's numerous small primitive writes before compression.
+            using (var zip = new GZipStream(memory, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true))
+            using (var buffer = new BufferedStream(zip, 64 * 1024))
+            using (var writer = new BinaryWriter(buffer, Encoding, true))
             {
                 writer.Write(version);
                 SessionGraph.Write(writer, session, version);
                 writer.Write(EndMarker);
             }
+            // Fast autosaves may be larger; preserve the original size limit and retry with optimal compression.
+            if (memory.Length > MaxPayload && fast) return EncodeVersion(session, version);
             if (memory.Length <= 0 || memory.Length > MaxPayload) throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
             return memory.ToArray();
         }
@@ -154,13 +158,15 @@ namespace BaseballDynasty
             if (payload == null || payload.Length <= 0 || payload.Length > MaxPayload) throw new InvalidDataException("저장 데이터 크기가 잘못되었습니다.");
             using var memory = new MemoryStream(payload, false);
             using var zip = new GZipStream(memory, CompressionMode.Decompress);
-            using var reader = new BinaryReader(zip, Encoding, true);
+            // Buffer reads too, including the final end-of-stream check.
+            using var buffer = new BufferedStream(zip, 64 * 1024);
+            using var reader = new BinaryReader(buffer, Encoding, true);
             int version = reader.ReadInt32();
             if (!Supported(version) || (expectedVersion != 0 && expectedVersion != version))
                 throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
             var session = SessionGraph.Read(reader, version);
             if (session?.Finance != null) session.Finance.DifficultySession = session;
-            if (reader.ReadInt32() != EndMarker || zip.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
+            if (reader.ReadInt32() != EndMarker || buffer.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
             if (version < 12) { session.RosterManagement.SalaryNegotiations = new SalaryNegotiationData(); session.RosterManagement.RenewalLeague = session.League; }
             if (version == 1) session.UpgradeLegacyCareer();
             if (version < 3) session.Rivals.Initialize(session.Calendar.CurrentDate);
@@ -289,7 +295,7 @@ namespace BaseballDynasty
             try
             {
                 string destination = SlotPath(slot, false, directory);
-                byte[] payload = Encode(session);
+                byte[] payload = EncodeVersion(session, FormatVersion, fast: slot == 0);
                 byte[] digest;
                 using (var sha = SHA256.Create()) digest = sha.ComputeHash(payload);
                 Directory.CreateDirectory(directory);

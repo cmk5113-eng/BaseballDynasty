@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
@@ -119,6 +120,8 @@ namespace BaseballDynasty
                 Vector2.zero, Vector2.zero, Mathf.Max(500f, pending.Count * 64f));
             if (pending.Count == 0)
                 TradeLabel(content, "현재 협상할 만료 계약이 없습니다.", 25, _muted, 0.025f, 0.83f, 0.95f, 1f);
+            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
+            int negotiation = RosterNegotiation;
             for (int i = 0; i < pending.Count; i++)
             {
                 var p = pending[i];
@@ -127,7 +130,7 @@ namespace BaseballDynasty
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y));
                 TradeLabel(row.transform, (p.IsForeignPlayer ? "[외국인] " : "") + p.Name + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
                 TradeLabel(row.transform, p.RenewalPendingSeason + "년 / " + (p.ContractYears <= 0 ? "미계약" : "연봉 협상"), 20, _muted, 0.40f, 0, 0.68f, 1);
-                var quote = management.RenewalQuote(p, RosterNegotiation);
+                var quote = management.RenewalQuote(p, negotiation, batch);
                 TradeLabel(row.transform, (p.IsForeignPlayer ? "희망 총액 " : "희망 ") + ExactEok(quote.AskingTotalEok), 18, _white, 0.65f, 0, 0.83f, 1);
                 var button = RuntimeUI.Button(row.transform, "협상", _session.ClubColor, _white,
                     new Vector2(0.84f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowPlayerRenewal(p, returnToList: RememberModalScroll(ShowRenewalList)));

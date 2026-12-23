@@ -396,6 +396,8 @@ namespace BaseballDynasty
         }
 
         public SalaryQuote RenewalQuote(PlayerData p, int negotiation) => SalaryNegotiations.Quote(p, RenewalLeague, negotiation);
+        internal SalaryQuote RenewalQuote(PlayerData p, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch) =>
+            SalaryNegotiations.Quote(p, RenewalLeague, negotiation, batch);
 
         private string RenewalInputProblem(PlayerData p, float salary, float bonus, DateTime date)
         {
@@ -504,9 +506,10 @@ namespace BaseballDynasty
             var pending = Players(_own).Where(p => !p.IsForeignPlayer && p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
             bool restoredEligibility = pending.Any(p => p.ContractYears <= 0);
             int negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
+            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
             foreach (var p in pending)
             {
-                var quote = RenewalQuote(p, negotiation);
+                var quote = RenewalQuote(p, negotiation, batch);
                 SalaryNegotiations.Record(p, date, quote.AskingEok, quote, "단장 일임");
                 FinishRenewal(p, quote.AskingEok, date);
             }

@@ -128,6 +128,23 @@ public static class BaseballDynastySalarySmokeTest
         Pitch(ace, 450, 40); Pitch(poor, 450, 100); Pitch(reliever, 150, 13);
         var data = new SalaryNegotiationData();
         SalaryQuote Quote(PlayerData p) => data.Quote(p, s.League, 70);
+        // Compare batters/pitchers of every contract category in one completed-season batch.
+        var batch = new System.Collections.Generic.Dictionary<LeagueSeason, LeagueAnalytics>();
+        void CheckBatch(PlayerData p)
+        {
+            var single = Quote(p);
+            var cached = data.Quote(p, s.League, 70, batch);
+            Check(single.AskingEok == cached.AskingEok && single.MinimumEok == cached.MinimumEok &&
+                single.CounterEok == cached.CounterEok && single.AskingBonusEok == cached.AskingBonusEok &&
+                single.MinimumBonusEok == cached.MinimumBonusEok && single.CounterBonusEok == cached.CounterBonusEok &&
+                single.Rejections == cached.Rejections && single.Evidence == cached.Evidence,
+                "Batch quote equals uncached quote: " + p.Name);
+        }
+        foreach (var p in new[] { star, weak, tiny, asian, ace, poor, reliever }) CheckBatch(p);
+        weak.IsForeignPlayer = poor.IsForeignPlayer = false;
+        CheckBatch(weak); CheckBatch(poor);
+        weak.IsForeignPlayer = poor.IsForeignPlayer = true;
+        Check(batch.Count == 1, "Reuse a single completed-season league baseline");
         var good = Quote(star); var bad = Quote(weak);
         Check(good.AskingTotalEok > bad.AskingTotalEok && good.AskingBonusEok > bad.AskingBonusEok &&
             good.AskingBonusEok > Quote(tiny).AskingBonusEok && good.Evidence.Contains("wRC+"), "batting performance and playing time influence bonus");

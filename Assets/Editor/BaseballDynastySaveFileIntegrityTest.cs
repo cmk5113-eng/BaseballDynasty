@@ -17,6 +17,14 @@ public static class BaseballDynastySaveFileIntegrityTest
         try
         {
             var s = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
+            s.ClubName = "Autosave A";
+            Check(GameSaveStore.TrySaveForTest(directory, 0, s, out string fastError), "Fast autosave A: " + fastError);
+            s.ClubName = "Autosave B";
+            Check(GameSaveStore.TrySaveForTest(directory, 0, s, out fastError), "Fast autosave B: " + fastError);
+            Check(GameSaveStore.TryLoadForTest(directory, 0, true, out var autoBackup, out fastError) &&
+                autoBackup.ClubName == "Autosave A", "Fast autosave backup: " + fastError);
+            Check(GameSaveStore.TryLoadForTest(directory, 0, false, out var autoCurrent, out fastError) &&
+                autoCurrent.ClubName == "Autosave B", "Fast autosave roundtrip: " + fastError);
             s.ClubName = "Integrity A";
             Check(GameSaveStore.TrySaveForTest(directory, 1, s, out string error), "First save: " + error);
             s.ClubName = "Integrity B";

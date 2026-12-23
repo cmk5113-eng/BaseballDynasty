@@ -33,7 +33,15 @@ namespace BaseballDynasty
 
         // Use only observed first-team performance and the previous guaranteed package.
         // A small sample is shrunk toward neutral, and relievers have a lower innings target.
-        private SalaryQuote ForeignQuote(PlayerData p, LeagueSimulation league, int negotiation)
+        private static LeagueAnalytics Analytics(LeagueSeason season, Dictionary<LeagueSeason, LeagueAnalytics> batch)
+        {
+            if (batch == null) return new LeagueAnalytics(season);
+            if (!batch.TryGetValue(season, out var analytics))
+                batch[season] = analytics = new LeagueAnalytics(season);
+            return analytics;
+        }
+
+        private SalaryQuote ForeignQuote(PlayerData p, LeagueSimulation league, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
             var season = league?.Seasons.FirstOrDefault(s => s.Year == p.RenewalPendingSeason - 1 && s.Complete);
             var record = season?.Record(p);
@@ -42,7 +50,7 @@ namespace BaseballDynasty
             if (record != null && p.IsPitcher && record.Pitching.Outs > 0)
             {
                 var line = record.Pitching;
-                var analytics = new LeagueAnalytics(season);
+                var analytics = Analytics(season, batch);
                 bool starter = p.PrimaryPosition == "SP";
                 workload = Clip(line.Outs / (starter ? 450f : 150f), 0f, 1f);
                 if (analytics.LeagueEra > 0f) quality = Clip(1f - analytics.EraMinus(line) / 100f, -.8f, .8f);
@@ -52,7 +60,7 @@ namespace BaseballDynasty
             else if (record != null && !p.IsPitcher && record.Batting.PA > 0)
             {
                 var line = record.Batting;
-                int wrc = season.ApproxWrcPlus(line);
+                int wrc = Analytics(season, batch).WrcPlus(line);
                 workload = Clip(line.PA / 450f, 0f, 1f);
                 quality = Clip(wrc / 100f - 1f, -.8f, .8f);
                 evidence = season.Year + "년 1군 " + line.PA + "PA / OPS " + line.OPS.ToString("0.000") + " / wRC+ " + wrc;
@@ -75,9 +83,12 @@ namespace BaseballDynasty
             };
         }
 
-        public SalaryQuote Quote(PlayerData p, LeagueSimulation league, int negotiation)
+        public SalaryQuote Quote(PlayerData p, LeagueSimulation league, int negotiation) => Quote(p, league, negotiation, null);
+
+        // A batch is scoped to one list/renewal operation; never retain analytics across simulation or save/load.
+        public SalaryQuote Quote(PlayerData p, LeagueSimulation league, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
-            if (p.IsForeignPlayer) return ForeignQuote(p, league, negotiation);
+            if (p.IsForeignPlayer) return ForeignQuote(p, league, negotiation, batch);
             float baseline = RosterManagement.AskingSalary(p);
             float adjustment = 1f;
             string evidence = "직전 시즌 1군 기록 없음 · 기존 연봉 및 등록일 기준";
@@ -86,9 +97,8 @@ namespace BaseballDynasty
             if (record != null && p.IsPitcher && record.Pitching.Outs > 0)
             {
                 var line = record.Pitching;
-                var all = season.Players.Values.Select(x => x.Pitching).ToList();
-                int outs = all.Sum(x => x.Outs);
-                float average = outs > 0 ? 27f * all.Sum(x => x.ER) / outs : 4.5f;
+                // A record with positive outs guarantees a nonempty league pitching sample.
+                float average = Analytics(season, batch).LeagueEra;
                 float reliability = Clip(line.Outs / 300f, 0f, 1f);
                 float quality = Clip((average - line.ERA) / Math.Max(1f, average), -0.7f, 0.7f);
                 float workload = Clip(line.Outs / 360f, 0f, 1f);
@@ -98,7 +108,7 @@ namespace BaseballDynasty
             else if (record != null && !p.IsPitcher && record.Batting.PA > 0)
             {
                 var line = record.Batting;
-                int wrc = season.ApproxWrcPlus(line);
+                int wrc = Analytics(season, batch).WrcPlus(line);
                 float reliability = Clip(line.PA / 350f, 0f, 1f);
                 adjustment += reliability * Clip((wrc - 100f) / 100f, -0.7f, 0.7f) * 0.35f + Clip(line.PA / 500f, 0f, 1f) * 0.10f;
                 evidence = season.Year + "년 1군 " + line.PA + "PA / OPS " + line.OPS.ToString("0.000") + " / wRC+ " + wrc;
