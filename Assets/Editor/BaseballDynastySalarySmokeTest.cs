@@ -147,6 +147,36 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Foreign performance-sensitive renewal quotes passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Roster Renewal Visibility")]
+    public static void RunRosterRenewalVisibility()
+    {
+        var s = new GameSession();
+        var management = s.RosterManagement;
+        var roster = s.Roster;
+        var date = s.Calendar.CurrentDate;
+        var all = RosterManagement.Players(roster).Distinct().ToList();
+        var eligible = all.Where(p => !p.IsForeignPlayer && !p.Retired && p.ContractYears > 0 &&
+            !MilitaryRules.IsServing(p, date) && p.DraftEntrySeason <= date.Year && !s.Injuries.IsUnavailable(p, date)).ToList();
+        Check(eligible.Count >= RosterManagement.FirstTeamLimit(date), "renewal test starts with enough eligible domestic players");
+        var keep = eligible.Take(4).ToList();
+        var pending = eligible.Skip(4).ToList();
+        foreach (var p in all.Where(p => !keep.Contains(p) && !p.IsForeignPlayer))
+            RosterManagement.CloseExpiredContract(p, true, date.Year);
+        management.ReviewOwn(date);
+        Check(roster.FirstTeam.Count == 4, "only four eligible players remain registered");
+        Check(pending.All(p => roster.GetRosterDisplayPlayers(RosterLevel.SecondTeam).Contains(p)), "all unsigned players remain visible to the owner");
+        Check(pending.All(p => !roster.GetPlayers(RosterLevel.SecondTeam).Contains(p)), "unsigned players are not registered for games");
+        var single = pending[0];
+        var quote = management.RenewalQuote(single, 70);
+        Check(management.Renew(single, quote.AskingEok, 70, date) == null && roster.FirstTeam.Contains(single) &&
+            roster.FirstTeam.Count == 5, "individual domestic renewal immediately restores registration");
+        management.AutoRenewAll(date);
+        Check(roster.FirstTeam.Count == RosterManagement.FirstTeamLimit(date), "batch renewal immediately restores a full first team");
+        Check(!roster.UnsignedRenewals().Any() && all.All(management.Owns) &&
+            RosterManagement.Players(roster).Distinct().Count() == all.Count, "renewal never loses or duplicates player objects");
+        Debug.Log("Roster renewal visibility and immediate registration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Salary Negotiation Smoke Test")]
     public static void Run()
     {
@@ -183,6 +213,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
+        RunRosterRenewalVisibility();
         Debug.Log("Salary negotiation smoke test passed.");
     }
 }

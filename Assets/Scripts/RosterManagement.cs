@@ -491,15 +491,18 @@ namespace BaseballDynasty
             if (p.IsForeignPlayer && !_finance.TrySpend(bonus, date, BudgetCategory.Recruitment, "외국인 재계약금 · " + p.Name))
                 return "계약금을 즉시 지급할 현금이 부족합니다.";
             SalaryNegotiations.Record(p, date, salary, quote, "합의", bonus);
+            bool wasUnsigned = p.ContractYears <= 0;
             FinishRenewal(p, salary, date, bonus);
             if(terms!=null) { ContractRules.Apply(p,terms,season,1,0f); History.Last().Detail += " · " + ContractRules.TermsText(terms); }
-            if (p.IsForeignPlayer) ReviewOwn(date);
+            // Domestic renewals restore eligibility just like foreign renewals.
+            if (wasUnsigned || p.IsForeignPlayer) ReviewOwn(date);
             return null;
         }
 
         public int AutoRenewAll(DateTime date)
         {
             var pending = Players(_own).Where(p => !p.IsForeignPlayer && p.RenewalPendingSeason > 0 && p.RenewalPendingSeason <= date.Year + (date.Month == 12 ? 1 : 0)).ToList();
+            bool restoredEligibility = pending.Any(p => p.ContractYears <= 0);
             int negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
             foreach (var p in pending)
             {
@@ -507,6 +510,7 @@ namespace BaseballDynasty
                 SalaryNegotiations.Record(p, date, quote.AskingEok, quote, "단장 일임");
                 FinishRenewal(p, quote.AskingEok, date);
             }
+            if (restoredEligibility) ReviewOwn(date);
             return pending.Count;
         }
 

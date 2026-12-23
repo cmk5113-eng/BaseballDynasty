@@ -878,6 +878,19 @@ namespace BaseballDynasty
             return (level == RosterLevel.FirstTeam ? FirstTeam : SecondTeam).Where(p => p.ContractYears > 0).ToList();
         }
 
+        // Registration and ownership are separate: unsigned players remain visible to the owner.
+        public IReadOnlyList<PlayerData> UnsignedRenewals()
+        {
+            return FirstTeam.Concat(SecondTeam).Where(p => !p.Retired && p.ContractYears <= 0 && p.RenewalPendingSeason > 0).Distinct().ToList();
+        }
+
+        public IReadOnlyList<PlayerData> GetRosterDisplayPlayers(RosterLevel level)
+        {
+            if (level == RosterLevel.FirstTeam) return GetPlayers(level);
+            // Only the management list includes unsigned players, never the registered squads.
+            return GetPlayers(level).Concat(UnsignedRenewals()).Distinct().ToList();
+        }
+
         public void AddToSecondTeam(PlayerData player)
         {
             if (player.Retired) throw new InvalidOperationException("은퇴 선수는 등록할 수 없습니다.");

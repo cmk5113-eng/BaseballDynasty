@@ -1992,11 +1992,15 @@ namespace BaseballDynasty
             RuntimeUI.Label(main.transform, "선수단", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.88f), new Vector2(0.30f, 0.97f), Vector2.zero, Vector2.zero);
 
-            var players = SortedRoster(_session.Roster.GetPlayers(_rosterLevel));
+            var players = SortedRoster(_session.Roster.GetRosterDisplayPlayers(_rosterLevel));
+            int registered = _session.Roster.GetPlayers(_rosterLevel).Count;
+            int pendingRenewals = _session.Roster.UnsignedRenewals().Count;
             if (!RosterManagement.Players(_session.Roster).Any()) RecordTutorial(TutorialAction.PotentialSort | TutorialAction.PlayerDetail | TutorialAction.RecentGames | TutorialAction.Career);
             string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
 
-            RuntimeUI.Label(main.transform, rosterName + " " + players.Count + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68 · 열 제목 클릭 정렬 · 별점은 추정",
+            string rosterSummary = rosterName + " " + registered + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68" +
+                (pendingRenewals > 0 ? " · 재계약 대기 " + pendingRenewals + "명 (2군 목록)" : " · 열 제목 클릭 정렬 · 별점은 추정");
+            RuntimeUI.Label(main.transform, rosterSummary,
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.53f, 0.88f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(main.transform, "병역 관리 (" + RosterManagement.Players(_session.Roster).Count(MilitaryRules.CanDecide) + ")", _panel2, _white,
@@ -2052,8 +2056,9 @@ namespace BaseballDynasty
                 blank.text = "";
 
             float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
-            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + player.Name,
-                player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, player.SalaryLabel, "", "", RosterGames(player).ToString(), PlayerPopularity.Score(player).ToString("0.0") }, bounds);
+            bool unsigned = player.ContractYears <= 0 && player.RenewalPendingSeason > 0;
+            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (unsigned ? "[미계약] " : MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + player.Name,
+                player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, unsigned ? "미계약" : player.SalaryLabel, "", "", RosterGames(player).ToString(), PlayerPopularity.Score(player).ToString("0.0") }, bounds);
             var rating = ScoutingStars.Get(_session, player);
             DrawScoutStars(row.transform, rating.Current, .505f, .14f, .645f, .86f);
             DrawScoutStars(row.transform, rating.Potential, .655f, .14f, .795f, .86f);
