@@ -13,6 +13,68 @@ namespace BaseballDynasty
             _scoutingMarket = 7; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = ""; _searchSort = 0; _searchDescending = false;
             ShowScoutingCenter();
         }
+        // The foreign-player market already delegates dispatch rules and candidate
+        // generation to ForeignPlayerMarket. Keep this screen as a UI entry point.
+        private void OpenOverseasScouting() => ShowOverseasScouting();
+
+        private void ShowOverseasScouting(string notice = "")
+        {
+            var s = _session;
+            var market = s.ForeignMarket;
+            var date = s.Calendar.CurrentDate;
+            var scout = s.Staff.GetByRole(StaffRole.ScoutingDirector);
+            var dialog = RosterDialog("OverseasScouting", .15f, .09f);
+            TradeLabel(dialog.transform, "해외 스카우트 파견", 37, _white, .035f, .91f, .965f, .985f, true);
+            TradeLabel(dialog.transform, date.ToString("yyyy.MM") + "  ·  스카우트팀장: " + (scout?.Name ?? "공석") +
+                "  ·  현금 " + FormatMoney(s.Finance.CashEok) + "  ·  현재 후보 " + market.Candidates.Count + "명",
+                20, _muted, .035f, .84f, .965f, .91f);
+            TradeLabel(dialog.transform, "지역별 월 1회 파견 · 최대 4명의 신규 후보 발굴", 21, _muted,
+                .035f, .77f, .965f, .84f);
+
+            var regions = (OverseasRegion[])Enum.GetValues(typeof(OverseasRegion));
+            for (int i = 0; i < regions.Length; i++)
+            {
+                var region = regions[i];
+                var mission = market.Missions.LastOrDefault(m => m.Region == region &&
+                    m.Date.Year == date.Year && m.Date.Month == date.Month);
+                float top = .75f - i * .135f;
+                var row = RuntimeUI.Panel(dialog.transform, "ScoutRegion" + i, _panel2,
+                    new Vector2(.035f, top - .115f), new Vector2(.965f, top), Vector2.zero, Vector2.zero);
+                TradeLabel(row.transform, ForeignPlayerMarket.RegionLabel(region), 25, _white,
+                    .025f, .08f, .28f, .92f, true);
+                TradeLabel(row.transform, mission == null ? "파견비 " + ForeignPlayerMarket.MissionCost(region).ToString("0.0") + "억" :
+                    "이번 달 완료 · " + mission.Found + "명 발굴", 20, _muted, .30f, .08f, .69f, .92f);
+                var dispatch = RuntimeUI.Button(row.transform, mission == null ? "파견" : "파견 완료",
+                    mission == null ? s.ClubColor : _panel, _white,
+                    new Vector2(.72f, .14f), new Vector2(.98f, .86f), Vector2.zero, Vector2.zero,
+                    () => DispatchOverseasScout(region));
+                dispatch.interactable = mission == null && scout != null;
+            }
+
+            TradeLabel(dialog.transform, string.IsNullOrEmpty(notice) ?
+                (scout == null ? "스카우트팀장을 먼저 고용하세요." : "파견으로 발견한 선수는 외국인 선수 후보 명단에 추가됩니다.") : notice,
+                20, _muted, .035f, .115f, .965f, .215f);
+            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
+                new Vector2(.74f, .025f), new Vector2(.965f, .105f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void DispatchOverseasScout(OverseasRegion region)
+        {
+            var market = _session.ForeignMarket;
+            int before = market.Candidates.Count;
+            string error = market.Dispatch(_session, region);
+            if (error != null)
+            {
+                ShowOverseasScouting(error);
+                return;
+            }
+            int found = market.Candidates.Count - before;
+            string saved = AutoSaveReport();
+            RefreshPagePreservingScroll(ShowForeignPlayerMarket);
+            ShowModal("해외 파견 완료", ForeignPlayerMarket.RegionLabel(region) + "에서 신규 후보 " + found +
+                "명을 발견했습니다.\n파견비: " + ForeignPlayerMarket.MissionCost(region).ToString("0.0") + "억" + saved, "확인");
+        }
+
         private void ShowScoutingCenter()
         {
             var s = _session; var data = s.Scouting; var date = s.Calendar.CurrentDate;
