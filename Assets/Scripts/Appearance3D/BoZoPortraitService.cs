@@ -35,7 +35,7 @@ namespace BaseballDynasty
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
             ShowStatus(overlay.transform,"3D: queued");
-            string key="base-rig-test|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
+            string key="loaded-preset|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
             if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
         }
@@ -74,8 +74,32 @@ namespace BaseballDynasty
                     if(component!=null && component.GetType().FullName=="Bozo.ModularCharacters.OutfitSystem"){rig=component;break;}
                 if(rig==null)throw new InvalidOperationException("Portrait rig missing OutfitSystem");
                 await Task.Yield();
-                // First validate the installed prefab without invoking any vendor save API.
-                for(int frame=0;frame<8;frame++) await Task.Yield();
+                ShowStatus(job.Target.transform,"3D: loading character");
+                var type=rig.GetType();
+                var api=type.Assembly.GetType("Bozo.ModularCharacters.BMAC_SaveSystem");
+                var dataType=type.Assembly.GetType("Bozo.ModularCharacters.CharacterData");
+                object data=null;
+                var saved=type.GetField("characterData").GetValue(rig);
+                if(saved!=null) data=saved.GetType().GetMethod("GetCharacterData",Type.EmptyTypes).Invoke(saved,null);
+                if(data==null) data=api.GetMethod("GetDataFromID").Invoke(null,new object[]{"BaseballPlayerTest"});
+                if(data==null)
+                {
+                    foreach(var asset in Resources.LoadAll("",type.GetField("characterData").FieldType))
+                    {
+                        var candidate=asset.GetType().GetMethod("GetCharacterData",Type.EmptyTypes).Invoke(asset,null);
+                        if(candidate!=null){data=candidate;break;}
+                    }
+                }
+                if(data==null) throw new InvalidOperationException("No character preset: save BaseballPlayerTest in BoZo creator");
+                for(int frame=0;(bool)type.GetField("isloading").GetValue(rig);frame++)
+                {
+                    if(frame>=600)throw new TimeoutException("BoZo loading timeout");
+                    await Task.Yield();
+                }
+                await (Task)type.GetMethod("LoadCharacter",new[]{dataType}).Invoke(rig,new[]{data});
+                var outfits=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
+                if(outfits==null || outfits.Count==0)throw new InvalidOperationException("Character preset has no outfits");
+                await Task.Yield();
                 if(job.Target==null)return;
                 var renderers=Array.FindAll(model.GetComponentsInChildren<SkinnedMeshRenderer>(), x=>x.enabled && x.sharedMesh!=null);
                 foreach(var renderer in renderers) { renderer.updateWhenOffscreen=true; renderer.forceRenderingOff=false; }
@@ -85,9 +109,9 @@ namespace BaseballDynasty
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                 foreach(var tr in model.GetComponentsInChildren<Transform>(true))tr.gameObject.layer=0;
                 float height=Mathf.Max(.1f,bounds.size.y);
-                Vector3 focus=bounds.center;
+                Vector3 focus=bounds.center+Vector3.up*height*.28f;
                 cameraObject=new GameObject("PortraitCamera");var cam=cameraObject.AddComponent<Camera>();
-                cam.enabled=false;cam.useOcclusionCulling=false;cam.orthographic=true;cam.orthographicSize=height*.65f;
+                cam.enabled=false;cam.useOcclusionCulling=false;cam.orthographic=true;cam.orthographicSize=height*.30f;
                 cam.transform.position=focus-model.transform.forward*height*2;cam.transform.LookAt(focus);
                 cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=new Color(.12f,.18f,.25f,1);
                 cam.cullingMask=~0;cam.nearClipPlane=.01f;cam.farClipPlane=height*5;
