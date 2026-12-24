@@ -78,17 +78,17 @@ namespace BaseballDynasty
                 for(int frame=0;frame<8;frame++) await Task.Yield();
                 if(job.Target==null)return;
                 var renderers=Array.FindAll(model.GetComponentsInChildren<SkinnedMeshRenderer>(), x=>x.enabled && x.sharedMesh!=null);
-                foreach(var renderer in renderers) renderer.updateWhenOffscreen=true;
+                foreach(var renderer in renderers) { renderer.updateWhenOffscreen=true; renderer.forceRenderingOff=false; }
                 ShowStatus(job.Target.transform,"3D: renderers "+renderers.Length);
                 if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
                 var bounds=renderers[0].bounds;
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                 foreach(var tr in model.GetComponentsInChildren<Transform>(true))tr.gameObject.layer=0;
                 float height=Mathf.Max(.1f,bounds.size.y);
-                Vector3 focus=bounds.center+Vector3.up*height*.30f;
+                Vector3 focus=bounds.center;
                 cameraObject=new GameObject("PortraitCamera");var cam=cameraObject.AddComponent<Camera>();
-                cam.enabled=false;cam.orthographic=true;cam.orthographicSize=height*.29f;
-                cam.transform.position=focus+model.transform.forward*height*2;cam.transform.LookAt(focus);
+                cam.enabled=false;cam.useOcclusionCulling=false;cam.orthographic=true;cam.orthographicSize=height*.65f;
+                cam.transform.position=focus-model.transform.forward*height*2;cam.transform.LookAt(focus);
                 cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=new Color(.12f,.18f,.25f,1);
                 cam.cullingMask=~0;cam.nearClipPlane=.01f;cam.farClipPlane=height*5;
                 lightObject=new GameObject("PortraitLight");var light=lightObject.AddComponent<Light>();
@@ -108,7 +108,7 @@ namespace BaseballDynasty
                     RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
                     result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();
                     var pixels=result.GetPixels32(); int different=0; var bg=pixels[0]; foreach(var pixel in pixels) if(Math.Abs(pixel.r-bg.r)+Math.Abs(pixel.g-bg.g)+Math.Abs(pixel.b-bg.b)>24) different++;
-                    if(different<100) throw new InvalidOperationException("no visible model; meshes="+renderers.Length+" height="+height.ToString("F2"));}
+                    if(different<100) throw new InvalidOperationException("invisible: "+renderers[0].name+" / "+(renderers[0].sharedMaterial==null?"no material":renderers[0].sharedMaterial.name));}
                 finally {RenderTexture.active=previous;cam.targetTexture=null;}
                 if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ShowStatus(job.Target.transform,"3D: captured "+renderers.Length+" meshes");}
                 cache[job.Key]=result;order.Enqueue(job.Key);result=null;
