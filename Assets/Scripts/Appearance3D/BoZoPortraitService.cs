@@ -36,14 +36,16 @@ namespace BaseballDynasty
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
             ShowStatus(overlay.transform,"3D: queued");
-            string key=PresetKey();
+            string key=PresetKey(face,age,kit);
             if(instance.TryCached(key,out var tex)){image.texture=tex;image.enabled=true;ClearStatus(image.transform);return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
         }
-        private static string PresetKey()
+        private static string PresetKey(PlayerAppearance face,int age,UniformDesign kit)
         {
             var file=Path.Combine(Application.persistentDataPath,"BoZo_StylizedModularCharacters","CustomCharacters","BaseballPlayerTest.json");
-            return "baseball-shared-v3-"+(File.Exists(file)?File.GetLastWriteTimeUtc(file).Ticks.ToString():"default");
+            var raw=face.PartsKey+"|"+JsonUtility.ToJson(face)+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern)+"|"+(File.Exists(file)?File.GetLastWriteTimeUtc(file).Ticks.ToString():"default");
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                return "individual-v4-"+BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(raw))).Replace("-","");
         }
         private static string CachePath(string key) => Path.Combine(Application.persistentDataPath,"BoZoPortraitCache",key+".png");
         private bool TryCached(string key,out Texture2D tex)
@@ -124,7 +126,18 @@ namespace BaseballDynasty
                 var size=type.GetProperty("textureSize");
                 if(size!=null)size.SetValue(rig,Enum.ToObject(size.PropertyType,512));
                 data=JsonUtility.FromJson(JsonUtility.ToJson(data),dataType);
+                var shapes=BoZoPlayerAppearance.Shapes(job.Face);
+                foreach(var prefix in new[]{"face","body"})
+                {
+                    var ids=(List<string>)dataType.GetField(prefix+"IDs").GetValue(data);
+                    var values=(List<float>)dataType.GetField(prefix+"Shapes").GetValue(data);
+                    for(int i=0;i<Math.Min(ids.Count,values.Count);i++)
+                        if(shapes.TryGetValue(ids[i],out var value))values[i]=Mathf.Clamp(value,0,100);
+                }
                 var parts=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
+                var skin=UniformCatalog.ColorOf(AppearanceRules.SkinColors[job.Face.Skin]);
+                var hair=AppearanceRules.HairAtAge(job.Face,job.Age);
+                var eyes=UniformCatalog.ColorOf(AppearanceRules.EyeColors[job.Face.EyeColor]);
                 for(int i=parts.Count-1;i>=0;i--)
                 {
                     var part=parts[i];var field=part.GetType().GetField("outfit");
@@ -132,7 +145,25 @@ namespace BaseballDynasty
                     if(string.IsNullOrEmpty(id))continue;
                     var group=id.Split('/')[0];
                     if(group=="Hat" || group=="Gloves" || group=="Prop" || group=="Props"){parts.RemoveAt(i);continue;}
-                    string replacement=group=="Top"?"Top/Top_BaseBallUniform":group=="Bottom"?"Bottom/Bottom_BaseBallPants":null;
+                    if(group=="LowerFace" && job.Face.Beard==0){parts.RemoveAt(i);continue;}
+                    string replacement=group=="Top"?(job.Kit?.Pattern==UniformPattern.Pinstripe?"Top/Top_BaseBallUniformStriped":"Top/Top_BaseBallUniform"):group=="Bottom"?"Bottom/Bottom_BaseBallPants":null;
+                    if(group=="HairFront" || group=="HairBack" || group=="LowerFace")
+                    {
+                        var options=Resources.LoadAll<GameObject>(group);
+                        Array.Sort(options,(a,b)=>string.CompareOrdinal(a.name,b.name));
+                        if(options.Length>0)replacement=group+"/"+options[(group=="LowerFace"?Math.Max(0,job.Face.Beard-1):job.Face.Hair)%options.Length].name;
+                    }
+                    var colors=(List<Color>)part.GetType().GetField("colors").GetValue(part);
+                    Color? tint=null;
+                    switch(group)
+                    {
+                        case "Head":case "Body":case "HeadType":case "BodyType":tint=skin;break;
+                        case "HairFront":case "HairBack":case "LowerFace":case "EyeBrows":tint=hair;break;
+                        case "Eyes":tint=eyes;break;
+                        case "Top":if(job.Kit!=null)tint=UniformCatalog.ColorOf(job.Kit.FabricRgb);break;
+                    }
+                    if(tint.HasValue && colors!=null && colors.Count>0){var c=tint.Value;c.a=colors[0].a;colors[0]=c;}
+                    parts[i]=part;
                     if(replacement!=null && Resources.Load<GameObject>(replacement)!=null){field.SetValue(part,replacement);parts[i]=part;}
                 }
                 await (Task)type.GetMethod("LoadCharacter",new[]{dataType}).Invoke(rig,new[]{data});
