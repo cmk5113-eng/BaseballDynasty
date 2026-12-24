@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering;
 
 namespace BaseballDynasty
 {
@@ -93,9 +94,18 @@ namespace BaseballDynasty
                 lightObject=new GameObject("PortraitLight");var light=lightObject.AddComponent<Light>();
                 light.type=LightType.Directional;light.intensity=1.5f;light.cullingMask=1<<31;
                 light.transform.rotation=Quaternion.Euler(30,160,0);
-                rt=new RenderTexture(512,512,24,RenderTextureFormat.ARGB32);cam.targetTexture=rt;
+                rt=new RenderTexture(512,512,24,RenderTextureFormat.ARGB32);rt.Create();cam.targetTexture=rt;
+                await Task.Yield();
                 var previous=RenderTexture.active;
-                try {cam.Render();RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
+                try {
+                    if(GraphicsSettings.currentRenderPipeline!=null)
+                    {
+                        var request=new RenderPipeline.StandardRequest { destination=rt };
+                        if(!RenderPipeline.SupportsRenderRequest(cam,request)) throw new InvalidOperationException("SRP render request unsupported");
+                        RenderPipeline.SubmitRenderRequest(cam,request);
+                    }
+                    else cam.Render();
+                    RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
                     result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();
                     int visible=0; foreach(var pixel in result.GetPixels32()) if(pixel.a>16) visible++;
                     if(visible<100) throw new InvalidOperationException("capture empty: "+visible+" pixels");}
