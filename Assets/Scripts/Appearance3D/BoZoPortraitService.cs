@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
@@ -35,9 +36,33 @@ namespace BaseballDynasty
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
             ShowStatus(overlay.transform,"3D: queued");
-            string key="baseball-preset-v2|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
-            if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
+            string key=PresetKey();
+            if(instance.TryCached(key,out var tex)){image.texture=tex;image.enabled=true;ClearStatus(image.transform);return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
+        }
+        private static string PresetKey()
+        {
+            var file=Path.Combine(Application.persistentDataPath,"BoZo_StylizedModularCharacters","CustomCharacters","BaseballPlayerTest.json");
+            return "baseball-shared-v3-"+(File.Exists(file)?File.GetLastWriteTimeUtc(file).Ticks.ToString():"default");
+        }
+        private static string CachePath(string key) => Path.Combine(Application.persistentDataPath,"BoZoPortraitCache",key+".png");
+        private bool TryCached(string key,out Texture2D tex)
+        {
+            if(cache.TryGetValue(key,out tex) && tex!=null)return true;
+            tex=null;
+            try
+            {
+                var path=CachePath(key);
+                if(!File.Exists(path))return false;
+                tex=new Texture2D(2,2,TextureFormat.RGBA32,false);
+                if(!ImageConversion.LoadImage(tex,File.ReadAllBytes(path))){Destroy(tex);tex=null;return false;}
+                cache[key]=tex;order.Enqueue(key);return true;
+            }
+            catch(Exception e){if(tex!=null)Destroy(tex);tex=null;Debug.LogWarning("Portrait cache read: "+e.Message);return false;}
+        }
+        private static void ClearStatus(Transform parent)
+        {
+            var child=parent.Find("BoZo diagnostic");if(child!=null)Destroy(child.gameObject);
         }
         private static void ShowStatus(Transform parent,string message)
         {
@@ -61,7 +86,7 @@ namespace BaseballDynasty
         {
             if(busy || queue.Count==0) return;
             var job=queue.Dequeue();if(job.Target==null)return;
-            if(cache.TryGetValue(job.Key,out var cached)){job.Target.texture=cached;job.Target.enabled=true;return;}
+            if(TryCached(job.Key,out var cached)){job.Target.texture=cached;job.Target.enabled=true;ClearStatus(job.Target.transform);return;}
             busy=true;
             ShowStatus(job.Target.transform,"3D: creating model");
             GameObject model=null, cameraObject=null, lightObject=null;
@@ -96,6 +121,8 @@ namespace BaseballDynasty
                     if(frame>=600)throw new TimeoutException("BoZo loading timeout");
                     await Task.Yield();
                 }
+                var size=type.GetProperty("textureSize");
+                if(size!=null)size.SetValue(rig,Enum.ToObject(size.PropertyType,512));
                 data=JsonUtility.FromJson(JsonUtility.ToJson(data),dataType);
                 var parts=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
                 for(int i=parts.Count-1;i>=0;i--)
@@ -146,7 +173,9 @@ namespace BaseballDynasty
                     var pixels=result.GetPixels32(); int different=0; var bg=pixels[0]; foreach(var pixel in pixels) if(Math.Abs(pixel.r-bg.r)+Math.Abs(pixel.g-bg.g)+Math.Abs(pixel.b-bg.b)>24) different++;
                     if(different<100) throw new InvalidOperationException("invisible: "+renderers[0].name+" / "+(renderers[0].sharedMaterial==null?"no material":renderers[0].sharedMaterial.name));}
                 finally {RenderTexture.active=previous;cam.targetTexture=null;}
-                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ShowStatus(job.Target.transform,"3D: captured "+renderers.Length+" meshes");}
+                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ClearStatus(job.Target.transform);}
+                try {var path=CachePath(job.Key);Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllBytes(path,result.EncodeToPNG());}
+                catch(Exception e){Debug.LogWarning("Portrait cache write: "+e.Message);}
                 cache[job.Key]=result;order.Enqueue(job.Key);result=null;
                 // Keep textures still referenced by visible UI alive; evict only unused ones.
                 if(order.Count>64){var key=order.Dequeue();var old=cache[key];cache.Remove(key);
