@@ -752,9 +752,20 @@ namespace BaseballDynasty
             BeginNewClubSession(false);
         }
 
+        private GameSession _portraitWarmSession;
         private void ShowHome()
         {
             if (_session == null) _session = new GameSession();
+            if(!ReferenceEquals(_portraitWarmSession,_session))
+            {
+                _portraitWarmSession=_session;
+                foreach(var club in _session.League.Clubs.OrderBy(c=>c.Id==0?0:1))
+                {
+                    var kit=UniformCatalog.ForClub(_session,club.Id).Home;
+                    foreach(var player in RosterManagement.Players(club.Roster))
+                        BoZoPortraitService.Preload(AppearanceRules.Ensure(player),player.Age,kit);
+                }
+            }
             DrawDashboard();
         }
 
