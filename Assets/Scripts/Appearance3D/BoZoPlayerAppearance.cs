@@ -30,6 +30,12 @@ namespace BaseballDynasty
             var shapes = Shapes(p);
             var api = rig.GetType().Assembly.GetType("Bozo.ModularCharacters.BMAC_SaveSystem");
             if (api == null) throw new InvalidOperationException("BoZo OutfitSystem required.");
+            var loading = rig.GetType().GetField("isloading");
+            for(int frame=0; loading!=null && (bool)loading.GetValue(rig);frame++)
+            {
+                if(frame>=600) throw new TimeoutException("BoZo initial load timed out");
+                await Task.Yield();
+            }
             var source = api.GetMethod("GetCharacterData").Invoke(null,new object[]{rig});
             var data = JsonUtility.FromJson(JsonUtility.ToJson(source),source.GetType());
             var t = data.GetType();
@@ -38,7 +44,7 @@ namespace BaseballDynasty
                 var ids = (List<string>)t.GetField(prefix+"IDs").GetValue(data);
                 var values = (List<float>)t.GetField(prefix+"Shapes").GetValue(data);
                 for(int i=0;i<Math.Min(ids.Count,values.Count);i++)
-                    if(shapes.TryGetValue(ids[i],out float value)) values[i]=value;
+                    if(shapes.TryGetValue(ids[i],out float value)) values[i]=Mathf.Clamp(value,0,100);
             }
             var outfits = (System.Collections.IList)t.GetField("outfitDatas").GetValue(data);
             Color skin=UniformCatalog.ColorOf(AppearanceRules.SkinColors[p.Skin]);
@@ -53,6 +59,9 @@ namespace BaseballDynasty
                 if(string.IsNullOrEmpty(id)) continue;
                 string group=id.Split('/')[0];
                 string replacement=null;
+                if(group=="HairFront" && frontHair==null) frontHair=Paths("HairFront");
+                if(group=="HairBack" && backHair==null) backHair=Paths("HairBack");
+                if(group=="LowerFace" && beard==null) beard=Paths("LowerFace");
                 Color? color=null;
                 switch(group)
                 {
@@ -76,7 +85,14 @@ namespace BaseballDynasty
                 }
                 outfits[i]=item;
             }
-            await (Task)api.GetMethod("LoadCharacter").Invoke(null,new object[]{rig,data,false,true,true,null});
+            await (Task)api.GetMethod("LoadCharacter",new[]{rig.GetType(),t,typeof(bool),typeof(bool),typeof(bool),typeof(List<string>)}).Invoke(null,new object[]{rig,data,false,false,true,null});
+        }
+        private static string[] Paths(string group)
+        {
+            var list=new List<string>();
+            foreach(var obj in Resources.LoadAll<GameObject>(group)) list.Add(group+"/"+obj.name);
+            list.Sort(StringComparer.Ordinal);
+            return list.ToArray();
         }
         private static string Pick(string[] items,int index) =>
             items==null || items.Length==0 ? null : items[index%items.Length];
