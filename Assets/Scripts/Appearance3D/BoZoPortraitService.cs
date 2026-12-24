@@ -1,0 +1,90 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BaseballDynasty
+{
+    public sealed class BoZoPortraitService : MonoBehaviour
+    {
+        private static BoZoPortraitService instance;
+        private readonly Queue<Job> queue = new Queue<Job>();
+        private readonly Dictionary<string,Texture2D> cache = new Dictionary<string,Texture2D>();
+        private readonly Queue<string> order = new Queue<string>();
+        private bool busy;
+        private GameObject prefab;
+        private sealed class Job { public RawImage Target; public PlayerAppearance Face; public int Age; public UniformDesign Kit; public string Key; }
+
+        public static void Request(Transform parent, PlayerAppearance face, int age, UniformDesign kit)
+        {
+            if(face==null || !face.IsValid()) return;
+            if(instance==null)
+            {
+                var source=Resources.Load<GameObject>("BaseballDynastyBoZoRig");
+                if(source==null) return;
+                var go=new GameObject("BoZoPortraitService");
+                DontDestroyOnLoad(go);
+                instance=go.AddComponent<BoZoPortraitService>(); instance.prefab=source;
+            }
+            var overlay=new GameObject("3D Portrait",typeof(RectTransform),typeof(RawImage));
+            overlay.transform.SetParent(parent,false);
+            var rect=(RectTransform)overlay.transform;
+            rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
+            var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
+            string key=face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
+            if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
+            instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
+        }
+        private async void Update()
+        {
+            if(busy || queue.Count==0) return;
+            var job=queue.Dequeue();if(job.Target==null)return;
+            if(cache.TryGetValue(job.Key,out var cached)){job.Target.texture=cached;job.Target.enabled=true;return;}
+            busy=true;
+            GameObject model=null, cameraObject=null, lightObject=null;
+            RenderTexture rt=null;Texture2D result=null;
+            try
+            {
+                model=Instantiate(prefab,new Vector3(0,-1000,0),Quaternion.identity);
+                MonoBehaviour rig=null;
+                foreach(var component in model.GetComponentsInChildren<MonoBehaviour>(true))
+                    if(component!=null && component.GetType().FullName=="Bozo.ModularCharacters.OutfitSystem"){rig=component;break;}
+                if(rig==null)throw new InvalidOperationException("Portrait rig missing OutfitSystem");
+                await Task.Yield();
+                await BoZoPlayerAppearance.Apply(rig,job.Face,job.Age,null,null,null,
+                    job.Kit?.Pattern==UniformPattern.Pinstripe,job.Kit==null?(Color?)null:UniformCatalog.ColorOf(job.Kit.FabricRgb));
+                if(job.Target==null)return;
+                var renderers=model.GetComponentsInChildren<Renderer>();
+                if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
+                var bounds=renderers[0].bounds;
+                foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
+                foreach(var tr in model.GetComponentsInChildren<Transform>(true))tr.gameObject.layer=31;
+                float height=Mathf.Max(.1f,bounds.size.y);
+                Vector3 focus=bounds.center+Vector3.up*height*.28f;
+                cameraObject=new GameObject("PortraitCamera");var cam=cameraObject.AddComponent<Camera>();
+                cam.enabled=false;cam.orthographic=true;cam.orthographicSize=height*.29f;
+                cam.transform.position=focus+Vector3.forward*height*2;cam.transform.LookAt(focus);
+                cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=new Color(0,0,0,0);
+                cam.cullingMask=1<<31;cam.nearClipPlane=.01f;cam.farClipPlane=height*5;
+                lightObject=new GameObject("PortraitLight");var light=lightObject.AddComponent<Light>();
+                light.type=LightType.Directional;light.intensity=1.5f;light.cullingMask=1<<31;
+                light.transform.rotation=Quaternion.Euler(30,160,0);
+                rt=new RenderTexture(512,512,24,RenderTextureFormat.ARGB32);cam.targetTexture=rt;
+                var previous=RenderTexture.active;
+                try {cam.Render();RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
+                    result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();}
+                finally {RenderTexture.active=previous;cam.targetTexture=null;}
+                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;}
+                cache[job.Key]=result;order.Enqueue(job.Key);result=null;
+                // Keep textures still referenced by visible UI alive; evict only unused ones.
+                if(order.Count>64){var key=order.Dequeue();var old=cache[key];cache.Remove(key);
+                    bool used=false;foreach(var image in FindObjectsByType<RawImage>(FindObjectsSortMode.None))if(image.texture==old){used=true;break;}
+                    if(!used)Destroy(old);}
+            }
+            catch(Exception e){Debug.LogWarning("3D portrait fallback: "+e.Message);}
+            finally {if(result!=null)Destroy(result);if(rt!=null){rt.Release();Destroy(rt);}if(model!=null)Destroy(model);
+                if(cameraObject!=null)Destroy(cameraObject);if(lightObject!=null)Destroy(lightObject);busy=false;}
+        }
+    }
+}
