@@ -33,7 +33,7 @@ namespace BaseballDynasty
             var rect=(RectTransform)overlay.transform;
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
-            string key=face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
+            string key="base-rig-test|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
             if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
         }
@@ -53,8 +53,8 @@ namespace BaseballDynasty
                     if(component!=null && component.GetType().FullName=="Bozo.ModularCharacters.OutfitSystem"){rig=component;break;}
                 if(rig==null)throw new InvalidOperationException("Portrait rig missing OutfitSystem");
                 await Task.Yield();
-                await BoZoPlayerAppearance.Apply(rig,job.Face,job.Age,null,null,null,
-                    job.Kit?.Pattern==UniformPattern.Pinstripe,job.Kit==null?(Color?)null:UniformCatalog.ColorOf(job.Kit.FabricRgb));
+                // First validate the installed prefab without invoking any vendor save API.
+                for(int frame=0;frame<8;frame++) await Task.Yield();
                 if(job.Target==null)return;
                 var renderers=model.GetComponentsInChildren<Renderer>();
                 if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
