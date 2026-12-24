@@ -67,7 +67,7 @@ namespace BaseballDynasty
             RenderTexture rt=null;Texture2D result=null;
             try
             {
-                model=Instantiate(prefab,new Vector3(0,-1000,0),Quaternion.identity);
+                model=Instantiate(prefab,new Vector3(0,0,0),Quaternion.identity);
                 MonoBehaviour rig=null;
                 foreach(var component in model.GetComponentsInChildren<MonoBehaviour>(true))
                     if(component!=null && component.GetType().FullName=="Bozo.ModularCharacters.OutfitSystem"){rig=component;break;}
@@ -76,17 +76,18 @@ namespace BaseballDynasty
                 // First validate the installed prefab without invoking any vendor save API.
                 for(int frame=0;frame<8;frame++) await Task.Yield();
                 if(job.Target==null)return;
-                var renderers=model.GetComponentsInChildren<Renderer>();
+                var renderers=Array.FindAll(model.GetComponentsInChildren<SkinnedMeshRenderer>(), x=>x.enabled && x.sharedMesh!=null);
+                foreach(var renderer in renderers) renderer.updateWhenOffscreen=true;
                 ShowStatus(job.Target.transform,"3D: renderers "+renderers.Length);
                 if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
                 var bounds=renderers[0].bounds;
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                 foreach(var tr in model.GetComponentsInChildren<Transform>(true))tr.gameObject.layer=31;
                 float height=Mathf.Max(.1f,bounds.size.y);
-                Vector3 focus=bounds.center+Vector3.up*height*.28f;
+                Vector3 focus=bounds.center+Vector3.up*height*.30f;
                 cameraObject=new GameObject("PortraitCamera");var cam=cameraObject.AddComponent<Camera>();
                 cam.enabled=false;cam.orthographic=true;cam.orthographicSize=height*.29f;
-                cam.transform.position=focus+Vector3.forward*height*2;cam.transform.LookAt(focus);
+                cam.transform.position=focus+model.transform.forward*height*2;cam.transform.LookAt(focus);
                 cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=new Color(0,0,0,0);
                 cam.cullingMask=1<<31;cam.nearClipPlane=.01f;cam.farClipPlane=height*5;
                 lightObject=new GameObject("PortraitLight");var light=lightObject.AddComponent<Light>();
@@ -95,9 +96,11 @@ namespace BaseballDynasty
                 rt=new RenderTexture(512,512,24,RenderTextureFormat.ARGB32);cam.targetTexture=rt;
                 var previous=RenderTexture.active;
                 try {cam.Render();RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
-                    result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();}
+                    result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();
+                    int visible=0; foreach(var pixel in result.GetPixels32()) if(pixel.a>16) visible++;
+                    if(visible<100) throw new InvalidOperationException("capture empty: "+visible+" pixels");}
                 finally {RenderTexture.active=previous;cam.targetTexture=null;}
-                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ShowStatus(job.Target.transform,"3D: captured");}
+                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ShowStatus(job.Target.transform,"3D: captured "+renderers.Length+" meshes");}
                 cache[job.Key]=result;order.Enqueue(job.Key);result=null;
                 // Keep textures still referenced by visible UI alive; evict only unused ones.
                 if(order.Count>64){var key=order.Dequeue();var old=cache[key];cache.Remove(key);
