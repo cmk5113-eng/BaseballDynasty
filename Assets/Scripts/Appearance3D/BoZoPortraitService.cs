@@ -35,7 +35,7 @@ namespace BaseballDynasty
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
             ShowStatus(overlay.transform,"3D: queued");
-            string key="loaded-preset|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
+            string key="baseball-preset-v2|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
             if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
         }
@@ -80,8 +80,8 @@ namespace BaseballDynasty
                 var dataType=type.Assembly.GetType("Bozo.ModularCharacters.CharacterData");
                 object data=null;
                 var saved=type.GetField("characterData").GetValue(rig);
-                if(saved!=null) data=saved.GetType().GetMethod("GetCharacterData",Type.EmptyTypes).Invoke(saved,null);
-                if(data==null) data=api.GetMethod("GetDataFromID").Invoke(null,new object[]{"BaseballPlayerTest"});
+                data=api.GetMethod("GetDataFromID").Invoke(null,new object[]{"BaseballPlayerTest"});
+                if(data==null && saved!=null) data=saved.GetType().GetMethod("GetCharacterData",Type.EmptyTypes).Invoke(saved,null);
                 if(data==null)
                 {
                     foreach(var asset in Resources.LoadAll("",type.GetField("characterData").FieldType))
@@ -96,6 +96,18 @@ namespace BaseballDynasty
                     if(frame>=600)throw new TimeoutException("BoZo loading timeout");
                     await Task.Yield();
                 }
+                data=JsonUtility.FromJson(JsonUtility.ToJson(data),dataType);
+                var parts=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
+                for(int i=parts.Count-1;i>=0;i--)
+                {
+                    var part=parts[i];var field=part.GetType().GetField("outfit");
+                    var id=(string)field.GetValue(part);
+                    if(string.IsNullOrEmpty(id))continue;
+                    var group=id.Split('/')[0];
+                    if(group=="Hat" || group=="Gloves" || group=="Prop" || group=="Props"){parts.RemoveAt(i);continue;}
+                    string replacement=group=="Top"?"Top/Top_BaseBallUniform":group=="Bottom"?"Bottom/Bottom_BaseBallPants":null;
+                    if(replacement!=null && Resources.Load<GameObject>(replacement)!=null){field.SetValue(part,replacement);parts[i]=part;}
+                }
                 await (Task)type.GetMethod("LoadCharacter",new[]{dataType}).Invoke(rig,new[]{data});
                 var outfits=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
                 if(outfits==null || outfits.Count==0)throw new InvalidOperationException("Character preset has no outfits");
@@ -109,10 +121,10 @@ namespace BaseballDynasty
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                 foreach(var tr in model.GetComponentsInChildren<Transform>(true))tr.gameObject.layer=0;
                 float height=Mathf.Max(.1f,bounds.size.y);
-                Vector3 focus=bounds.center+Vector3.up*height*.28f;
+                Vector3 focus=bounds.center+Vector3.up*height*.34f;
                 cameraObject=new GameObject("PortraitCamera");var cam=cameraObject.AddComponent<Camera>();
-                cam.enabled=false;cam.useOcclusionCulling=false;cam.orthographic=true;cam.orthographicSize=height*.30f;
-                cam.transform.position=focus-model.transform.forward*height*2;cam.transform.LookAt(focus);
+                cam.enabled=false;cam.useOcclusionCulling=false;cam.orthographic=true;cam.orthographicSize=height*.20f;
+                cam.transform.position=focus+model.transform.forward*height*2;cam.transform.LookAt(focus);
                 cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=new Color(.12f,.18f,.25f,1);
                 cam.cullingMask=~0;cam.nearClipPlane=.01f;cam.farClipPlane=height*5;
                 lightObject=new GameObject("PortraitLight");var light=lightObject.AddComponent<Light>();
