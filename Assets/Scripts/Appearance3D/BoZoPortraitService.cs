@@ -12,6 +12,8 @@ namespace BaseballDynasty
     {
         private static BoZoPortraitService instance;
         private readonly Queue<Job> queue = new Queue<Job>();
+        private readonly Queue<Job> preload = new Queue<Job>();
+        private readonly HashSet<string> scheduled = new HashSet<string>();
         private readonly Dictionary<string,Texture2D> cache = new Dictionary<string,Texture2D>();
         private readonly Queue<string> order = new Queue<string>();
         private bool busy;
@@ -19,17 +21,28 @@ namespace BaseballDynasty
         private GameObject prefab;
         private sealed class Job { public RawImage Target; public PlayerAppearance Face; public int Age; public UniformDesign Kit; public string Key; }
 
-        public static void Request(Transform parent, PlayerAppearance face, int age, UniformDesign kit)
+        private static bool EnsureService()
         {
-            if(face==null || !face.IsValid()) return;
             if(instance==null)
             {
                 var source=Resources.Load<GameObject>("BaseballDynastyBoZoRig");
-                if(source==null) { ShowStatus(parent,"3D: prefab missing"); if(!missingReported){missingReported=true;Debug.LogWarning("BoZo portrait: Resources/BaseballDynastyBoZoRig missing.");} return; }
+                if(source==null) { if(!missingReported){missingReported=true;Debug.LogWarning("BoZo portrait: Resources/BaseballDynastyBoZoRig missing.");} return false; }
                 var go=new GameObject("BoZoPortraitService");
                 DontDestroyOnLoad(go);
                 instance=go.AddComponent<BoZoPortraitService>(); instance.prefab=source;
             }
+            return true;
+        }
+        public static void Preload(PlayerAppearance face,int age,UniformDesign kit)
+        {
+            if(face==null || !face.IsValid() || !EnsureService())return;
+            var key=PresetKey(face,age,kit);
+            if(instance.cache.ContainsKey(key)||File.Exists(CachePath(key))||!instance.scheduled.Add(key))return;
+            instance.preload.Enqueue(new Job{Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
+        }
+        public static void Request(Transform parent, PlayerAppearance face, int age, UniformDesign kit)
+        {
+            if(face==null || !face.IsValid() || !EnsureService())return;
             var overlay=new GameObject("3D Portrait",typeof(RectTransform),typeof(RawImage));
             overlay.transform.SetParent(parent,false);
             var rect=(RectTransform)overlay.transform;
@@ -86,11 +99,14 @@ namespace BaseballDynasty
         }
         private async void Update()
         {
-            if(busy || queue.Count==0) return;
-            var job=queue.Dequeue();if(job.Target==null)return;
-            if(TryCached(job.Key,out var cached)){job.Target.texture=cached;job.Target.enabled=true;ClearStatus(job.Target.transform);return;}
+            if(busy || (queue.Count==0 && preload.Count==0)) return;
+            bool warming=queue.Count==0;
+            var job=warming?preload.Dequeue():queue.Dequeue();
+            if(warming){scheduled.Remove(job.Key);if(File.Exists(CachePath(job.Key)))return;}
+            else if(job.Target==null)return;
+            if(TryCached(job.Key,out var cached)){if(job.Target!=null){job.Target.texture=cached;job.Target.enabled=true;ClearStatus(job.Target.transform);}return;}
             busy=true;
-            ShowStatus(job.Target.transform,"3D: creating model");
+            if(job.Target!=null)ShowStatus(job.Target.transform,"3D: creating model");
             GameObject model=null, cameraObject=null, lightObject=null;
             RenderTexture rt=null;Texture2D result=null;
             try
@@ -101,7 +117,7 @@ namespace BaseballDynasty
                     if(component!=null && component.GetType().FullName=="Bozo.ModularCharacters.OutfitSystem"){rig=component;break;}
                 if(rig==null)throw new InvalidOperationException("Portrait rig missing OutfitSystem");
                 await Task.Yield();
-                ShowStatus(job.Target.transform,"3D: loading character");
+                if(job.Target!=null)ShowStatus(job.Target.transform,"3D: loading character");
                 var type=rig.GetType();
                 var api=type.Assembly.GetType("Bozo.ModularCharacters.BMAC_SaveSystem");
                 var dataType=type.Assembly.GetType("Bozo.ModularCharacters.CharacterData");
@@ -170,10 +186,10 @@ namespace BaseballDynasty
                 var outfits=(System.Collections.IList)dataType.GetField("outfitDatas").GetValue(data);
                 if(outfits==null || outfits.Count==0)throw new InvalidOperationException("Character preset has no outfits");
                 await Task.Yield();
-                if(job.Target==null)return;
+                if(!warming && job.Target==null)return;
                 var renderers=Array.FindAll(model.GetComponentsInChildren<SkinnedMeshRenderer>(), x=>x.enabled && x.sharedMesh!=null);
                 foreach(var renderer in renderers) { renderer.updateWhenOffscreen=true; renderer.forceRenderingOff=false; }
-                ShowStatus(job.Target.transform,"3D: renderers "+renderers.Length);
+                if(job.Target!=null)ShowStatus(job.Target.transform,"3D: renderers "+renderers.Length);
                 if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
                 var bounds=renderers[0].bounds;
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
