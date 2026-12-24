@@ -2574,6 +2574,15 @@ namespace BaseballDynasty
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
+
+string sceneName = UnityEngine.SceneManagement
+    .SceneManager.GetActiveScene().name;
+
+if (sceneName == "StylizedCharacterCreator" ||
+    sceneName == "ScreenshotScene")
+{
+    return;
+}
             if (UnityEngine.Object.FindFirstObjectByType<BaseballDynastyApp>() != null)
                 return;
 
