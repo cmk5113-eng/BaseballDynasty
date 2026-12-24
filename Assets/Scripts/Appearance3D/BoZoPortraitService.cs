@@ -23,7 +23,7 @@ namespace BaseballDynasty
             if(instance==null)
             {
                 var source=Resources.Load<GameObject>("BaseballDynastyBoZoRig");
-                if(source==null) { if(!missingReported){missingReported=true;Debug.LogWarning("BoZo portrait: Resources/BaseballDynastyBoZoRig missing.");} return; }
+                if(source==null) { ShowStatus(parent,"3D: prefab missing"); if(!missingReported){missingReported=true;Debug.LogWarning("BoZo portrait: Resources/BaseballDynastyBoZoRig missing.");} return; }
                 var go=new GameObject("BoZoPortraitService");
                 DontDestroyOnLoad(go);
                 instance=go.AddComponent<BoZoPortraitService>(); instance.prefab=source;
@@ -33,9 +33,28 @@ namespace BaseballDynasty
             var rect=(RectTransform)overlay.transform;
             rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
             var image=overlay.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
+            ShowStatus(overlay.transform,"3D: queued");
             string key="base-rig-test|"+face.PartsKey+"|"+age+"|"+(kit==null?"none":kit.FabricRgb+"|"+kit.TrimRgb+"|"+kit.Pattern);
             if(instance.cache.TryGetValue(key,out var tex)){image.texture=tex;image.enabled=true;return;}
             instance.queue.Enqueue(new Job{Target=image,Face=face.Copy(),Age=age,Kit=kit?.Copy(),Key=key});
+        }
+        private static void ShowStatus(Transform parent,string message)
+        {
+            var child=parent.Find("BoZo diagnostic");
+            Text label;
+            if(child==null)
+            {
+                var go=new GameObject("BoZo diagnostic",typeof(RectTransform),typeof(Text));
+                go.transform.SetParent(parent,false);
+                var rect=(RectTransform)go.transform;
+                rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;
+                label=go.GetComponent<Text>();
+                label.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                label.fontSize=14;label.color=Color.yellow;label.alignment=TextAnchor.LowerCenter;
+                label.raycastTarget=false;
+            }
+            else label=child.GetComponent<Text>();
+            label.text=message;
         }
         private async void Update()
         {
@@ -43,6 +62,7 @@ namespace BaseballDynasty
             var job=queue.Dequeue();if(job.Target==null)return;
             if(cache.TryGetValue(job.Key,out var cached)){job.Target.texture=cached;job.Target.enabled=true;return;}
             busy=true;
+            ShowStatus(job.Target.transform,"3D: creating model");
             GameObject model=null, cameraObject=null, lightObject=null;
             RenderTexture rt=null;Texture2D result=null;
             try
@@ -57,6 +77,7 @@ namespace BaseballDynasty
                 for(int frame=0;frame<8;frame++) await Task.Yield();
                 if(job.Target==null)return;
                 var renderers=model.GetComponentsInChildren<Renderer>();
+                ShowStatus(job.Target.transform,"3D: renderers "+renderers.Length);
                 if(renderers.Length==0)throw new InvalidOperationException("Empty portrait rig");
                 var bounds=renderers[0].bounds;
                 foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
@@ -76,14 +97,14 @@ namespace BaseballDynasty
                 try {cam.Render();RenderTexture.active=rt;result=new Texture2D(512,512,TextureFormat.RGBA32,false);
                     result.ReadPixels(new Rect(0,0,512,512),0,0);result.Apply();}
                 finally {RenderTexture.active=previous;cam.targetTexture=null;}
-                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;}
+                if(job.Target!=null){job.Target.texture=result;job.Target.enabled=true;ShowStatus(job.Target.transform,"3D: captured");}
                 cache[job.Key]=result;order.Enqueue(job.Key);result=null;
                 // Keep textures still referenced by visible UI alive; evict only unused ones.
                 if(order.Count>64){var key=order.Dequeue();var old=cache[key];cache.Remove(key);
                     bool used=false;foreach(var image in FindObjectsByType<RawImage>(FindObjectsSortMode.None))if(image.texture==old){used=true;break;}
                     if(!used)Destroy(old);}
             }
-            catch(Exception e){Debug.LogException(e); Debug.LogWarning("3D portrait fallback: "+e.GetBaseException().Message);}
+            catch(Exception e){if(job.Target!=null)ShowStatus(job.Target.transform,"3D: "+e.GetBaseException().Message);Debug.LogException(e); Debug.LogWarning("3D portrait fallback: "+e.GetBaseException().Message);}
             finally {if(result!=null)Destroy(result);if(rt!=null){rt.Release();Destroy(rt);}if(model!=null)Destroy(model);
                 if(cameraObject!=null)Destroy(cameraObject);if(lightObject!=null)Destroy(lightObject);busy=false;}
         }
