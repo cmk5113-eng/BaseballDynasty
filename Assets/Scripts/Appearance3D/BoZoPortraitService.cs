@@ -13,6 +13,7 @@ namespace BaseballDynasty
         private readonly Dictionary<string,Texture2D> cache = new Dictionary<string,Texture2D>();
         private readonly Queue<string> order = new Queue<string>();
         private bool busy;
+        private static bool missingReported;
         private GameObject prefab;
         private sealed class Job { public RawImage Target; public PlayerAppearance Face; public int Age; public UniformDesign Kit; public string Key; }
 
@@ -22,7 +23,7 @@ namespace BaseballDynasty
             if(instance==null)
             {
                 var source=Resources.Load<GameObject>("BaseballDynastyBoZoRig");
-                if(source==null) return;
+                if(source==null) { if(!missingReported){missingReported=true;Debug.LogWarning("BoZo portrait: Resources/BaseballDynastyBoZoRig missing.");} return; }
                 var go=new GameObject("BoZoPortraitService");
                 DontDestroyOnLoad(go);
                 instance=go.AddComponent<BoZoPortraitService>(); instance.prefab=source;
@@ -82,7 +83,7 @@ namespace BaseballDynasty
                     bool used=false;foreach(var image in FindObjectsByType<RawImage>(FindObjectsSortMode.None))if(image.texture==old){used=true;break;}
                     if(!used)Destroy(old);}
             }
-            catch(Exception e){Debug.LogWarning("3D portrait fallback: "+e.Message);}
+            catch(Exception e){Debug.LogException(e); Debug.LogWarning("3D portrait fallback: "+e.GetBaseException().Message);}
             finally {if(result!=null)Destroy(result);if(rt!=null){rt.Release();Destroy(rt);}if(model!=null)Destroy(model);
                 if(cameraObject!=null)Destroy(cameraObject);if(lightObject!=null)Destroy(lightObject);busy=false;}
         }
