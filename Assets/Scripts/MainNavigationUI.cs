@@ -51,6 +51,8 @@ namespace BaseballDynasty
         private void OpenMainSection(MainSection section)
         {
             if (_session == null) return;
+            // Settings remains reachable after a failed autosave so manual recovery is possible.
+            if (!FlushPendingRecruitmentSave(section != MainSection.Settings) && section != MainSection.Settings) return;
             if (DynastyEnding.IsComplete(_session) && (section == MainSection.Club || section == MainSection.Roster || section == MainSection.Search))
             {
                 ShowHome();
@@ -70,6 +72,7 @@ namespace BaseballDynasty
 
         private void OpenInternalSection(MainSection section, int index)
         {
+            if (!FlushPendingRecruitmentSave(section != MainSection.Settings) && section != MainSection.Settings) return;
             switch (section)
             {
                 case MainSection.News: _newsFilter = index; _newsPage = 0; ShowNews(); break;

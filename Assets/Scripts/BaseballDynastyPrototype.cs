@@ -975,6 +975,7 @@ namespace BaseballDynasty
 
         private void ShowTransferMarket()
         {
+            if (!FlushPendingRecruitmentSave()) return;
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
@@ -1226,7 +1227,7 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
-            string saved = AutoSaveReport();
+            string saved = QueueRecruitmentAutoSave();
             RefreshPagePreservingScroll(ShowTryoutMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
                 ShowModal("트라이아웃 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +
@@ -1462,7 +1463,7 @@ namespace BaseballDynasty
         {
             string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
             if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
-            string saved = AutoSaveReport();
+            string saved = QueueRecruitmentAutoSave();
             RefreshPagePreservingScroll(ShowForeignPlayerMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
                 ShowModal("외국인 선수 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +

@@ -215,7 +215,7 @@ namespace BaseballDynasty
             }
             ClearTradeSelection();
             _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
-            string saved = AutoSaveReport();
+            string saved = QueueRecruitmentAutoSave();
             ShowTradeMarket();
             if (!TryShowJoiningCeremony(joining, saved))
                 ShowModal("트레이드 완료", "선수 교환이 완료되었습니다. 양쪽 선수단과 연봉에 반영했습니다.\n\n계약은 유지되며 등번호는 새로 배정되고 감독이 선수단을 재편합니다." + saved, "확인");

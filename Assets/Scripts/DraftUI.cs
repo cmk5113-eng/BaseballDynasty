@@ -35,7 +35,7 @@ namespace BaseballDynasty
             var top = RuntimeUI.Panel(_screen.transform, "DraftTop", new Color(0.045f, 0.058f, 0.083f, 1f),
                 new Vector2(0.16f, 0.91f), Vector2.one, Vector2.zero, Vector2.zero);
             TradeLabel(top.transform, "신인 드래프트", 28, _white, 0.03f, 0f, 0.42f, 1f, true);
-            TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 22, _muted, 0.36f, 0f, 0.63f, 1f);
+            BindRecruitmentDateLabel(TradeLabel(top.transform, FormatDate(_session.Calendar.CurrentDate), 20, _muted, 0.36f, 0f, 0.63f, 1f), false);
             var classReport = RuntimeUI.Button(top.transform, "신인 분석", _panel2, _white,
                 new Vector2(0.64f, 0.16f), new Vector2(0.80f, 0.84f), Vector2.zero, Vector2.zero,
                 () => ShowModal(draft.ClassYear + " 신인 분석", draft.RemainingClassReport(DraftScoutEvaluation), "닫기"));
@@ -124,7 +124,7 @@ namespace BaseballDynasty
             delegateButton.interactable = draft.IsOwnTurn;
             var pass = RuntimeUI.Button(rail.transform, "이번 순번 패스", _panel2, _white,
                 new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.08f), Vector2.zero, Vector2.zero,
-                () => ShowConfirmModal("지명권 포기", "이번 순번을 사용하지 않겠습니까?", "패스", () => { draft.PassOwn(); ShowDraftMarket(); AutoSaveAfterDraft(); }));
+                () => ShowConfirmModal("지명권 포기", "이번 순번을 사용하지 않겠습니까?", "패스", () => { draft.PassOwn(); AutoSaveAfterDraft(); ShowDraftMarket(); }));
             pass.GetComponentInChildren<Text>().fontSize = 19;
             pass.interactable = draft.IsOwnTurn;
         }
@@ -132,7 +132,7 @@ namespace BaseballDynasty
         private void ConfirmDraftDelegation()
         {
             ShowConfirmModal("드래프트 위임", "남은 순번은 단장이 평가와 포지션 수요를 바탕으로 지명합니다.\n계약금은 신인 계약 화면에서 직접 승인합니다.", "일임",
-                () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); ShowDraftMarket(); AutoSaveAfterDraft(); });
+                () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); AutoSaveAfterDraft(); ShowDraftMarket(); });
         }
 
         private void ShowDraftProspect(DraftProspect c)
@@ -176,9 +176,9 @@ namespace BaseballDynasty
                     " 선수를 지명하시겠습니까?\n선택 후 변경할 수 없습니다.", "지명", () =>
                     {
                         string error = draft.SelectOwn(c);
+                        if (error == null) AutoSaveAfterDraft();
                         RefreshPagePreservingScroll(ShowDraftMarket);
                         if (error != null) ShowModal("지명 불가", error, "확인");
-                        else AutoSaveAfterDraft();
                     }));
             pick.interactable = draft.IsOwnTurn;
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
@@ -256,7 +256,7 @@ namespace BaseballDynasty
                         {
                             string result = draft.SignOwn(pick, bonus, DraftNegotiation, _session.Calendar.CurrentDate);
                             if (result != null) { ShowDraftContract(pick); return; }
-                            string saved = AutoSaveReport();
+                            string saved = QueueRecruitmentAutoSave();
                             ShowDraftMarket();
                             if (!TryShowJoiningCeremony(new[] { pick.Prospect.Player }, saved))
                                 ShowModal("신인 계약 완료", pick.Prospect.Player.Name + " 선수가 2군에 합류했습니다.\n계약금: " + DraftBonus(bonus) + saved, "확인");
@@ -265,7 +265,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "교섭권 포기", _panel2, _white,
                 new Vector2(0.40f, 0.04f), new Vector2(0.67f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 ShowConfirmModal("교섭권 포기", "이 선수의 계약교섭권을 포기하시겠습니까? 되돌릴 수 없습니다.", "포기",
-                    () => { draft.DeclineOwn(pick); ShowDraftHistory(true); }));
+                    () => { draft.DeclineOwn(pick); AutoSaveAfterDraft(); ShowDraftHistory(true); }));
             RuntimeUI.Button(dialog.transform, "목록", _panel2, _white,
                 new Vector2(0.72f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDraftHistory(true));
         }

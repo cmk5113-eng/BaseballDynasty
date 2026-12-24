@@ -5,10 +5,112 @@ using UnityEngine.UI;
 
 namespace BaseballDynasty
 {
+    // Runtime-only bookkeeping; the actual changes are already in the live GameSession.
+    public sealed class RecruitmentSaveBatch
+    {
+        private GameSession _owner;
+        private int _count;
+        public int PendingCount(GameSession session) => session != null && ReferenceEquals(_owner, session) ? _count : 0;
+        public void Queue(GameSession session)
+        {
+            if (session == null) return;
+            if (!ReferenceEquals(_owner, session)) { _owner = session; _count = 0; }
+            _count++;
+        }
+        public void Acknowledge(GameSession session) { if (ReferenceEquals(_owner, session)) Reset(); }
+        public void Reset() { _owner = null; _count = 0; }
+        // Failure leaves the entire batch pending so it can be retried.
+        public bool Flush(GameSession session, Func<bool> save)
+        {
+            if (PendingCount(session) == 0) return true;
+            if (!save()) return false;
+            Acknowledge(session);
+            return true;
+        }
+    }
+
     public sealed partial class BaseballDynastyApp
     {
+        private readonly RecruitmentSaveBatch _recruitmentSave = new RecruitmentSaveBatch();
+        private Text _recruitmentDateLabel;
+        private bool _recruitmentDateIsButton;
+        private bool HasPendingRecruitmentSave => _recruitmentSave.PendingCount(_session) > 0;
+
+        private string RecruitmentSaveStatus => HasPendingRecruitmentSave
+            ? " · 저장 대기 " + _recruitmentSave.PendingCount(_session) + "건" : "";
+
+        private void BindRecruitmentDateLabel(Text label, bool calendar)
+        {
+            _recruitmentDateLabel = label;
+            _recruitmentDateIsButton = calendar;
+            RefreshRecruitmentSaveStatus();
+        }
+
+        private void RefreshRecruitmentSaveStatus()
+        {
+            if (_recruitmentDateLabel == null || _session == null) return;
+            _recruitmentDateLabel.text = FormatDate(_session.Calendar.CurrentDate) +
+                (DynastyEnding.IsComplete(_session) ? " · 종료" : _recruitmentDateIsButton ? " ▾" : "") +
+                RecruitmentSaveStatus;
+        }
+
+        private string PendingRecruitmentSaveReport() => HasPendingRecruitmentSave
+            ? "\n\n자동 저장 대기 · " + _recruitmentSave.PendingCount(_session) + "건\n영입 화면을 나가거나 일정을 진행할 때 일괄 저장됩니다." : "";
+
+        private void PrepareSessionForSave()
+        {
+            var date = _session.Calendar.CurrentDate;
+            _session.Clubhouse.CaptureRosters(_session, date);
+            _session.Newsroom.Synchronize(_session, date);
+            _session.Board.Ensure(_session, date);
+        }
+
+        private string QueueRecruitmentAutoSave()
+        {
+            if (_session == null) return "";
+            _recruitmentSave.Queue(_session);
+            // Preserve immediate roster/psychology/news updates, including each draft pick,
+            // but do not serialize, compress or read/write the full save graph yet.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+#endif
+            try { PrepareSessionForSave(); }
+            catch (Exception ex) { Debug.LogException(ex); }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.Log("[Recruitment] queued " + _recruitmentSave.PendingCount(_session) + " action(s); live updates " +
+                clock.ElapsedMilliseconds + " ms; full save deferred.");
+#endif
+            RefreshRecruitmentSaveStatus();
+            return PendingRecruitmentSaveReport();
+        }
+
+        private bool FlushPendingRecruitmentSave(bool notify = true)
+        {
+            if (!HasPendingRecruitmentSave) return true;
+            string error = "";
+            bool success = _recruitmentSave.Flush(_session, () => TrySaveCurrent(0, out error));
+            if (!success)
+            {
+                Debug.LogWarning("Recruitment autosave failed: " + error);
+                if (notify) ShowModal("영입 자동 저장 실패", error + "\n지명·계약 내용은 현재 게임에 유지됩니다. 저장을 다시 시도하거나 설정에서 수동 저장하세요.", "확인");
+            }
+            RefreshRecruitmentSaveStatus();
+            return success;
+        }
+
+        // OS pause/quit can provide a final checkpoint; a forced kill cannot guarantee it.
+        private void FlushRecruitmentOnApplicationExit()
+        {
+            if (_session != null && !_progressBusy && HasPendingRecruitmentSave)
+                FlushPendingRecruitmentSave(false);
+        }
+
+        private void OnApplicationQuit() => FlushRecruitmentOnApplicationExit();
+
         private void ResetSessionNavigation()
         {
+            _recruitmentSave.Reset();
+            _recruitmentDateLabel = null;
             _newsFilter = _newsPage = _newsClubId = 0;
             _scoutingMarket = 7; _scoutingPage = _scoutingType = 0; _scoutingSearch = "";
             _rosterSort = _searchSort = _teamSort = 0; _rosterDescending = _searchDescending = _teamDescending = false;
@@ -49,10 +151,28 @@ namespace BaseballDynasty
         private bool TrySaveCurrent(int slot, out string error)
         {
             if (_session == null) { error = "현재 운영 중인 구단이 없습니다."; return false; }
-            _session.Clubhouse.CaptureRosters(_session, _session.Calendar.CurrentDate);
-            _session.Newsroom.Synchronize(_session, _session.Calendar.CurrentDate);
-            _session.Board.Ensure(_session, _session.Calendar.CurrentDate);
-            return GameSaveStore.TrySave(slot, _session, out error);
+            try
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+#endif
+                PrepareSessionForSave();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                long prepareMs = clock.ElapsedMilliseconds;
+#endif
+                bool success = GameSaveStore.TrySave(slot, _session, out error);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Debug.Log("[Save] slot " + slot + " preparation " + prepareMs + " ms, file/graph " +
+                    (clock.ElapsedMilliseconds - prepareMs) + " ms, success=" + success);
+#endif
+                if (success && slot == 0)
+                {
+                    _recruitmentSave.Acknowledge(_session);
+                    RefreshRecruitmentSaveStatus();
+                }
+                return success;
+            }
+            catch (Exception ex) { error = ex.Message; Debug.LogException(ex); return false; }
         }
 
         private string AutoSaveReport()
@@ -61,11 +181,7 @@ namespace BaseballDynasty
             return TrySaveCurrent(0, out string error) ?
                 "\n\n자동 저장 완료" : "\n\n자동 저장 실패: " + error + "\n수동 저장을 다시 시도할 수 있습니다.";
         }
-        private void AutoSaveAfterDraft()
-        {
-            string report = AutoSaveReport();
-            if (report.Contains("실패")) ShowModal("자동 저장 실패", report.Trim(), "확인");
-        }
+        private void AutoSaveAfterDraft() => QueueRecruitmentAutoSave();
 
         private void ShowSaveCenter(bool fromTitle)
         {
@@ -78,7 +194,7 @@ namespace BaseballDynasty
                 music.GetComponentInChildren<Text>().fontSize = 21;
             }
             string sub = fromTitle || _session == null ? "저장된 구단을 선택해 이어서 운영하세요." :
-                _session.ClubName + "  ·  " + FormatDate(_session.Calendar.CurrentDate) + "  ·  현재 진행을 수동 저장할 수 있습니다.";
+                _session.ClubName + "  ·  " + FormatDate(_session.Calendar.CurrentDate) + "  ·  현재 진행을 수동 저장할 수 있습니다." + RecruitmentSaveStatus;
             TradeLabel(dialog.transform, sub, 22, _muted, 0.045f, 0.85f, 0.95f, 0.91f);
             for (int i = 0; i <= GameSaveStore.ManualSlots; i++)
             {
@@ -93,15 +209,15 @@ namespace BaseballDynasty
                     0.025f, 0.56f, 0.58f, 0.96f, true);
                 string detail = data.Valid ? data.OwnerName + " / " + data.Difficulty + " / " + data.GameDate.ToString("yyyy.MM.dd") +
                     " / 현금 " + FormatMoney(data.CashEok) + "\n저장 " + data.SavedUtc.ToLocalTime().ToString("yyyy.MM.dd HH:mm") :
-                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일정 진행 및 드래프트 지명 후 자동 저장" : "새 수동 저장 가능");
+                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일정 진행 및 영입 화면 종료 시 자동 저장" : "새 수동 저장 가능");
                 if (data.Valid && DynastyEnding.IsComplete(data.GameDate)) detail += "  ·  100년 완료";
                 if (data.Valid && data.Version < GameSaveStore.FormatVersion) detail += "  ·  이전 버전(복원 시 변환)";
                 if (backup.Valid) detail += "  ·  백업 " + backup.GameDate.ToString("yyyy.MM.dd");
                 TradeLabel(card.transform, detail, 19, _muted, 0.025f, 0.05f, 0.59f, 0.56f);
-                var save = RuntimeUI.Button(card.transform, slot == 0 ? "자동 전용" : "저장", _session == null ? _panel : _session.ClubColor, _white,
+                var save = RuntimeUI.Button(card.transform, slot == 0 ? (HasPendingRecruitmentSave ? "지금 저장" : "자동 전용") : "저장", _session == null ? _panel : _session.ClubColor, _white,
                     new Vector2(0.60f, 0.18f), new Vector2(0.72f, 0.82f), Vector2.zero, Vector2.zero,
                     () => ConfirmSlotSave(slot, data));
-                save.interactable = slot > 0 && !fromTitle && _session != null;
+                save.interactable = !fromTitle && _session != null && (slot > 0 || HasPendingRecruitmentSave);
                 save.GetComponentInChildren<Text>().fontSize = 20;
                 var load = RuntimeUI.Button(card.transform, "불러오기", _panel, _white,
                     new Vector2(0.735f, 0.18f), new Vector2(0.855f, 0.82f), Vector2.zero, Vector2.zero,
@@ -126,11 +242,12 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 17, _muted,
                 fromTitle || _session == null ? 0.045f : 0.42f, 0.035f, 0.77f, 0.105f);
             RuntimeUI.Button(dialog.transform, fromTitle ? "닫기" : "홈", _panel2, _white,
-                new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, fromTitle ? (Action)CloseModal : ShowHome);
+                new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, fromTitle ? (Action)CloseModal : () => { if (FlushPendingRecruitmentSave()) ShowHome(); });
         }
         private void ConfirmSlotSave(int slot, SaveSlotInfo info)
         {
-            if (slot == 0 || _session == null) return;
+            if (_session == null) return;
+            if (slot == 0) { if (HasPendingRecruitmentSave) SaveToSlot(0); return; }
             if (info.Exists)
                 ShowConfirmModal("저장 덮어쓰기", info.Label + "의 기존 기록을 교체합니다. 이전 파일은 백업에 보관됩니다.", "저장", () => SaveToSlot(slot));
             else SaveToSlot(slot);
@@ -139,7 +256,8 @@ namespace BaseballDynasty
         {
             if (_session == null) return;
             bool success = TrySaveCurrent(slot, out string error);
-            ShowModal(success ? "저장 완료" : "저장 실패", success ? "슬롯 " + slot + "에 현재 구단 운영 기록을 저장했습니다." : error, "확인");
+            if (success && slot == 0) ShowSaveCenter(false);
+            ShowModal(success ? "저장 완료" : "저장 실패", success ? (slot == 0 ? "자동 저장 슬롯" : "슬롯 " + slot) + "에 현재 구단 운영 기록을 저장했습니다." : error, "확인");
         }
         private void ConfirmSlotLoad(int slot, bool backup, bool fromTitle)
         {

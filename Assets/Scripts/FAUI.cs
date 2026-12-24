@@ -242,7 +242,7 @@ namespace BaseballDynasty
                     if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
-                    string saved=AutoSaveReport();
+                    string saved=QueueRecruitmentAutoSave();
                     RefreshPagePreservingScroll(ShowFAMarket);
                     if (!newSigning || !TryShowJoiningCeremony(new[] { joining }, saved))
                         ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다." + saved, "확인");
@@ -483,7 +483,7 @@ namespace BaseballDynasty
                     if(error==null)
                     {
                         _session.RosterManagement.ReviewAll(_session.Calendar.CurrentDate);
-                        string saved = AutoSaveReport();
+                        string saved = QueueRecruitmentAutoSave();
                         ShowFAMarket();
                         if (player == null || !TryShowJoiningCeremony(new[] { player }, saved))
                             ShowModal("보상 완료", message + saved, "확인");

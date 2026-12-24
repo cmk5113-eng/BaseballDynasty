@@ -68,6 +68,7 @@ namespace BaseballDynasty
             var b = ProgressButton(parent, FormatDate(_session.Calendar.CurrentDate) + (ended ? " · 종료" : " ▾"),
                 _panel2, left + .006f, .16f, right - .006f, .84f, OpenQuickCalendar, 21);
             b.gameObject.name = "AdvanceCalendar";
+            BindRecruitmentDateLabel(b.GetComponentInChildren<Text>(), true);
             b.interactable = !ended;
         }
 
@@ -85,7 +86,7 @@ namespace BaseballDynasty
 
         private void AdvanceSchedule()
         {
-            if (!CanAdvance()) return;
+            if (!CanAdvance() || !FlushPendingRecruitmentSave()) return;
             _progressBusy = true;
             var before = new HashSet<BallGame>(CompletedOwnGames());
             SeasonTurnResult turn;
@@ -284,7 +285,7 @@ namespace BaseballDynasty
             ProgressButton(root, "취소", _panel2, .05f, .025f, .35f, .10f, CloseModal);
             ProgressButton(root, "선택 날짜까지 진행", _session.ClubColor, .51f, .025f, .95f, .10f, () =>
             {
-                if (!CanAdvance() || selected <= _session.Calendar.CurrentDate) return;
+                if (!CanAdvance() || selected <= _session.Calendar.CurrentDate || !FlushPendingRecruitmentSave()) return;
                 _progressBusy = true; _cancelQuick = false;
                 StartCoroutine(QuickAdvance(selected));
             }).interactable = selected > today;

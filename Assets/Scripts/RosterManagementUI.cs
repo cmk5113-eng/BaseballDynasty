@@ -141,9 +141,9 @@ namespace BaseballDynasty
                 () => ShowConfirmModal("일괄 연봉 갱신", "단장이 국내 미협상 선수의 희망 연봉으로 1년 계약을 갱신합니다. 외국인은 각 선수와 직접 재계약해야 합니다.", "일임", () =>
                 {
                     int count = management.AutoRenewAll(_session.Calendar.CurrentDate);
-                    AutoSaveReport();
+                    string saved = count > 0 ? QueueRecruitmentAutoSave() : PendingRecruitmentSaveReport();
                     RefreshPagePreservingScroll(ShowRoster);
-                    ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다.", "확인");
+                    ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다." + saved, "확인");
                 }));
             auto.interactable = pending.Any(p => !p.IsForeignPlayer);
             RuntimeUI.Button(dialog.transform, "협상 이력", _panel2, _white,
@@ -232,9 +232,11 @@ namespace BaseballDynasty
                         (foreign ? "\n계약금 " + ExactEok(bonus) + " · 총액 " + ExactEok(salary + bonus) : "\n"+ContractRules.TermsText(_renewalTerms)) + "을 제안합니다.", "제안", () =>
                     {
                         _renewalSalaryDraft=null;
+                        int offersBefore = management.SalaryNegotiations.Offers.Count;
                         string result = management.Renew(player, salary, bonus, RosterNegotiation, _session.Calendar.CurrentDate, foreign?null:_renewalTerms);
                         if(result==null){_renewalTermsPlayer=null;_renewalTerms=null;}
-                        string saved = AutoSaveReport();
+                        string saved = result == null || management.SalaryNegotiations.Offers.Count != offersBefore
+                            ? QueueRecruitmentAutoSave() : PendingRecruitmentSaveReport();
                         if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList); return; }
                         if (player.IsForeignPlayer) RefreshPagePreservingScroll(ShowForeignPlayerMarket);
                         else RefreshPagePreservingScroll(ShowRoster);
@@ -249,9 +251,9 @@ namespace BaseballDynasty
                     {
                         string result = management.DeclineForeignRenewal(player, _session.Calendar.CurrentDate);
                         if (result != null) { ShowPlayerRenewal(player, result, returnToList); return; }
-                        AutoSaveReport();
+                        string saved = QueueRecruitmentAutoSave();
                         RefreshPagePreservingScroll(ShowForeignPlayerMarket);
-                        ShowModal("계약 종료", player.Name + " 재계약 포기 · 외국인 슬롯 해제", "확인");
+                        ShowModal("계약 종료", player.Name + " 재계약 포기 · 외국인 슬롯 해제" + saved, "확인");
                     });
                 });
             RuntimeUI.Button(dialog.transform, "돌아가기", _panel2, _white,

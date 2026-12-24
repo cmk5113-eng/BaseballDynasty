@@ -18,6 +18,8 @@ namespace BaseballDynasty
 
         private void SaveTutorialProgress()
         {
+            // Do not accidentally write the full graph on every market repaint.
+            if (HasPendingRecruitmentSave) { _tutorialNotice = ""; InvalidateTutorialUI(); return; }
             _tutorialNotice = TrySaveCurrent(0, out string error) ? "" : "안내 진행 자동 저장 실패 · 설정에서 수동 저장하세요.";
             if (_tutorialNotice.Length > 0) Debug.LogWarning("Tutorial save: " + error);
             InvalidateTutorialUI();

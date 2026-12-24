@@ -152,6 +152,8 @@ namespace BaseballDynasty
                 ShowModal("저장 실패", error + "\n현재 구단과 진행 정보는 유지됩니다. 저장 후 다시 시도하세요.", "확인");
                 return;
             }
+            _recruitmentSave.Reset(); // explicit discard or successful save; never leak to another session
+            _recruitmentDateLabel = null;
             _session = null;
             if (quit)
             {

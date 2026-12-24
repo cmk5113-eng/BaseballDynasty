@@ -19,12 +19,34 @@ public static class BaseballDynastySaveFileIntegrityTest
             var s = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
             s.ClubName = "Autosave A";
             Check(GameSaveStore.TrySaveForTest(directory, 0, s, out string fastError), "Fast autosave A: " + fastError);
+            var batch = new RecruitmentSaveBatch();
+            string autosave = Path.Combine(directory, "auto.bdsv");
+            var beforeBatch = File.ReadAllBytes(autosave);
+            int previousPicks = s.Draft.PicksMade;
+            s.Draft.Start(DraftMarket.EventDate(s.Draft.ClassYear - 1));
+            for (int i = 0; i < 2; i++)
+            {
+                Check(s.Draft.IsOwnTurn && s.Draft.SelectOwn(s.Draft.Prospects[0]) == null, "Draft batch pick " + i);
+                batch.Queue(s);
+            }
             s.ClubName = "Autosave B";
-            Check(GameSaveStore.TrySaveForTest(directory, 0, s, out fastError), "Fast autosave B: " + fastError);
+            Check(batch.PendingCount(s) == 2 && File.ReadAllBytes(autosave).SequenceEqual(beforeBatch),
+                "Consecutive draft picks must not replace the save until flush");
+            int writes = 0;
+            Check(!batch.Flush(s, () => false) && batch.PendingCount(s) == 2, "Failed flush keeps pending changes");
+            Check(batch.Flush(s, () => { writes++; return GameSaveStore.TrySaveForTest(directory, 0, s, out fastError); }),
+                "Fast batched autosave B: " + fastError);
+            Check(batch.Flush(s, () => { writes++; return false; }) && writes == 1 && batch.PendingCount(s) == 0,
+                "A successful batch checkpoint writes once, empty batch writes nothing");
             Check(GameSaveStore.TryLoadForTest(directory, 0, true, out var autoBackup, out fastError) &&
-                autoBackup.ClubName == "Autosave A", "Fast autosave backup: " + fastError);
+                autoBackup.ClubName == "Autosave A" && autoBackup.Draft.PicksMade == previousPicks, "Fast autosave backup: " + fastError);
             Check(GameSaveStore.TryLoadForTest(directory, 0, false, out var autoCurrent, out fastError) &&
-                autoCurrent.ClubName == "Autosave B", "Fast autosave roundtrip: " + fastError);
+                autoCurrent.ClubName == "Autosave B" && autoCurrent.Draft.PicksMade == s.Draft.PicksMade &&
+                autoCurrent.Draft.History.Count(p => p.IsOwn && p.Prospect != null) == 2, "Batch preserves both draft picks: " + fastError);
+            batch.Queue(s);
+            Check(batch.PendingCount(autoCurrent) == 0, "Pending batch cannot carry over to a loaded game");
+            batch.Reset();
+            Check(batch.PendingCount(s) == 0, "Explicit discard clears runtime batch bookkeeping");
             s.ClubName = "Integrity A";
             Check(GameSaveStore.TrySaveForTest(directory, 1, s, out string error), "First save: " + error);
             s.ClubName = "Integrity B";
