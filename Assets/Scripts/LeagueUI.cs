@@ -634,26 +634,52 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white, new Vector2(0.81f, 0.03f), new Vector2(0.965f, 0.105f), Vector2.zero, Vector2.zero, CloseModal);
         }
 
+        private int _seasonAwardTab;
+        private static int SeasonAwardGroup(string category)
+        {
+            if(category.StartsWith("골든글러브"))return 1;
+            if(category.StartsWith("수비상"))return 3;
+            if(category.Contains("MVP") || category=="신인상")return 0;
+            return 2;
+        }
         private void DrawAwards(Transform parent, LeagueSeason season)
         {
-            RuntimeUI.Button(parent, "월간 MVP", _panel2, _white, new Vector2(.035f,.66f), new Vector2(.23f,.725f), Vector2.zero, Vector2.zero,
-                () => ShowPlayerHonors(season, false));
-            RuntimeUI.Button(parent, "올스타 명단", _panel2, _white, new Vector2(.24f,.66f), new Vector2(.44f,.725f), Vector2.zero, Vector2.zero,
-                () => ShowPlayerHonors(season, true));
-            if (season.Awards == null)
+            string[] tabs={"시즌 주요 시상","골든글러브","타이틀홀더","수비상"};
+            for(int i=0;i<tabs.Length;i++)
             {
-                TradeLabel(parent, "시상식 · 11월 20일 예정", 30, _white, 0.035f, 0.53f, 0.965f, 0.65f, true);
-                TradeLabel(parent, "정규시즌 MVP와 신인상, 개인 타이틀 및 골든글러브를 발표합니다.", 23, _muted, 0.035f, 0.43f, 0.965f, 0.53f);
-                return;
+                int tab=i;float x=.035f+i*.163f;
+                RuntimeUI.Button(parent,tabs[i],_seasonAwardTab==i?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.66f),new Vector2(x+.157f,.725f),Vector2.zero,Vector2.zero,
+                    ()=>{_seasonAwardTab=tab;ShowLeague();});
             }
-            TradeLabel(parent, "규정타석 446 / 규정이닝 144 · 정규시즌 기록 기준", 19, _muted, .46f, .66f, .965f, .725f);
-            var awards = new List<SeasonAward>(season.Awards.Awards);
-            var final = season.Postseason?.Series.LastOrDefault(s => s.Stage == 3 && s.Complete);
-            if (final != null)
+            RuntimeUI.Button(parent,"월간 MVP",_panel2,_white,new Vector2(.69f,.66f),new Vector2(.82f,.725f),Vector2.zero,Vector2.zero,
+                ()=>ShowPlayerHonors(season,false));
+            RuntimeUI.Button(parent,"올스타 명단",_panel2,_white,new Vector2(.825f,.66f),new Vector2(.965f,.725f),Vector2.zero,Vector2.zero,
+                ()=>ShowPlayerHonors(season,true));
+            var awards=season.Awards==null?new List<SeasonAward>():new List<SeasonAward>(season.Awards.Awards);
+            if(_seasonAwardTab==0)
             {
-                var ks = new SeasonAward { Category = "한국시리즈 MVP", Record = final.Mvp != null ? ChampionshipAwards.Summary(final.Mvp) : "기록 없음" };
-                if (final.Mvp != null) ks.Winners.Add(final.Mvp);
-                awards.Insert(0, ks);
+                var final=season.Postseason?.Series.LastOrDefault(s=>s.Stage==3&&s.Complete);
+                if(!awards.Any(x=>x.Category=="한국시리즈 MVP"))
+                {
+                    var ks=new SeasonAward{Category="한국시리즈 MVP",Record=final?.Mvp!=null?ChampionshipAwards.Summary(final.Mvp):"미발표"};
+                    if(final?.Mvp!=null)ks.Winners.Add(final.Mvp);
+                    awards.Add(ks);
+                }
+                foreach(var name in new[]{"정규시즌 MVP","올스타 MVP","신인상"})
+                    if(!awards.Any(x=>x.Category==name))
+                        awards.Add(new SeasonAward{Category=name,Record=name=="올스타 MVP"?"올스타전 MVP 기록 없음":"미발표"});
+            }
+            awards=awards.Where(x=>SeasonAwardGroup(x.Category)==_seasonAwardTab).ToList();
+            if(_seasonAwardTab==0)
+            {
+                string[] order={"정규시즌 MVP","한국시리즈 MVP","올스타 MVP","신인상"};
+                awards=awards.OrderBy(x=>{int n=Array.IndexOf(order,x.Category);return n<0?99:n;}).ToList();
+            }
+            if(awards.Count==0)
+            {
+                TradeLabel(parent,"아직 발표된 수상자가 없습니다. (시상식 11월 20일 예정)",24,_muted,.035f,.48f,.965f,.63f);
+                return;
             }
             var headers = new[] { "시상 부문", "수상 선수", "구단", "기록" };
             float[] bounds = { 0f, 0.25f, 0.45f, 0.62f, 1f };
