@@ -232,7 +232,7 @@ namespace BaseballDynasty
                 int archetype = rng.Next(5);
                 var p = new PlayerData
                 {
-                    Name = names[i], Age = isCollege ? rng.Next(21, 24) : 19, IsCollegeGraduate = isCollege,
+                    Name = names[i], Age = isCollege ? rng.Next(21, 24) : 18, IsCollegeGraduate = isCollege,
                     Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
                     BatSide = rng.NextDouble() < 0.5 ? "우" : "좌", Nationality = "한국",
                     SalaryEok = RookieSalaryEok, ContractYears = 1, PotentialOverall = ceiling,
@@ -400,6 +400,16 @@ namespace BaseballDynasty
 
         public string Advance(DateTime date, TryoutMarket tryouts = null, GameSession session = null)
         {
+            // High-school prospects are 18 in the draft year and 19 in their entry year.
+            // Only touch the entry-year class; normal annual aging remains in FA settlement.
+            foreach(var pick in History)
+                if(pick.ClassYear==date.Year && pick.Prospect?.Player!=null &&
+                    !pick.Prospect.Player.IsCollegeGraduate && pick.Prospect.Player.Age==18)
+                    pick.Prospect.Player.Age=19;
+            if(ClassYear==date.Year)
+                foreach(var prospect in Prospects)
+                    if(!prospect.Player.IsCollegeGraduate && prospect.Player.Age==18)
+                        prospect.Player.Age=19;
             int exited = tryouts?.Supply.Advance(tryouts, date) ?? 0;
             int expired = 0, entrants = 0;
             foreach (var pick in History)
