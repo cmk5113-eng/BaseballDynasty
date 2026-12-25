@@ -2305,6 +2305,13 @@ namespace BaseballDynasty
                         TeamCulture.Tenure(p,date).ToString("0.0")+"년 · "+TeamCulture.FranchiseLabel(p,date)+
                         (_session.League.Clubs.Any(c=>c.Roster.Culture?.Captain==p)?" · 주장":""));
                     if(!string.IsNullOrEmpty(p.FamilySummary)) Add("야구인 가족",p.FamilySummary);
+                    var national=_session.International.History.SelectMany(t=>t.Roster.Where(x=>x.Player==p).Select(x=>new{Tournament=t,Selection=x})).OrderByDescending(x=>x.Tournament.Date).ToList();
+                    Add("국가대표 커리어 · "+national.Count+"회 선발",national.Count==0?"선발 이력 없음":
+                        "우승 "+national.Count(x=>x.Tournament.Rank==1)+"회 / 3위 이내 "+national.Count(x=>x.Tournament.Rank>=1&&x.Tournament.Rank<=3)+"회 / FA 포상 누적 "+national.Sum(x=>x.Selection.FAPoints)+"일");
+                    foreach(var entry in national)
+                        Add(entry.Tournament.Year+"년 "+InternationalData.Name(entry.Tournament.Kind),
+                            entry.Selection.Position+" · "+entry.Selection.AgeAtSelection+"세"+(entry.Selection.Wildcard?" · 와일드카드":"")+
+                            " / 대한민국 "+entry.Tournament.Rank+"위"+(entry.Selection.ExemptionGranted?" · 병역 혜택":" · FA +"+entry.Selection.FAPoints+"일"));
                     Add("획득 칭호 · "+PlayerTitles.Earned(p).Count+"개",PlayerTitles.Profile(p));
                     var honors=_session.League.Seasons.Where(x=>x.Awards!=null).Select(x=>new{ x.Year,Titles=x.Awards.Awards.Where(a=>a.Winners.Any(w=>w.Player==p)).Select(a=>a.Category).ToList() })
                         .Where(x=>x.Titles.Count>0).Reverse().Take(3).ToList();
