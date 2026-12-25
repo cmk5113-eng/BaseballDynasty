@@ -58,19 +58,61 @@ namespace BaseballDynasty
             }
             int major=_session.Overseas.Cases.Where(x=>x.OriginClubId==0&&x.Accepted?.League==OverseasLeague.Major).Select(x=>x.Player).Distinct().Count();
             int jerseys=_session.Career.JerseyHonors.Where(x=>x.ClubId==0).Select(x=>x.Player).Distinct().Count();
-            string[] names={"메이저리거의 산실","만승의 역사","왕조의 시대","기적의 언더독","불멸의 전설들"};
-            string[] conditions={"MLB 진출 선수 100명","정규시즌 통산 10,000승","한국시리즈 10년 연속 우승","와일드카드부터 한국시리즈 우승","영구결번 선수 10명"};
-            int[] values={major,wins,best,wild,jerseys},targets={100,10000,10,1,10};
-            TradeLabel(parent,"달성 "+Enumerable.Range(0,names.Length).Count(i=>values[i]>=targets[i])+" / "+names.Length+" · 우리 구단 역사 기준",23,_muted,.035f,.70f,.965f,.755f);
-            float[] bounds={0,.25f,.65f,.85f,1f};
-            var content=CareerTable(parent,new[]{"업적","달성 조건","진행도","상태"},bounds,names.Length);
-            for(int i=0;i<names.Length;i++)
+            var entries=new List<(string Name,string Condition,int Value,int Target,int AP,bool Hidden)>();
+            void Add(string n,string c,int v,int t,int ap,bool hidden=false)=>entries.Add((n,c,v,t,ap,hidden));
+            var champions=seasons.Where(x=>x.Postseason?.Complete==true&&x.Postseason.Champion?.Id==0).ToList();
+            var players=seasons.SelectMany(x=>x.Players.Keys).Distinct().ToList();
+            var totals=players.Select(p=>CareerData.Totals(_session.League,p,0)).Where(t=>t.Played).ToList();
+            var ownDraft=new HashSet<PlayerData>(_session.Draft.History.Where(p=>p.IsOwn&&p.Status==DraftPickStatus.Signed&&p.Prospect!=null).Select(p=>p.Prospect.Player));
+            var mvps=seasons.Select(x=>x.Awards?.Mvp).Where(x=>x!=null&&x.LastClubId==0).ToList();
+            int run=0,maxRun=0;
+            var games=seasons.SelectMany(x=>x.Schedule).Where(g=>g.Played&&g.Involves(0)).OrderBy(g=>g.Date).ToList();
+            foreach(var g in games){int result=g.ResultFor(0);if(result>0)run++;else if(result<0)run=0;maxRun=Math.Max(maxRun,run);}
+            Add("메이저리거의 산실","MLB 진출 선수 100명",major,100,250);
+            Add("만승의 역사","정규시즌 통산 10,000승",wins,10000,250);
+            Add("왕조의 시대","한국시리즈 10연패",best,10,250);
+            Add("기적의 언더독","와일드카드부터 한국시리즈 우승",wild,1,50);
+            Add("불멸의 전설들","영구결번 선수 10명",jerseys,10,100);
+            Add("첫 번째 별","첫 한국시리즈 우승",champions.Count,1,10);
+            Add("왕조의 시작","한국시리즈 3연패",best,3,50);
+            Add("황금시대","한국시리즈 5연패",best,5,100);
+            Add("완벽한 시즌","정규시즌 100승 및 우승",champions.Count(x=>x.Standings[0].Wins>=100),1,50);
+            Add("무너진 왕좌","전년도 최하위에서 우승",champions.Count(x=>seasons.Any(y=>y.Year==x.Year-1&&y.Complete&&y.Ranked().Last().Club.Id==0)),1,50);
+            Add("백년의 유산","100시즌 운영",seasons.Count(x=>x.Postseason?.Complete==true),100,250);
+            Add("천하무적","정규시즌 20연승",maxRun,20,50);
+            Add("기적은 끝나지 않았다","한국시리즈 0승 3패 후 역전 우승",champions.Count(x=>x.Postseason.Series.Any(z=>z.Stage==3&&z.Games.Count>=7&&z.Games.Take(3).All(g=>g.ResultFor(0)<0))),1,100);
+            Add("마지막 지명의 기적","자체 마지막 라운드 지명 선수 MVP",mvps.Count(x=>ownDraft.Contains(x.Player)&&x.Player.DraftRound==DraftMarket.Rounds),1,100);
+            Add("슈퍼스타의 탄생","자체 지명 선수 MVP",mvps.Count(x=>ownDraft.Contains(x.Player)),1,25);
+            Add("아버지의 이름으로","레전드의 아들 MVP",mvps.Count(x=>x.Player.LegacyFather!=null),1,50);
+            Add("철의 사나이","우리 구단 2,000경기 출장",totals.Select(x=>x.Games).DefaultIfEmpty(0).Max(),2000,100);
+            Add("영원한 원클럽맨","한 구단 20시즌 후 은퇴",totals.Count(x=>x.Seasons>=20&&x.Player.Retired&&CareerData.Totals(_session.League,x.Player).Seasons==x.Seasons&&seasons.All(y=>!y.Players.TryGetValue(x.Player,out var rec)||rec.ClubSplits.Keys.All(k=>k==0))),1,100);
+            Add("홈런의 신","우리 구단 통산 500홈런",totals.Select(x=>x.Batting.HR).DefaultIfEmpty(0).Max(),500,100);
+            Add("살아있는 역사","우리 구단 통산 3,000안타",totals.Select(x=>x.Batting.H).DefaultIfEmpty(0).Max(),3000,100);
+            Add("마운드의 지배자","우리 구단 통산 200승",totals.Select(x=>x.Pitching.W).DefaultIfEmpty(0).Max(),200,100);
+            Add("마지막 수호자","우리 구단 통산 400세이브",totals.Select(x=>x.Pitching.Saves).DefaultIfEmpty(0).Max(),400,100);
+            int Triple(string[] categories)=>seasons.Count(x=>x.Awards!=null&&x.Awards.Awards.Where(y=>categories.Contains(y.Category)).SelectMany(y=>y.Winners.Where(w=>w.LastClubId==0).Select(w=>new {w.Player,y.Category})).GroupBy(y=>y.Player).Any(g=>g.Select(y=>y.Category).Distinct().Count()==3));
+            Add("완벽한 타자","타율·홈런·타점 1위",Triple(new[]{"타율","홈런","타점"}),1,50);
+            Add("언터처블","ERA·다승·탈삼진 1위",Triple(new[]{"평균자책점","다승","탈삼진"}),1,50);
+            Add("호타준족","한 시즌 40홈런 40도루",seasons.Count(x=>x.Players.Values.Any(y=>y.ClubSplits.TryGetValue(0,out var z)&&z.Batting.HR>=40&&z.Batting.SB>=40)),1,50);
+            Add("황금의 라인업","한 시즌 골든글러브 5명",seasons.Select(x=>x.Awards==null?0:x.Awards.Awards.Where(y=>y.Category.StartsWith("골든글러브")).SelectMany(y=>y.Winners).Where(y=>y.LastClubId==0).Select(y=>y.Player).Distinct().Count()).DefaultIfEmpty(0).Max(),5,50);
+            Add("명예의 왕국","우리 구단 출신 명예의 전당 30명",_session.Career.HallOfFame.Count(x=>totals.Any(t=>t.Player==x.Player)),30,250);
+            Add("혼자서도 충분해","한 경기 4홈런",games.Count(g=>(g.Home.Id==0?g.HomeBatters:g.AwayBatters).Any(x=>x.HR>=4)),1,50,true);
+            Add("나이는 숫자일 뿐","40세 이상 MVP",mvps.Count(x=>x.FirstAge>=40),1,100,true);
+            Add("부전자전","부자 모두 우리 구단 영구결번",_session.Career.JerseyHonors.Count(x=>x.ClubId==0&&x.Player.LegacyFather!=null&&_session.Career.JerseyHonors.Any(y=>y.ClubId==0&&y.Player==x.Player.LegacyFather)),1,250,true);
+            Add("야구의 신은 무심하다","정규시즌 100승 후 한국시리즈 패배",seasons.Count(x=>x.Standings[0].Wins>=100&&x.Postseason?.Complete==true&&x.Postseason.RunnerUp?.Id==0),1,25,true);
+            int ap=entries.Where(x=>x.Value>=x.Target).Sum(x=>x.AP);
+            TradeLabel(parent,"달성 "+entries.Count(x=>x.Value>=x.Target)+" / "+entries.Count+" · "+ap+" AP · 우리 구단 역사",23,_muted,.035f,.70f,.965f,.755f);
+            float[] bounds={0,.23f,.60f,.77f,.90f,1f};
+            var content=CareerTable(parent,new[]{"업적","달성 조건","진행도","등급","AP"},bounds,entries.Count);
+            for(int i=0;i<entries.Count;i++)
             {
-                bool done=values[i]>=targets[i];
+                var e=entries[i];bool done=e.Value>=e.Target;bool secret=e.Hidden&&!done;
+                string grade=e.AP==250?"다이아":e.AP==100?"플래티넘":e.AP==50?"골드":e.AP==25?"실버":"브론즈";
                 var row=LeagueRow(content,i,done);
-                LeagueColumns(row.transform,new[]{names[i],conditions[i],values[i].ToString("N0")+" / "+targets[i].ToString("N0"),done?"달성":"진행 중"},bounds,false,done?_green:_white);
+                LeagueColumns(row.transform,new[]{secret?"???":e.Name,secret?"숨겨진 업적":e.Condition,secret?"?":e.Value.ToString("N0")+" / "+e.Target.ToString("N0"),grade,(done?e.AP:0).ToString()},bounds,false,done?_green:_white);
             }
         }
+
         private RectTransform CareerTable(Transform parent, string[] headers, float[] bounds, int count, float top = 0.69f, Action<int> sort = null, int active = -1, bool descending = true)
         {
             var header = RuntimeUI.Panel(parent, "CareerHeader", _panel2, new Vector2(0.035f, top - 0.055f),
