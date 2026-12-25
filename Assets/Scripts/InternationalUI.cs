@@ -6,6 +6,7 @@ namespace BaseballDynasty
 {
     public partial class BaseballDynastyApp
     {
+        private int _internationalView;
         private void DrawInternational(Transform parent,int year)
         {
             var t=_session.International.History.LastOrDefault(x=>x.Year==year);
@@ -29,9 +30,13 @@ namespace BaseballDynasty
             }
             var nations=InternationalData.NationsFor(t.Kind);
             TradeLabel(parent,t.Date.ToString("M월 d일")+" · 대한민국 "+t.Rank+"위 / 우리 구단 대표 "+t.Roster.Count(x=>x.ClubId==0)+"명 / 병역혜택 "+t.Roster.Count(x=>x.ExemptionGranted)+"명",23,_white,.035f,.57f,.965f,.65f,true);
+            RuntimeUI.Button(parent,"대회 결과",_internationalView==0?_session.ClubColor:_panel2,_white,new Vector2(.035f,.49f),new Vector2(.32f,.56f),Vector2.zero,Vector2.zero,()=>{_internationalView=0;ShowLeague();});
+            RuntimeUI.Button(parent,"대표팀 명단 ("+t.Roster.Count+")",_internationalView==1?_session.ClubColor:_panel2,_white,new Vector2(.33f,.49f),new Vector2(.65f,.56f),Vector2.zero,Vector2.zero,()=>{_internationalView=1;ShowLeague();});
+            RuntimeUI.Button(parent,"우리 구단 ("+t.Roster.Count(x=>x.ClubId==0)+")",_internationalView==2?_session.ClubColor:_panel2,_white,new Vector2(.66f,.49f),new Vector2(.965f,.56f),Vector2.zero,Vector2.zero,()=>{_internationalView=2;ShowLeague();});
             var finalOrder=t.FinalOrder??Enumerable.Range(0,nations.Length).OrderByDescending(i=>t.Wins[i]).ThenByDescending(i=>t.RunDiff[i]).ThenBy(i=>i).ToArray();
-            var results=RuntimeUI.ScrollArea(parent,"InternationalRows",new Vector2(.035f,.07f),new Vector2(.965f,.56f),Vector2.zero,Vector2.zero,Mathf.Max(500f,(t.Matches.Count+t.Roster.Count+nations.Length+4)*52f));
+            var results=RuntimeUI.ScrollArea(parent,"InternationalRows",new Vector2(.035f,.07f),new Vector2(.965f,.48f),Vector2.zero,Vector2.zero,Mathf.Max(500f,(_internationalView==0?t.Matches.Count+nations.Length:t.Roster.Count)*59f));
             int r=0;
+            if(_internationalView==0) {
             foreach(int i in finalOrder)
             {
                 var row=LeagueRow(results,r++,i==0);
@@ -43,12 +48,13 @@ namespace BaseballDynasty
                 string stage=string.IsNullOrEmpty(game.Stage)?"":game.Stage+" / ";
                 TradeLabel(row.transform,stage+nations[game.Home]+" "+game.HomeRuns+" : "+game.AwayRuns+" "+nations[game.Away],22,_white,.02f,0,.98f,1);
             }
-            foreach(var p in t.Roster)
+            } else
+            foreach(var p in t.Roster.Where(x=>_internationalView!=2||x.ClubId==0))
             {
                 var row=LeagueRow(results,r++,p.ClubId==0);
                 string age=p.AgeAtSelection>0?" / "+p.AgeAtSelection+"세"+(p.Wildcard?" (WC)":""):"";
                 string reward=t.Kind==InternationalKind.Legacy?"":p.ExemptionGranted?" / 병역혜택 · FA 포상 제외":" / FA +"+p.FAPoints+"일";
-                TradeLabel(row.transform,p.Name+" / "+p.Position+" / "+LeagueName(_session.League.Clubs[p.ClubId])+age+reward,20,_white,.02f,0,.98f,1);
+                TradeLabel(row.transform,p.Name+" / "+p.Position+" / "+(p.ClubId>=0&&p.ClubId<_session.League.Clubs.Count?LeagueName(_session.League.Clubs[p.ClubId]):"미소속")+age+reward,20,_white,.02f,0,.98f,1);
             }
         }
     }
