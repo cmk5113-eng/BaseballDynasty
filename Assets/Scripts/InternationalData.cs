@@ -129,7 +129,7 @@ namespace BaseballDynasty
         {
             var analytics=season==null?null:new LeagueAnalytics(season);
             var eligible=s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster)
-                .Where(p=>!p.IsForeignPlayer&&!p.Retired&&p.ContractYears>0&&p.DraftEntrySeason<=date.Year&&!MilitaryRules.IsServing(p,date)&&!s.Injuries.IsUnavailable(p,date))
+                .Where(p=>!p.IsForeignPlayer&&!p.Retired&&p.ContractYears>0&&p.DraftEntrySeason<=date.Year&&(!MilitaryRules.IsServing(p,date)||p.MilitarySangmu)&&!s.Injuries.IsUnavailable(p,date))
                 .Select(p=>new NationalSelection {Player=p,ClubId=c.Id,Name=p.Name,Position=p.PrimaryPosition,AgeAtSelection=p.Age}))
                 .GroupBy(x=>x.Player).Select(g=>g.First()).OrderByDescending(x=>Merit(x.Player,season,analytics))
                 .ThenBy(x=>x.Name,StringComparer.Ordinal).ToList();
