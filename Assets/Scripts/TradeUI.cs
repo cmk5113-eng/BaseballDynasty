@@ -23,6 +23,38 @@ namespace BaseballDynasty
             ShowTradeMarket();
         }
 
+        private string WatchedTradeProblem(PlayerData player, out int clubIndex)
+        {
+            clubIndex = -1;
+            if (player == null || player.Retired) return "현역 상대 구단 선수가 아닙니다.";
+            var date = _session.Calendar.CurrentDate;
+            clubIndex = _session.Trades.Clubs.FindIndex(c =>
+                c.Roster.FirstTeam.Contains(player) || c.Roster.SecondTeam.Contains(player));
+            if (clubIndex < 0) return "상대 구단 소속 선수만 트레이드를 요청할 수 있습니다.";
+            if (!TradeMarket.IsOpen(date)) return "트레이드 기간이 아닙니다. 11월에 시장이 다시 열립니다.";
+            if (player.IsForeignPlayer || player.ContractYears <= 0 || MilitaryRules.IsServing(player, date) ||
+                player.FACompensationReserved || player.PostingNegotiation || date < player.TradeBlockedUntil)
+                return "현재 계약·신분상 트레이드할 수 없는 선수입니다.";
+            if (_session.Injuries.Active(player, date) != null || _session.Injuries.IsUnavailable(player, date))
+                return "부상·재활 중인 선수는 현재 트레이드할 수 없습니다.";
+            return null;
+        }
+
+        private void OpenWatchedTrade(PlayerData player)
+        {
+            string problem = WatchedTradeProblem(player, out int index);
+            if (problem != null)
+            {
+                ShowModal("트레이드 요청 불가", problem, "확인");
+                return;
+            }
+            if (!FlushPendingRecruitmentSave(true)) return;
+            _tradeClubIndex = index;
+            ClearTradeSelection();
+            _tradeReceived.Add(player);
+            ShowTradeMarket();
+        }
+
         private void ClearTradeSelection()
         {
             _tradeSent.Clear();
@@ -129,7 +161,8 @@ namespace BaseballDynasty
             var row = RuntimeUI.Panel(content, "TradePlayer_" + player.Name,
                 selection.Contains(player) ? selected : normal,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, top - 68f), new Vector2(0, top));
-            bool tradeLocked = _session.Calendar.CurrentDate < player.TradeBlockedUntil || player.ContractYears <= 0;
+            bool tradeLocked = _session.Calendar.CurrentDate < player.TradeBlockedUntil || player.ContractYears <= 0 ||
+                MilitaryRules.IsServing(player, _session.Calendar.CurrentDate) || player.FACompensationReserved || player.PostingNegotiation;
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
             var action = RuntimeUI.Button(row.transform, player.IsForeignPlayer || tradeLocked || injury != null ? "제외" : selection.Contains(player) ? "해제" : "선택",
                 _session.ClubColor, _white, new Vector2(0.83f, 0.06f), new Vector2(0.99f, 0.94f), Vector2.zero, Vector2.zero, null);
@@ -161,7 +194,7 @@ namespace BaseballDynasty
                 () => ShowPlayerDetail(player, CloseModal, readOnly:true));
             var profileText=profile.GetComponentInChildren<Text>();
             profileText.fontSize=19; profileText.alignment=TextAnchor.MiddleLeft; profileText.raycastTarget=false;
-            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "FA 이적 후 1년간 트레이드 제한" :
+            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "현재 계약·신분상 트레이드 제한" :
                 rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
             TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);
         }

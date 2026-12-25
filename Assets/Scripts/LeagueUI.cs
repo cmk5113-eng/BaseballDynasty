@@ -74,18 +74,26 @@ namespace BaseballDynasty
             DrawAdvanceButtons(top.transform);
 
             var main = RuntimeUI.Panel(_screen.transform, "LeagueMain", _bg, new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
-            TradeLabel(main.transform, season.Year + (_viewFutures ? " 퓨처스" : " 시즌") + "  /  " + season.GamesPlayed + "·" + season.Schedule.Count + "경기", 37, _white, 0.035f, 0.89f, 0.55f, 0.98f, true);
-            TradeLabel(main.transform, LatestTeamSummary(season), 23, _muted, 0.035f, 0.83f, 0.72f, 0.89f);
-            var previous = RuntimeUI.Button(main.transform, "◀", _panel2, _white,
-                new Vector2(0.64f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero,
-                () => { _leagueSeasonIndex--; _leagueSchedulePage = 0; ShowLeague(); });
-            previous.interactable = _leagueSeasonIndex > 0;
-            var next = RuntimeUI.Button(main.transform, "▶", _panel2, _white,
-                new Vector2(0.71f, 0.89f), new Vector2(0.77f, 0.96f), Vector2.zero, Vector2.zero,
-                () => { _leagueSeasonIndex++; _leagueSchedulePage = 0; ShowLeague(); });
-            next.interactable = _leagueSeasonIndex < _session.League.Seasons.Count - 1;
-            RuntimeUI.Button(main.transform, "주요 일정", _panel2, _white,
-                new Vector2(0.79f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowSeasonMilestones);
+            if (_leagueTab == 7)
+            {
+                TradeLabel(main.transform, "올타임 베스트 라인업", 37, _white, .035f,.89f,.965f,.98f,true);
+                TradeLabel(main.transform, "역대 1군 정규시즌 기록 · 누적된 전체 시즌 기준", 23, _muted,.035f,.83f,.965f,.89f);
+            }
+            else
+            {
+                TradeLabel(main.transform, season.Year + (_viewFutures ? " 퓨처스" : " 시즌") + "  /  " + season.GamesPlayed + "·" + season.Schedule.Count + "경기", 37, _white, 0.035f, 0.89f, 0.55f, 0.98f, true);
+                TradeLabel(main.transform, LatestTeamSummary(season), 23, _muted, 0.035f, 0.83f, 0.72f, 0.89f);
+                var previous = RuntimeUI.Button(main.transform, "◀", _panel2, _white,
+                    new Vector2(0.64f, 0.89f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero,
+                    () => { _leagueSeasonIndex--; _leagueSchedulePage = 0; ShowLeague(); });
+                previous.interactable = _leagueSeasonIndex > 0;
+                var next = RuntimeUI.Button(main.transform, "▶", _panel2, _white,
+                    new Vector2(0.71f, 0.89f), new Vector2(0.77f, 0.96f), Vector2.zero, Vector2.zero,
+                    () => { _leagueSeasonIndex++; _leagueSchedulePage = 0; ShowLeague(); });
+                next.interactable = _leagueSeasonIndex < _session.League.Seasons.Count - 1;
+                RuntimeUI.Button(main.transform, "주요 일정", _panel2, _white,
+                    new Vector2(0.79f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, ShowSeasonMilestones);
+            }
 
             int group = LeagueNavigationIndex();
             string[] tabs;
@@ -103,7 +111,7 @@ namespace BaseballDynasty
             }
             else
             {
-                tabs = new[] { "시즌별 수상자", "시즌별 팀기록", "국제대회", "통산 기록" };
+                tabs = new[] { "시즌별 수상자", "올타임 베스트", "국제대회", "통산 기록" };
                 indices = new[] { 5, 7, 6, -2 };
             }
             for (int i = 0; i < tabs.Length; i++)
@@ -121,7 +129,8 @@ namespace BaseballDynasty
                     });
                 button.GetComponentInChildren<Text>().fontSize = 23;
             }
-            if (_leagueTab == 0 || _leagueTab == 7) DrawStandings(main.transform, season);
+            if (_leagueTab == 0) DrawStandings(main.transform, season);
+            else if (_leagueTab == 7) DrawHistoricLineup(main.transform);
             else if (_leagueTab == 1) DrawLeagueGames(main.transform, season);
             else if (_leagueTab == 10) DrawParkCenter(main.transform, season);
             else if (_leagueTab == 2) DrawStatistics(main.transform, season, false);
@@ -702,7 +711,7 @@ namespace BaseballDynasty
             }
         }
 
-        private void ShowPlayerHonors(LeagueSeason season, bool allStar)
+        private void ShowPlayerHonors(LeagueSeason season, bool allStar, bool listView = false)
         {
             var dialog = RosterDialog("PlayerHonors", .08f, .055f);
             var date = _session.Calendar.CurrentDate;
@@ -711,17 +720,26 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, season.Year + (allStar ? " 올스타 선정 명단" : " 월간 MVP"), 36, _white, .035f,.91f,.965f,.985f,true);
             TradeLabel(dialog.transform, allStar ? "7월 15일 발표 · 실제 포지션 및 전반기 성적 기준 · 최대 28명" :
                 "월 종료 후 발표 · 실제 타격·투구 기여도 기준 · 리그 통합 1명", 21, _muted, .035f,.83f,.965f,.91f);
-            float[] bounds = { 0f,.14f,.32f,.49f,.87f,1f };
-            var content = CareerTable(dialog.transform, new[]{allStar ? "포지션" : "수상월", "선수", "구단", "선정 기록", "인터뷰"}, bounds, honors.Count, .82f);
-            for (int i=0;i<honors.Count;i++)
+            if (allStar && !listView)
+                DrawAllStarDiamonds(dialog.transform, season, honors);
+            else
             {
-                var honor=honors[i];
-                var row=LeagueRow(content,i,honor.ClubId==0,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowPlayerHonors(season,allStar))));
-                LeagueColumns(row.transform,new[]{allStar ? honor.Position : honor.Date.AddMonths(-1).Month+"월",
-                    honor.Player.Name,LeagueName(_session.League.Clubs[honor.ClubId]),honor.Record,"보기 ▶"},bounds);
+                float[] bounds = { 0f,.14f,.32f,.49f,.87f,1f };
+                var content = CareerTable(dialog.transform, new[]{allStar ? "포지션" : "수상월", "선수", "구단", "선정 기록", "인터뷰"}, bounds, honors.Count, .82f);
+                for (int i=0;i<honors.Count;i++)
+                {
+                    var honor=honors[i];
+                    var row=LeagueRow(content,i,honor.ClubId==0,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowPlayerHonors(season,allStar,listView))));
+                    LeagueColumns(row.transform,new[]{allStar ? honor.Position : honor.Date.AddMonths(-1).Month+"월",
+                        honor.Player.Name,LeagueName(_session.League.Clubs[honor.ClubId]),honor.Record,"보기 ▶"},bounds);
+                }
+                if (honors.Count==0) TradeLabel(content, allStar ? "올스타 발표 예정이거나 선정 가능한 선수가 없습니다." :
+                    "아직 종료된 달의 MVP가 없습니다.",24,_muted,.02f,.82f,.98f,.98f);
             }
-            if (honors.Count==0) TradeLabel(content, allStar ? "올스타 발표 예정이거나 선정 가능한 선수가 없습니다." :
-                "아직 종료된 달의 MVP가 없습니다.",24,_muted,.02f,.82f,.98f,.98f);
+            if (allStar)
+                RuntimeUI.Button(dialog.transform,listView ? "다이아몬드" : "표로 보기",_panel2,_white,
+                    new Vector2(.30f,.025f),new Vector2(.53f,.09f),Vector2.zero,Vector2.zero,
+                    ()=>ShowPlayerHonors(season,true,!listView));
             RuntimeUI.Button(dialog.transform, allStar ? "월간 MVP" : "올스타",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.28f,.09f),
                 Vector2.zero,Vector2.zero,()=>ShowPlayerHonors(season,!allStar));
             RuntimeUI.Button(dialog.transform,"닫기",_session.ClubColor,_white,new Vector2(.75f,.025f),new Vector2(.965f,.09f),Vector2.zero,Vector2.zero,CloseModal);

@@ -122,7 +122,9 @@ namespace BaseballDynasty
             return field;
         }
 
-        private void ShowFANegotiation()
+        private void ShowFANegotiation() => ShowFANegotiation(null);
+
+        private void ShowFANegotiation(string[] draftInput)
         {
             CloseModal();
             var c = _faCandidate;
@@ -133,7 +135,14 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "FANegotiation", _panel,
                 new Vector2(0.13f, 0.07f), new Vector2(0.87f, 0.93f), Vector2.zero, Vector2.zero);
             var injury = _session.Injuries.Active(c.Player, _session.Calendar.CurrentDate);
-            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.95f, 0.98f, true);
+            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.70f, 0.98f, true);
+            RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
+                new Vector2(.75f,.91f), new Vector2(.955f,.975f), Vector2.zero, Vector2.zero, () =>
+                {
+                    // Preserve even unfinished/invalid text, not just the last valid offer.
+                    var input = new[] { _faYears.text, _faSalary.text, _faBonus.text, _faOption.text };
+                    ShowCareerPlayer(c.Player, false, () => ShowFANegotiation(input));
+                });
             var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
             var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
             string eval = c.IsOwn ? c.Player.GetVisibleSummary() : TradeMarket.ScoutSummary(c.Player, ScoutingData.FieldEvaluation(_session));
@@ -161,7 +170,10 @@ namespace BaseballDynasty
                 ShowContractTermsEditor(c.Player,_faDraft.Terms,_faDraft.SalaryEok,_faDraft.OptionEok,_faDraft.Years,
                     t=>{_faDraft.Terms=t;ShowFANegotiation();},ShowFANegotiation);
             }).interactable=open;
-            foreach (var field in new[] { _faYears, _faSalary, _faBonus, _faOption })
+            var fields = new[] { _faYears, _faSalary, _faBonus, _faOption };
+            if (draftInput != null)
+                for (int i = 0; i < fields.Length; i++) fields[i].text = draftInput[i];
+            foreach (var field in fields)
             {
                 field.interactable = open;
                 field.onValueChanged.AddListener(_ => UpdateFAPreview());
