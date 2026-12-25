@@ -424,6 +424,20 @@ namespace BaseballDynasty
             }
         }
 
+        private static bool MeetsLeagueQualification(SeasonPlayerRecord r, Dictionary<int,int> gamesByClub, bool? pitching)
+        {
+            if(!gamesByClub.TryGetValue(r.LastClubId,out int games) || games<=0)return false;
+            bool bat=r.Batting.PA >= (games*31+5)/10;
+            bool arm=r.Pitching.Outs >= games*3;
+            return pitching.HasValue ? (pitching.Value ? arm : bat) : bat || arm;
+        }
+        private void DrawRankingQualification(Transform parent,float left,float right)
+        {
+            RuntimeUI.Button(parent,(_qualifiedLeagueStats?"☑ ":"☐ ")+"규정 충족 선수만",
+                _qualifiedLeagueStats?_session.ClubColor:_panel2,_white,
+                new Vector2(left,.66f),new Vector2(right,.718f),Vector2.zero,Vector2.zero,
+                ()=>{_qualifiedLeagueStats=!_qualifiedLeagueStats;ShowLeague();});
+        }
         private void DrawWarRanking(Transform parent, LeagueSeason season)
         {
             var war = new LeagueWarModel(season);
@@ -433,8 +447,10 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent,"대체선수 기준",_panel2,_white,
                 new Vector2(.20f,.66f),new Vector2(.39f,.718f),Vector2.zero,Vector2.zero,
                 () => ShowReplacementStandard(season,war));
-            TradeLabel(parent,"~WAR = 대체선수 대비 예상 추가 승수 · 1승 ≈ "+war.RunsPerWin.ToString("0.0")+"득점",19,_muted,.40f,.66f,.965f,.718f);
-            var rows=season.Players.Values.Where(r=>(LeagueWarModel.HasBatting(r)||LeagueWarModel.HasPitching(r))&&(!_leagueOwnOnly||r.LastClubId==0))
+            DrawRankingQualification(parent,.40f,.68f);
+            TradeLabel(parent,"1승 ≈ "+war.RunsPerWin.ToString("0.0")+"득점",19,_muted,.69f,.66f,.965f,.718f);
+            var gamesByClub=season.Standings.ToDictionary(t=>t.Club.Id,t=>t.Games);
+            var rows=season.Players.Values.Where(r=>(LeagueWarModel.HasBatting(r)||LeagueWarModel.HasPitching(r))&&(!_leagueOwnOnly||r.LastClubId==0)&&(!_qualifiedLeagueStats||MeetsLeagueQualification(r,gamesByClub,null)))
                 .Select(r=>new{Record=r,Batting=war.BattingWar(r),Pitching=war.PitchingWar(r)})
                 .OrderByDescending(x=>x.Batting+x.Pitching).ThenBy(x=>x.Record.Player.Name).ToList();
             string[] headers={"순위","선수","구단","포지션","PA","IP","수비득점","야수 WAR","투수 WAR","~WAR"};
@@ -457,11 +473,12 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
                 new Vector2(.035f,.66f), new Vector2(.19f,.718f), Vector2.zero, Vector2.zero,
                 () => { _leagueOwnOnly = !_leagueOwnOnly; ShowLeague(); });
-            TradeLabel(parent,"수비득점: 같은 포지션의 평균 대비 실점 방지 추정치 · OAA: 기대 대비 처리 아웃 · 송구/병살/도루저지 포함",
-                19,_muted,.20f,.66f,.965f,.718f);
+            DrawRankingQualification(parent,.20f,.49f);
+            TradeLabel(parent,"수비득점 · OAA · 송구/병살/도루저지",19,_muted,.50f,.66f,.965f,.718f);
+            var gamesByClub=season.Standings.ToDictionary(t=>t.Club.Id,t=>t.Games);
             string Position(SeasonPlayerRecord r) => r.FieldingByPosition == null ? r.Player.PrimaryPosition :
                 r.FieldingByPosition.OrderByDescending(x => x.Value.Chances + x.Value.SecondaryChances).Select(x => x.Key).FirstOrDefault() ?? r.Player.PrimaryPosition;
-            var players=season.Players.Values.Where(r=>LeagueWarModel.HasFielding(r)&&(!_leagueOwnOnly||r.LastClubId==0));
+            var players=season.Players.Values.Where(r=>LeagueWarModel.HasFielding(r)&&(!_leagueOwnOnly||r.LastClubId==0)&&(!_qualifiedLeagueStats||MeetsLeagueQualification(r,gamesByClub,false)));
             var rows = (_fieldingSort == 0 ? ByText(players,r=>r.Player.Name,_fieldingDescending)
                 : _fieldingSort == 1 ? ByText(players,r=>LeagueName(_session.League.Clubs[r.LastClubId]),_fieldingDescending)
                 : _fieldingSort == 2 ? ByText(players,Position,_fieldingDescending)
