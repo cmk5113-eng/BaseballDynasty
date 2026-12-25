@@ -409,11 +409,13 @@ namespace BaseballDynasty
         }
         public static bool GrantMedalExemption(PlayerData p, int rank, DateTime date)
         {
-            if (rank < 1 || rank > 3 || p.IsForeignPlayer || p.Retired || IsServing(p, date)) return false;
+            if (rank < 1 || rank > 3 || p.IsForeignPlayer || p.Retired || (IsServing(p, date) && !p.MilitarySangmu)) return false;
+            bool earlyRelease = IsServing(p, date) && p.MilitarySangmu;
             Initialize(p);
             if (p.MilitaryState == MilitaryDuty.Completed || p.MilitaryState == MilitaryDuty.Exempt) return false;
             p.MilitaryState = MilitaryDuty.Exempt; p.MilitaryNoticeDate = default;
-            p.LastRosterMovement = date.ToString("M/d") + " 국가대표 병역 혜택";
+            if (earlyRelease) { p.MilitaryReturn = date.Date; p.TrainingFatigue = Math.Min(p.TrainingFatigue, 30f); }
+            p.LastRosterMovement = date.ToString("M/d") + (earlyRelease ? " 국가대표 병역 혜택 · 조기 전역" : " 국가대표 병역 혜택");
             return true;
         }
         public static bool IssueNotice(PlayerData p, DateTime date)
