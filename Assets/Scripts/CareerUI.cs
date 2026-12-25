@@ -25,7 +25,7 @@ namespace BaseballDynasty
             int championships = _session.League.Seasons.Count(s => s.Postseason?.Complete == true && s.Postseason.Champion.Id == 0);
             TradeLabel(dialog.transform, _session.ClubName + "  ·  한국시리즈 우승 " + championships + "회  ·  영구결번 " +
                 _session.Career.JerseyHonors.Count(h => h.ClubId == 0) + "명  ·  기록 시작 2027년", 23, _muted, 0.035f, 0.855f, 0.96f, 0.91f);
-            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당", "라이벌" };
+            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당", "라이벌", "업적" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
@@ -39,9 +39,37 @@ namespace BaseballDynasty
             else if (_careerTab == 3) DrawRetirementHistory(dialog.transform);
             else if (_careerTab == 4) DrawJerseyHistory(dialog.transform);
             else if (_careerTab == 5) DrawHallHistory(dialog.transform);
-            else DrawRivalries(dialog.transform);
+            else if (_careerTab == 6) DrawRivalries(dialog.transform);
+            else DrawClubAchievements(dialog.transform);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+        private void DrawClubAchievements(Transform parent)
+        {
+            var seasons=_session.League.Seasons.OrderBy(x=>x.Year).ToList();
+            int wins=seasons.Sum(x=>x.Standings[0].Wins);
+            int streak=0,best=0,previous=0,wild=0;
+            foreach(var season in seasons.Where(x=>x.Postseason?.Complete==true))
+            {
+                bool champion=season.Postseason.Champion?.Id==0;
+                streak=champion?(previous==season.Year-1?streak+1:1):0;
+                best=Math.Max(best,streak);previous=season.Year;
+                if(champion&&season.Postseason.Series.Any(x=>x.Stage==0&&x.Winner?.Id==0))wild++;
+            }
+            int major=_session.Overseas.Cases.Where(x=>x.OriginClubId==0&&x.Accepted?.League==OverseasLeague.Major).Select(x=>x.Player).Distinct().Count();
+            int jerseys=_session.Career.JerseyHonors.Where(x=>x.ClubId==0).Select(x=>x.Player).Distinct().Count();
+            string[] names={"메이저리거의 산실","만승의 역사","왕조의 시대","기적의 언더독","불멸의 전설들"};
+            string[] conditions={"MLB 진출 선수 100명","정규시즌 통산 10,000승","한국시리즈 10년 연속 우승","와일드카드부터 한국시리즈 우승","영구결번 선수 10명"};
+            int[] values={major,wins,best,wild,jerseys},targets={100,10000,10,1,10};
+            TradeLabel(parent,"달성 "+Enumerable.Range(0,names.Length).Count(i=>values[i]>=targets[i])+" / "+names.Length+" · 우리 구단 역사 기준",23,_muted,.035f,.70f,.965f,.755f);
+            float[] bounds={0,.25f,.65f,.85f,1f};
+            var content=CareerTable(parent,new[]{"업적","달성 조건","진행도","상태"},bounds,names.Length);
+            for(int i=0;i<names.Length;i++)
+            {
+                bool done=values[i]>=targets[i];
+                var row=LeagueRow(content,i,done);
+                LeagueColumns(row.transform,new[]{names[i],conditions[i],values[i].ToString("N0")+" / "+targets[i].ToString("N0"),done?"달성":"진행 중"},bounds,false,done?_green:_white);
+            }
         }
         private RectTransform CareerTable(Transform parent, string[] headers, float[] bounds, int count, float top = 0.69f, Action<int> sort = null, int active = -1, bool descending = true)
         {
