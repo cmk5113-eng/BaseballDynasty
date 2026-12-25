@@ -276,6 +276,7 @@ namespace BaseballDynasty
             }
         }
 
+        private bool _qualifiedLeagueStats;
         private void DrawStatistics(Transform parent, LeagueSeason season, bool pitching)
         {
             RuntimeUI.Button(parent, _leagueOwnOnly ? "우리 구단" : "전체 선수", _panel2, _white,
@@ -284,7 +285,11 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent, _advancedLeagueStats ? "고급 기록" : "기본 기록", _panel2, _white,
                 new Vector2(.20f, .66f), new Vector2(.36f, .718f), Vector2.zero, Vector2.zero,
                 () => { _advancedLeagueStats = !_advancedLeagueStats; ShowLeague(); });
-            TradeLabel(parent, _advancedLeagueStats ? "열 제목 클릭: 정렬 · FIP*·ERA-·wRC+는 환경 보정" : "열 제목 클릭: 정렬 / 다시 클릭: 역순 · 미집계 비율은 마지막", 19, _muted, .38f, .66f, .965f, .718f);
+            RuntimeUI.Button(parent, (_qualifiedLeagueStats ? "☑ " : "☐ ") + (pitching ? "규정이닝 충족" : "규정타석 충족"),
+                _qualifiedLeagueStats ? _session.ClubColor : _panel2, _white,
+                new Vector2(.37f,.66f),new Vector2(.65f,.718f),Vector2.zero,Vector2.zero,
+                ()=>{_qualifiedLeagueStats=!_qualifiedLeagueStats;ShowLeague();});
+            TradeLabel(parent, pitching ? "팀 경기당 1이닝 · 열 클릭 정렬" : "팀 경기당 3.1타석 · 열 클릭 정렬", 18, _muted,.66f,.66f,.965f,.718f);
             var analytics = new LeagueAnalytics(season);
             bool advanced = _advancedLeagueStats;
             var war = advanced ? new LeagueWarModel(season, analytics) : null;
@@ -300,6 +305,12 @@ namespace BaseballDynasty
                 : advanced ? new[] { 0, .145f, .285f, .36f, .44f, .52f, .60f, .68f, .76f, .84f, .92f, 1f }
                 : new[] { 0, .16f, .32f, .405f, .49f, .575f, .65f, .735f, .82f, .905f, 1f };
             var stats = season.Players.Values.Where(r => (pitching ? r.PitchingGames > 0 : r.BattingGames > 0) && (!_leagueOwnOnly || r.LastClubId == 0));
+            if(_qualifiedLeagueStats)
+            {
+                var gamesByClub=season.Standings.ToDictionary(t=>t.Club.Id,t=>t.Games);
+                stats=stats.Where(r=>gamesByClub.TryGetValue(r.LastClubId,out int games) && games>0 &&
+                    (pitching ? r.Pitching.Outs>=games*3 : r.Batting.PA >= (games*31+5)/10));
+            }
             IEnumerable<SeasonPlayerRecord> ordered = column == 0 ? ByText(stats, r => r.Player.Name, desc)
                 : column == 1 ? ByText(stats, r => LeagueName(_session.League.Clubs[r.LastClubId]), desc)
                 : ByNumber(stats, r => LeagueSortValue(r, pitching, advanced, column, analytics, war), desc);
@@ -336,7 +347,7 @@ namespace BaseballDynasty
                         pa ? analytics.WrcPlus(b).ToString() : "-", Rate(war.BattingWar(r), LeagueWarModel.HasBatting(r)) };
                 LeagueColumns(LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, season.IsFutures)).transform, values, bounds);
             }
-            if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 24, _muted, .025f, .83f, .95f, .99f);
+            if (rows.Count == 0) TradeLabel(content, _qualifiedLeagueStats ? "규정을 충족한 선수가 없습니다." : "아직 집계된 경기 기록이 없습니다.", 24, _muted, .025f, .83f, .95f, .99f);
         }
 
         private static double? LeagueSortValue(SeasonPlayerRecord r, bool pitching, bool advanced, int column, LeagueAnalytics analytics, LeagueWarModel war)
