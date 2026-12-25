@@ -621,6 +621,10 @@ namespace BaseballDynasty
             PendingCompensations.Remove(pending);
             History.Add(new FARecord { Date = date, Headline = pending.Entry.Player.Name + " FA 보상 확정",
                 Detail = pending.Buyer.Name + " → 우리 구단 · " + cash.ToString("0.0") + "억" + (selected == null ? " (현금)" : " + " + selected.Name) });
+            var session = _finance.DifficultySession;
+            if (session != null)
+                session.Newsroom?.RecordFACompensation(session, History.Count - 1, date, pending.Entry.Player.Name,
+                    session.ClubName, pending.Buyer.Name, cash.ToString("0.00"), selected?.Name, selected, pending.Entry.Grade);
             return null;
         }
         public string ResolveDue(DateTime date)
@@ -816,6 +820,10 @@ namespace BaseballDynasty
                 Detail = fromName + " → " + buyerName + " · " + OfferText(offer) +
                     (manual ? " · 보상 선택 대기 (FA 시장에서 3일 이내 선택)" : external ? " · 보상금 " + comp.CashEok.ToString("0.0") + "억" +
                     (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
+            // Manual compensation is reported only once the selection is actually resolved.
+            if (external && !manual && _finance.DifficultySession is GameSession session)
+                session.Newsroom?.RecordFACompensation(session, History.Count - 1, date, p.Name,
+                    fromName, buyerName, comp.CashEok.ToString("0.00"), comp.Player?.Name, comp.Player, c.Grade);
             if (external && buyer == null)
                 JoiningCeremony.Record(_finance.DifficultySession, p, date, "FA 이적 · " + fromName,
                     WindowYear + "년부터 적용\n" + OfferText(offer),

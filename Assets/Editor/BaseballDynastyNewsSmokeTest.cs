@@ -66,6 +66,7 @@ public static class BaseballDynastyNewsSmokeTest
         Check(expiring.Selected == -2 && !expiring.Pending, "기한 경과 자동 종료");
         VerifyFeatureArticles();
         VerifyTitlesSave();
+        VerifyFACompensationNews();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
     private static void VerifyFeatureArticles()
@@ -113,6 +114,64 @@ public static class BaseballDynastyNewsSmokeTest
         count=news.Articles.Count;
         news.Advance(s,first.Date,second.Date.AddDays(1),null);
         Check(news.Articles.Count==count,"동일 진행 기사 중복 방지");
+    }
+
+    private static void VerifyFACompensationNews()
+    {
+        var s = new GameSession();
+        var date = s.Calendar.CurrentDate;
+        var rival = s.Trades.Clubs[0];
+        var history = s.FreeAgents.History;
+        // Legacy records have no dedicated compensation articles yet.
+        history.Add(new FARecord { Date = date, Headline = "현금FA / " + s.ClubName + " 이적",
+            Detail = rival.Name + " → " + s.ClubName + " · 2년 / 연봉 11.1억 · 보상금 19.2억" });
+        history.Add(new FARecord { Date = date, Headline = "선수FA / " + s.ClubName + " 이적",
+            Detail = rival.Name + " → " + s.ClubName + " · 3년 · 보상금 7.5억 + 이적선수" });
+        history.Add(new FARecord { Date = date, Headline = "대기FA / " + rival.Name + " 이적",
+            Detail = s.ClubName + " → " + rival.Name + " · 3년 · 보상 선택 대기 (FA 시장에서 3일 이내 선택)" });
+        history.Add(new FARecord { Date = date, Headline = "확정FA FA 보상 확정",
+            Detail = rival.Name + " → 우리 구단 · 10.0억 (현금)" });
+        history.Add(new FARecord { Date = date, Headline = "재계약FA / " + s.ClubName + " 재계약",
+            Detail = s.ClubName + " → " + s.ClubName + " · 원소속 재계약" });
+        s.Newsroom.InitializeLegacy(s, date);
+        s.Newsroom.Synchronize(s, date);
+        var comp = s.Newsroom.Articles.Where(a => NewsroomData.FACompensationInvolves(a, s.ClubName)).ToList();
+        Check(comp.Count == 3 && comp.All(a => a.OwnRelated &&
+            NewsroomData.FACompensationInvolves(a, rival.Name)), "과거 FA 보상 뉴스와 양쪽 구단 분류");
+        Check(comp.Any(a => a.Headline.Contains("현금FA") && a.Body.Contains("19.2억") && a.Body.Contains("보상선수: 없음")),
+            "현금 보상 기사");
+        Check(comp.Any(a => a.Headline.Contains("이적선수") && a.Body.Contains("보상선수 이적: " + s.ClubName + " → " + rival.Name)),
+            "보상선수 이적 방향");
+        Check(!comp.Any(a => a.Body.Contains("대기FA") || a.Body.Contains("재계약FA")), "미확정/재계약 보상 오보 방지");
+
+        // Actual pending selection: the published article must link the exact moved player.
+        var selected = RosterManagement.Players(rival.Roster).First(p => !p.IsForeignPlayer && !p.Retired &&
+            (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && !MilitaryRules.IsServing(p));
+        selected.FACompensationReserved = true;
+        var pending = new PendingFACompensation
+        {
+            Entry = new FACandidate { Player = new PlayerData { Name = "직접선택FA" }, Grade = "B" },
+            Buyer = rival, Date = date, Deadline = date.AddDays(3), Season = date.Year,
+            CashOnly = 10f, PlayerCash = 5f
+        };
+        pending.EligiblePlayers.Add(selected);
+        s.FreeAgents.PendingCompensations.Add(pending);
+        Check(s.FreeAgents.ResolveCompensation(pending, selected, date) == null &&
+            RosterManagement.Players(s.Roster).Contains(selected), "보상선수 확정");
+        Check(s.Newsroom.Articles.Any(a => a.Player == selected && a.Category == NewsCategory.Market &&
+            a.Headline.StartsWith("FA 보상선수") && a.Body.Contains("직접선택FA")), "실제 선수 참조 연결");
+        s.Newsroom.Synchronize(s, date);
+        int count = s.Newsroom.Articles.Count;
+        s.Newsroom.Synchronize(s, date);
+        Check(count == s.Newsroom.Articles.Count && s.Newsroom.Articles.Count(a =>
+            a.Headline.StartsWith("FA 보상선수") && a.Player == selected) == 1, "보상 뉴스 중복 방지");
+        Check(!s.Newsroom.Articles.Any(a => a.Headline == "직접선택FA FA 보상 확정"), "일반 보상 뉴스 중복 방지");
+
+        var clone = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        clone.Newsroom.Synchronize(clone, date);
+        Check(clone.Newsroom.Articles.Count == count && clone.Newsroom.Articles.Any(a => a.Player != null &&
+            a.Headline.StartsWith("FA 보상선수") && a.Player.Name == selected.Name && RosterManagement.Players(clone.Roster).Contains(a.Player)),
+            "보상 뉴스 저장 후 중복 방지 및 선수 참조 복원");
     }
 
     private static void VerifyTitlesSave()

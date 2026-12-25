@@ -73,6 +73,105 @@ namespace BaseballDynasty
             Articles.Add(article); return article;
         }
 
+        // One dedicated news item for each settled compensation, keyed to its immutable FA history row.
+        // Store only existing NewsArticle fields and reuse the saved key/offset collections.
+        private const string FAPlayerCompensationPrefix = "FA 보상선수 · ";
+        private const string FACashCompensationPrefix = "FA 현금 보상 · ";
+
+        public static bool FACompensationInvolves(NewsArticle article, string clubName)
+        {
+            if (article == null || article.Category != NewsCategory.Market || string.IsNullOrEmpty(clubName) ||
+                !((article.Headline ?? "").StartsWith(FAPlayerCompensationPrefix, StringComparison.Ordinal) ||
+                  (article.Headline ?? "").StartsWith(FACashCompensationPrefix, StringComparison.Ordinal))) return false;
+            return (article.Body ?? "").Split('\n').Any(line =>
+                line == "보상 지급 구단: " + clubName || line == "보상 수령 구단: " + clubName);
+        }
+
+        public void RecordFACompensation(GameSession s, int historyIndex, DateTime date, string faName,
+            string recipient, string payer, string cash, string selectedName, PlayerData selected = null, string grade = null)
+        {
+            if (s == null || string.IsNullOrWhiteSpace(faName) || string.IsNullOrWhiteSpace(recipient) ||
+                string.IsNullOrWhiteSpace(payer) || string.IsNullOrWhiteSpace(cash) ||
+                !_keys.Add("fa-compensation:" + historyIndex)) return;
+            bool playerCompensation = !string.IsNullOrWhiteSpace(selectedName);
+            int receivingId = s.League.Clubs.FindIndex(c => c.Name(s.ClubName) == recipient);
+            bool own = receivingId == 0 || payer == s.ClubName;
+            string headline = playerCompensation
+                ? FAPlayerCompensationPrefix + selectedName + ", " + recipient + " 이적"
+                : FACashCompensationPrefix + faName + " · " + recipient;
+            string body = "FA 계약 선수: " + faName + (string.IsNullOrWhiteSpace(grade) ? "" : " (" + grade + "등급)") +
+                "\nFA 이적: " + recipient + " → " + payer +
+                "\n보상 지급 구단: " + payer + "\n보상 수령 구단: " + recipient +
+                "\n보상금: " + cash + "억 원";
+            if (playerCompensation)
+            {
+                body += "\n보상선수: " + selectedName + (selected == null ? "" : " · " + selected.PrimaryPosition + " · " + selected.Age + "세") +
+                    "\n보상선수 이적: " + payer + " → " + recipient + "\n기존 계약 승계";
+            }
+            else body += "\n보상선수: 없음 (현금 보상만 확정)";
+            Publish(date, NewsCategory.Market, headline, body, receivingId, own, player: selected);
+        }
+
+        // Pre-update saves retain textual FA history. Parse only the exact settled formats
+        // produced by FAMarket; never infer a compensation player from a roster or a pending offer.
+        private static bool TryReadFACompensation(FARecord record, string ownName,
+            out (string Fa, string Recipient, string Payer, string Cash, string Selected) value)
+        {
+            value = default;
+            if (record == null || string.IsNullOrEmpty(record.Headline) || string.IsNullOrEmpty(record.Detail)) return false;
+            const string resolution = " FA 보상 확정";
+            const string moneyMarker = " · 보상금 ";
+            bool manual = record.Headline.EndsWith(resolution, StringComparison.Ordinal);
+            int separator = record.Detail.IndexOf(" · ", StringComparison.Ordinal);
+            if (separator < 0) return false;
+            string[] clubs = record.Detail.Substring(0, separator).Split(new[] { " → " }, StringSplitOptions.None);
+            if (clubs.Length != 2 || clubs.Any(string.IsNullOrWhiteSpace)) return false;
+            string faName, payer, recipient, payment;
+            if (manual)
+            {
+                if (clubs[1] != "우리 구단" && clubs[1] != ownName) return false;
+                faName = record.Headline.Substring(0, record.Headline.Length - resolution.Length);
+                payer = clubs[0]; recipient = ownName;
+                payment = record.Detail.Substring(separator + " · ".Length);
+            }
+            else
+            {
+                int headlineSeparator = record.Headline.IndexOf(" / ", StringComparison.Ordinal);
+                if (headlineSeparator <= 0 || !record.Headline.EndsWith(" 이적", StringComparison.Ordinal)) return false;
+                int marker = record.Detail.LastIndexOf(moneyMarker, StringComparison.Ordinal);
+                if (marker < 0) return false;
+                faName = record.Headline.Substring(0, headlineSeparator);
+                recipient = clubs[0]; payer = clubs[1];
+                payment = record.Detail.Substring(marker + moneyMarker.Length);
+            }
+            int unit = payment.IndexOf("억", StringComparison.Ordinal);
+            if (unit <= 0 || string.IsNullOrWhiteSpace(faName) || recipient == payer) return false;
+            string cash = payment.Substring(0, unit);
+            if (!cash.Any(char.IsDigit) || cash.Any(c => !char.IsDigit(c) && c != '.' && c != ',')) return false;
+            string tail = payment.Substring(unit + 1);
+            string selected = null;
+            if (tail.StartsWith(" + ", StringComparison.Ordinal))
+            {
+                selected = tail.Substring(3);
+                if (string.IsNullOrWhiteSpace(selected)) return false;
+            }
+            else if (manual ? tail != " (현금)" : tail.Length != 0) return false;
+            value = (faName, recipient, payer, cash, selected);
+            return true;
+        }
+
+        private void SynchronizeFACompensations(GameSession s)
+        {
+            var history = s.FreeAgents.History;
+            int start = _offsets.TryGetValue("fa-compensation", out int count) ? Math.Min(count, history.Count) : 0;
+            for (int i = start; i < history.Count; i++)
+            {
+                if (_keys.Contains("fa-compensation:" + i) || !TryReadFACompensation(history[i], s.ClubName, out var entry)) continue;
+                RecordFACompensation(s, i, history[i].Date, entry.Fa, entry.Recipient, entry.Payer, entry.Cash, entry.Selected);
+            }
+            _offsets["fa-compensation"] = history.Count;
+        }
+
         private IEnumerable<T> NewRows<T>(string source, IReadOnlyList<T> rows)
         {
             int start = _offsets.TryGetValue(source, out int count) ? Math.Min(count, rows.Count) : 0;
@@ -112,7 +211,14 @@ namespace BaseballDynasty
                 Publish(t.Date, NewsCategory.Market, s.ClubName + "–" + t.ClubName + " 트레이드",
                     "영입: " + t.Received + " / 이적: " + t.Sent + " / 연봉 변동 " + t.PayrollChangeEok.ToString("+0.0;-0.0;0.0") + "억", 0);
             foreach (var a in NewRows("fa", s.FreeAgents.History))
+            {
+                // The detailed compensation article replaces the generic resolution article;
+                // a separate FA signing article is still retained.
+                if ((a.Headline ?? "").EndsWith(" FA 보상 확정", StringComparison.Ordinal) &&
+                    TryReadFACompensation(a, s.ClubName, out _)) continue;
                 Publish(a.Date, NewsCategory.Market, a.Headline, a.Detail, -1, MentionsOwn(s, a.Headline + a.Detail));
+            }
+            SynchronizeFACompensations(s);
             foreach (var group in NewRows("rival", s.Rivals.Moves).Where(m => m.Kind != "FA 계약").GroupBy(m => new { m.Date, m.ClubId }))
             {
                 var entries = group.ToList();

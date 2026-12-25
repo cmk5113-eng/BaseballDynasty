@@ -82,7 +82,8 @@ namespace BaseballDynasty
                 ()=>{_newsTopic=0;_newsImportantOnly=false;_newsUnreadOnly=false;_newsPage=0;ShowNews();});
             var articles = newsroom.Articles.Where(a => _newsFilter == 0 ||
                 (_newsFilter == 1 && (a.OwnRelated || a.ClubId == 0)) ||
-                (_newsFilter == 2 && (!a.Internal || _newsClubId == 0) && (a.ClubId == _newsClubId || (a.Game != null && a.Game.Involves(_newsClubId)))) ||
+                (_newsFilter == 2 && (!a.Internal || _newsClubId == 0) && (a.ClubId == _newsClubId ||
+                    (a.Game != null && a.Game.Involves(_newsClubId)) || NewsroomData.FACompensationInvolves(a, LeagueName(_session.League.Clubs[_newsClubId])))) ||
                 (_newsFilter == 3 && a.Category == NewsCategory.League && !a.Internal)).Where(a=>MatchesNewsTopic(a) && (!_newsUnreadOnly || !a.Read) && (!_newsImportantOnly || NewsImportant(a))).OrderByDescending(a => a.Date).ThenByDescending(a => a.Id).ToList();
             TradeLabel(parent,articles.Count+"건",18,_muted,.56f,.535f,.76f,.595f);
             int pageCount = Math.Max(1, (articles.Count + 34) / 35);
