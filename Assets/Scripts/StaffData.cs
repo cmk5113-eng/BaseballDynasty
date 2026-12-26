@@ -420,6 +420,8 @@ namespace BaseballDynasty
         public static void FillCandidates(StaffData data, int seed)
         {
             var rng = new Random(seed);
+            var nameRng=new GameRandom(unchecked(seed*313+19997));
+            var reserved=new HashSet<string>(data.Members.Concat(data.Candidates).Select(p=>p.Name));
             int serial = seed % 97;
 
             foreach (StaffRole role in Enum.GetValues(typeof(StaffRole)))
@@ -429,7 +431,7 @@ namespace BaseballDynasty
                     float salary = GetCandidateSalary(role, rng);
                     int years = rng.Next(1, 4);
                     string style = GetStyle(role, i);
-                    data.Candidates.Add(Create(rng, serial++, role, salary, years, style));
+                    data.Candidates.Add(Create(rng, serial++, role, salary, years, style,KoreanNamePool.NextUnique(nameRng,reserved)));
                 }
             }
         }
@@ -503,11 +505,11 @@ namespace BaseballDynasty
             };
         }
 
-        private static StaffMember Create(Random rng, int index, StaffRole role, float salary, int contractYears, string style)
+        private static StaffMember Create(Random rng, int index, StaffRole role, float salary, int contractYears, string style,string name=null)
         {
             var s = new StaffMember
             {
-                Name = Surnames[Math.Abs(index) % Surnames.Length] + GivenNames[Math.Abs(index * 5 + 2) % GivenNames.Length],
+                Name = name ?? (Surnames[Math.Abs(index) % Surnames.Length] + GivenNames[Math.Abs(index * 5 + 2) % GivenNames.Length]),
                 Age = rng.Next(36, 62),
                 Role = role,
                 SalaryEok = salary,

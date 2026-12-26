@@ -50,6 +50,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Rivalry", BaseballDynastyRivalrySmokeTest.Run),
             ("Rookie", BaseballDynastyRookieSmokeTest.Run),
             ("Draft Combine", BaseballDynastyDraftCombineSmokeTest.Run),
+            ("Korean name pool", BaseballDynastyKoreanNamePoolSmokeTest.Run),
             ("Salary", BaseballDynastySalarySmokeTest.Run),
             ("Save", BaseballDynastySaveSmokeTest.Run),
             ("Scouting", BaseballDynastyScoutingSmokeTest.Run),

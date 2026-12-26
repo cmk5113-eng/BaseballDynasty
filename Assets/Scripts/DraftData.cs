@@ -123,22 +123,10 @@ namespace BaseballDynasty
                 .Take(AnnualLegacySonLimit).Select(x => (x.Father, x.Achievement)));
         }
 
-        private static string LegacyName(PlayerData father, string[] given, HashSet<string> usedNames, GameRandom rng)
+        private static string LegacyName(PlayerData father, HashSet<string> usedNames, GameRandom nameRng)
         {
-            string family = father.Name.Substring(0, 1);
-            int start = rng.Next(given.Length);
-            for (int i = 0; i < given.Length; i++)
-            {
-                string name = family + given[(start + i) % given.Length];
-                if (name != father.Name && usedNames.Add(name)) return name;
-            }
-            // Reserve additional given names outside the ordinary cohort pool.
-            foreach (string extra in new[] { "도윤", "서준", "지호", "서진" })
-            {
-                string name = family + extra;
-                if (name != father.Name && usedNames.Add(name)) return name;
-            }
-            throw new InvalidOperationException("2세 선수 이름 생성 실패");
+            usedNames.Add(father.Name);
+            return KoreanNamePool.NextUnique(nameRng,usedNames,father.Name.Substring(0,1));
         }
 
         private static void InheritTool(PlayerData son, PlayerData father, GameRandom rng)
@@ -186,21 +174,23 @@ namespace BaseballDynasty
             double classStrength = cohort.NextDouble();
             double pitcherShare = 0.45 + cohort.NextDouble() * 0.17;
             double collegeShare = 0.19 + cohort.NextDouble() * 0.14;
-            string[] surnames = { "김","이","박","최","정","강","조","윤","장","임","한","오","서","신","권","황","류","안","송","홍" };
-            string[] given = { "재윤","민호","건형","태준","시현","유준","승호","진혁","현성","시원","성준","은우","도겸","현태","준하","지완","재혁","윤호","규현","하준","강민","유찬","태민","승찬","동준","현민","연우","시환","재하","건민" };
             string[] high = { "한빛고","청해고","백운고","남강고","성원고","동명고","서린고","해솔고","한결고","금호고","은산고","푸른고" };
             string[] college = { "한빛대","청해대","태원대","동명대","서린대","해솔대","연성대","은산대" };
             string[] positions = { "C","1B","2B","3B","SS","LF","CF","RF" };
             string[] pitches = { "슬라이더","커브","체인지업","포크","투심","커터" };
-            // Fisher-Yates keeps names unique within each class.
-            var names = (from surname in surnames from name in given select surname + name).ToArray();
-            for (int i = names.Length - 1; i > 0; i--)
-            {
-                int j = rng.Next(i + 1);
-                string swap = names[i]; names[i] = names[j]; names[j] = swap;
-            }
+            // Preserve the old 600-name shuffle's draw count for talent generation.
+            // Names now use a separate annual stream and are reserved against
+            // every active domestic roster, FA, tryout and unsigned draft right.
+            for(int i=599;i>0;i--)rng.Next(i+1);
+            var nameRng=new GameRandom(unchecked(year*1879+63119));
+            var usedNames=new HashSet<string>(teams.SelectMany(c=>Players(Roster(c))).Select(p=>p.Name));
+            usedNames.UnionWith(PendingProspects().Select(c=>c.Player.Name));
+            var nameSession=session??_finance.DifficultySession;
+            if(nameSession?.FreeAgents!=null)usedNames.UnionWith(nameSession.FreeAgents.Candidates.Select(c=>c.Player.Name));
+            if(nameSession?.Tryouts!=null)usedNames.UnionWith(nameSession.Tryouts.Candidates.Select(c=>c.Player.Name));
+            var names=new string[ProspectCount];
+            for(int i=0;i<names.Length;i++)names[i]=KoreanNamePool.NextUnique(nameRng,usedNames);
             var legacy = LegacyFathers(session, year);
-            var usedNames = new HashSet<string>(names.Take(ProspectCount));
             var publicScores = new Dictionary<DraftProspect, float>();
             for (int i = 0; i < ProspectCount; i++)
             {
@@ -273,7 +263,8 @@ namespace BaseballDynasty
                 if (father != null)
                 {
                     usedNames.Remove(p.Name);
-                    p.Name = LegacyName(father, given, usedNames, familyRng);
+                    familyRng.Next(30); // preserve the former family-name draw before inherited skills
+                    p.Name = LegacyName(father, usedNames, nameRng);
                     p.LegacyFather = father;
                     p.LegacyFatherAchievement = achievement;
                     p.LegacyDraftClassYear = year;

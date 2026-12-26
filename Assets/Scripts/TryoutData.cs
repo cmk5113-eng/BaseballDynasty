@@ -36,15 +36,8 @@ namespace BaseballDynasty
         // Add a fresh scouting batch without deleting candidates the owner has observed.
         public void Restock(ISet<string> unavailableNames, int year = LeagueEconomy.BaseYear)
         {
-            var names = new HashSet<string>(unavailableNames.Concat(Candidates.Select(c => c.Player.Name)));
-            int count = Candidates.Count;
             _generation++;
-            Generate(20270311 + _generation * 97, year);
-            for (int i = count; i < Candidates.Count;)
-            {
-                if (!names.Add(Candidates[i].Player.Name)) Candidates.RemoveAt(i);
-                else i++;
-            }
+            Generate(20270311 + _generation * 97, year, unavailableNames);
         }
 
         public void RegisterReleased(PlayerData player, float previousSalary)
@@ -179,12 +172,13 @@ namespace BaseballDynasty
             return estimate;
         }
 
-        private void Generate(int seed, int year = LeagueEconomy.BaseYear)
+        private void Generate(int seed, int year = LeagueEconomy.BaseYear,ISet<string> unavailableNames=null)
         {
             var rng = new Random(seed);
+            var nameRng=new GameRandom(unchecked(seed*397+11273));
+            var reserved=new HashSet<string>(Candidates.Select(c=>c.Player.Name));
+            if(unavailableNames!=null)reserved.UnionWith(unavailableNames);
             string[] sources = { "아마추어 출신", "방출 선수", "독립리그", "군 전역", "해외리그 복귀" };
-            string[] surnames = { "김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권", "황", "송", "류" };
-            string[] given = { "민준", "준영", "태현", "우석", "진우", "현석", "성재", "도윤", "재원", "승민", "정현", "태민", "상우", "건호", "시우", "동하", "현진", "재호" };
             string[] hitterPos = { "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF" };
             string[] secondary = { "1B", "3B", "SS", "2B", "3B", "RF", "LF", "CF" };
             string[] pitches = { "슬라이더", "커브", "체인지업", "포크", "투심", "커터", "스플리터" };
@@ -199,7 +193,7 @@ namespace BaseballDynasty
                 var p = new PlayerData
                 {
                     JerseyNumber = 0,
-                    Name = surnames[i % surnames.Length] + given[(i * 5 + seed) % given.Length],
+                    Name = KoreanNamePool.NextUnique(nameRng,reserved),
                     Age = rng.Next(19, 34),
                     Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter,
                     ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
