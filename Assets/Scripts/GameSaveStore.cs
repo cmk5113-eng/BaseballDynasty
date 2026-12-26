@@ -229,6 +229,7 @@ namespace BaseballDynasty
             session.RosterManagement.NormalizeLegacyRenewals(session.Calendar.CurrentDate);
             if (version < 32) TeamCulture.Capture(session,session.Calendar.CurrentDate);
             if (version < 34) PlayerTitles.Backfill(session,session.Calendar.CurrentDate);
+            PlayerTitles.BackfillMajorLeaguers(session);
             if (version < 41)
             {
                 // Refine a subset of saved personalities into the new subtypes;

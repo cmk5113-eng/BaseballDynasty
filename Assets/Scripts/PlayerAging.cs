@@ -8,6 +8,9 @@ namespace BaseballDynasty
     public static class PlayerAging
     {
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
+        public const int MajorLeaguerDelayYears = 4;
+        public const float MajorLeaguerDeclineMultiplier = .5f;
+        private static int PhysicalAge(PlayerData p) => p.Age - (PlayerTitles.HasMajorLeaguer(p) ? MajorLeaguerDelayYears : 0);
 
         // Physical skills peak earlier than technique. Durable, professional players age more slowly.
         public static float GrowthFactor(PlayerData p)
@@ -41,8 +44,10 @@ namespace BaseballDynasty
             int peak = p.IsPitcher ? (skill == 2 ? 29 : skill == 3 ? 30 : skill == 0 ? 31 : 34) :
                 (skill == 3 ? 29 : skill == 1 ? 31 : skill == 0 ? 32 : 34);
             float longevity = Clamp((p.Durability - 65f) * .045f + (p.Professionalism - 65f) * .025f, -2f, 2f);
-            float years = Math.Max(0f, p.Age - peak - longevity);
+            bool majorLeaguer = PlayerTitles.HasMajorLeaguer(p);
+            float years = Math.Max(0f, p.Age - peak - longevity - (majorLeaguer ? MajorLeaguerDelayYears : 0));
             float rate = (skill == 3 || (p.IsPitcher && skill == 2)) ? .088f : .065f;
+            if(majorLeaguer)rate *= MajorLeaguerDeclineMultiplier;
             return years * rate * Clamp(1.20f - p.Durability * .006f, .55f, 1.2f) *
                 (1f + Clamp(burden, 0f, 4f) * .12f);
         }
@@ -64,8 +69,9 @@ namespace BaseballDynasty
         {
             if (p.Retired) return "은퇴";
             if (p.Age <= 24) return "성장기";
-            if (p.Age <= 29) return "전성기";
-            if (p.Age <= 33) return "유지·전환기";
+            int physicalAge = PhysicalAge(p);
+            if (physicalAge <= 29) return "전성기";
+            if (physicalAge <= 33) return "유지·전환기";
             return "노쇠 관리기";
         }
 
@@ -75,10 +81,13 @@ namespace BaseballDynasty
             if (p.Age >= 44) return 1f;
             // Before 34, only repeated serious injury and reduced opportunity can trigger retirement.
             if (p.Age < 34 && (burden < 1.5f || !littlePlay)) return 0f;
-            float age = Math.Max(0, p.Age - 33) * .035f;
+            // Lower only age-related retirement pressure, keeping injury, playing time
+            // and the mandatory chronological age limit unchanged.
+            int physicalAge = PhysicalAge(p);
+            float age = Math.Max(0, physicalAge - 33) * .035f;
             float weakness = Math.Max(0f, 62f - ability) * .012f;
             float chance = age + weakness + (littlePlay ? .12f : -.055f) + (unattached ? .16f : 0f);
-            if (p.Age >= 40) chance += .17f;
+            if (physicalAge >= 40) chance += .17f;
             chance += Clamp(burden, 0f, 4f) * .055f + (injured ? .05f : 0f);
             chance -= Math.Max(0f, ability - 75f) * .004f;
             chance -= Math.Max(0, p.Professionalism - 70) * .0015f;

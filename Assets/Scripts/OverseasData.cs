@@ -288,13 +288,13 @@ namespace BaseballDynasty
             { ambition.Achieved=true;ambition.Satisfaction=100f;ambition.LastReport="MLB 계약 체결"; }
             if(best.League==OverseasLeague.Major)
             {
-                PlayerTitles.Grant(p,"mlb-contract","빅리그 진출","MLB 보장 계약 체결",c.Resolved,83,c.OriginClubId);
+                PlayerTitles.GrantMajorLeaguer(p,c.Resolved,c.OriginClubId);
                 PlayerPopularity.Change(p,5f,c.Resolved,"빅리그 계약 체결");
             }
             else PlayerPopularity.Change(p,2f,c.Resolved,"해외 계약 체결");
             News(s,c,c.Resolved,p.Name+", "+best.Club+" 해외 계약 확정",best.Summary+"\n원소속 구단 수입 "+c.FeeEok.ToString("N2")+"억 · "+
                 (free?"FA 해외 진출로 이적료 및 국내 FA 보상 없음.":"이적료 즉시 현금 반영.")+"\n계약 종료 예정 "+c.ContractEnd.ToString("yyyy.MM.dd")+
-                "\nKBO 등록에서 제외하고 해외 경력 이력에 보존합니다."+(best.League==OverseasLeague.Major?"\n칭호: 빅리그 진출":""));
+                "\nKBO 등록에서 제외하고 해외 경력 이력에 보존합니다."+(best.League==OverseasLeague.Major?"\n칭호: "+PlayerTitles.MajorLeaguerName+" · "+PlayerTitles.MajorLeaguerEffect:""));
         }
 
         public float ReturnSalary(OverseasCase c)=> (float)Math.Round(Math.Max(.33f,c.PreviousSalaryEok*Math.Max(.45f,1.12f-Math.Max(0,c.Player.Age-32)*.07f)),2);

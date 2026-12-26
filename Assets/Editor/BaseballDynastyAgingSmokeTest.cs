@@ -11,6 +11,30 @@ public static class BaseballDynastyAgingSmokeTest
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private static void VerifyMajorLeaguer(PlayerData p, DateTime date, float burden)
+    {
+        p.Age=34;
+        float[] shiftedDecline = Enumerable.Range(0,4).Select(i=>PlayerAging.MonthlyDecline(p,i,burden)).ToArray();
+        p.Age=38;
+        float normalDecline = PlayerAging.MonthlyDecline(p,2,burden);
+        float normalRetirement = PlayerAging.RetirementChance(p,70f,true,false,burden,false);
+        float normalRehab = PlayerAging.MonthlyRehabLoss(p,2,burden);
+        float normalGrowth = PlayerAging.GrowthFactor(p);
+        var title = PlayerTitles.GrantMajorLeaguer(p,date,0);
+        Check(PlayerTitles.HasMajorLeaguer(p)&&title.Name==PlayerTitles.MajorLeaguerName,"MLB title granted");
+        for(int i=0;i<4;i++)
+            Check(Math.Abs(PlayerAging.MonthlyDecline(p,i,burden)-shiftedDecline[i]*.5f)<.0001f,"MLB 4-year delayed and halved decline");
+        Check(PlayerAging.MonthlyDecline(p,2,burden)<normalDecline&&p.Age==38,"MLB decline and chronological age");
+        Check(PlayerAging.RetirementChance(p,70f,true,false,burden,false)<normalRetirement,"MLB age-related retirement risk");
+        Check(PlayerAging.MonthlyRehabLoss(p,2,burden)==normalRehab&&PlayerAging.GrowthFactor(p)==normalGrowth,"MLB does not alter rehab or growth");
+        p.Age=32;
+        Check(PlayerAging.MonthlyDecline(p,2,0f)==0f,"MLB delayed velocity decline");
+        p.Age=44;
+        Check(PlayerAging.RetirementChance(p,70f,false,false,0f,false)==1f,"MLB mandatory retirement unchanged");
+        p.Titles.Remove(title);
+        p.Age=38;
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Aging and Injury Burden")]
     public static void Run()
     {
@@ -33,6 +57,7 @@ public static class BaseballDynastyAgingSmokeTest
         Check(PlayerAging.MonthlyRehabLoss(p, 2, burden) > PlayerAging.MonthlyRehabLoss(p, 1, burden), "재활 중 신체 기량 손실 오류");
         Check(PlayerAging.RetirementChance(p, 60f, true, false, burden, true) >
             PlayerAging.RetirementChance(p, 60f, true, false, 0f, false), "은퇴 위험 차이 오류");
+        VerifyMajorLeaguer(p,date,burden);
         p.Age = 32;
         Check(PlayerAging.RetirementChance(p, 60f, true, false, 0f, false) == 0f &&
             PlayerAging.RetirementChance(p, 60f, true, false, burden, true) > 0f, "조기 은퇴 제한 오류");

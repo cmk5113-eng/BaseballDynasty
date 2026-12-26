@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
-    // Earned honors are permanent historical achievements, not hidden ability modifiers.
+    // Earned honors are permanent historical achievements. Explicit title effects are opt-in.
     public sealed class PlayerTitleRecord
     {
         public string Id, Name, Reason;
@@ -15,6 +15,40 @@ namespace BaseballDynasty
 
     public static class PlayerTitles
     {
+        // Reuse the original MLB-contract ID to prevent duplicate titles in existing saves.
+        public const string MajorLeaguerId = "mlb-contract";
+        public const string MajorLeaguerName = "메이저리거";
+        public const string MajorLeaguerEffect = "노화 시작 4년 지연 · 이후 노화 감소량 50%";
+        private const string MajorLeaguerReason = "MLB 보장 계약 체결 · " + MajorLeaguerEffect;
+
+        public static bool HasMajorLeaguer(PlayerData p)
+        {
+            var titles = p?.Titles;
+            if(titles==null)return false;
+            foreach(var title in titles)
+                if(title?.Id==MajorLeaguerId)return true;
+            return false;
+        }
+
+        public static PlayerTitleRecord GrantMajorLeaguer(PlayerData p, DateTime date, int clubId)
+        {
+            if(p==null)return null;
+            var existing=p.Titles?.FirstOrDefault(t=>t.Id==MajorLeaguerId);
+            if(existing==null)return Grant(p,MajorLeaguerId,MajorLeaguerName,MajorLeaguerReason,date,83,clubId);
+            // Preserve original recognition date and origin when renaming older titles.
+            existing.Name=MajorLeaguerName;
+            existing.Reason=MajorLeaguerReason;
+            return existing;
+        }
+
+        // Cheap, idempotent migration on load. No old news is replayed.
+        public static void BackfillMajorLeaguers(GameSession s)
+        {
+            foreach(var c in s.Overseas.Cases.Where(c=>c.Player!=null&&c.Accepted?.League==OverseasLeague.Major&&
+                (c.Away||c.Status==OverseasStatus.Returned||c.Status==OverseasStatus.Retired)).OrderBy(c=>c.Resolved))
+                GrantMajorLeaguer(c.Player,c.Resolved,c.OriginClubId);
+        }
+
         public static IReadOnlyList<PlayerTitleRecord> Earned(PlayerData player)
             => (player.Titles ??= new List<PlayerTitleRecord>()).OrderByDescending(x=>x.Priority)
                 .ThenBy(x=>x.Date).ThenBy(x=>x.Id,StringComparer.Ordinal).ToList();
