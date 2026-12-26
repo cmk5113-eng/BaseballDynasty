@@ -51,7 +51,11 @@ namespace BaseballDynasty
         public DateTime LastTurn, LastDecisionIssued;
 
         public NewsDecision Pending => Decisions.LastOrDefault(d => d.Pending);
-        public int UnreadCount => Articles.Count(a => !a.Read);
+        private const string MatchHonorHeadlinePrefix = "수훈선수 인터뷰 · ";
+        // Keep pre-update news in the save, but do not surface other clubs' individual game interviews.
+        public IEnumerable<NewsArticle> FeedArticles => Articles.Where(a =>
+            a.ClubId == 0 || !(a.Headline ?? "").StartsWith(MatchHonorHeadlinePrefix, StringComparison.Ordinal));
+        public int UnreadCount => FeedArticles.Count(a => !a.Read);
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
         public static string ApprovalLabel(float value) => value >= 78 ? "매우 호의적" : value >= 64 ? "호의적" : value >= 46 ? "중립" : value >= 32 ? "비판적" : "여론 악화";
         public static string CategoryLabel(NewsCategory category) => category switch
@@ -299,13 +303,13 @@ namespace BaseballDynasty
 
         private void PublishPlayerHonors(GameSession s, DateTime from, DateTime date, List<BallGame> games)
         {
-            // One interview for every completed first-team game involving our club.
-            // Other clubs' interviews are accessible from the actual box score, without bloating news.
+            // Only publish ordinary game honors when our own player earns the actual award.
+            // Opponent awards remain available from the box score and affect statistics as before.
             foreach (var game in games.Where(g => g.Involves(0) && !g.IsFutures).Distinct().OrderBy(g => g.Date))
             {
                 var honor = PlayerHonors.Match(game);
-                if (honor == null || !_keys.Add("matchhonor:" + game.Date.Ticks + ":" + game.Home.Id + ":" + game.Away.Id + ":" + game.PostseasonStage)) continue;
-                Publish(game.Date, NewsCategory.League, "수훈선수 인터뷰 · " + honor.Player.Name,
+                if (honor == null || honor.ClubId != 0 || !_keys.Add("matchhonor:" + game.Date.Ticks + ":" + game.Home.Id + ":" + game.Away.Id + ":" + game.PostseasonStage)) continue;
+                Publish(game.Date, NewsCategory.League, MatchHonorHeadlinePrefix + honor.Player.Name,
                     Club(s, game.Away.Id) + " " + game.AwayRuns + ":" + game.HomeRuns + " " + Club(s, game.Home.Id) +
                     "\n수훈선수: " + honor.Player.Name + " (" + Club(s, honor.ClubId) + ") / " + honor.Record + "\n\n" + honor.Interview,
                     honor.ClubId, true, game: game, player: honor.Player);

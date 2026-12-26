@@ -198,10 +198,13 @@ namespace BaseballDynasty
             {
                 string result = game.ResultFor(0) > 0 ? "승리" : game.ResultFor(0) < 0 ? "패배" : "무승부";
                 var honor = PlayerHonors.Match(game);
+                if (honor != null && honor.ClubId != 0) honor = null;
                 TradeLabel(root, _session.ClubName + "  " + result + (honor == null ? "" : "   ·   ★ 수훈선수 " + honor.Player.Name),
                     29, game.ResultFor(0) > 0 ? _green : _white, .045f, .24f, .955f, .32f, true);
-                if (honor != null) TradeLabel(root, honor.Record + (game.Injuries.Count == 0 ? "" : "  ·  부상 " + game.Injuries.Count + "건"),
-                    23, _muted, .045f, .17f, .955f, .24f);
+                string summary = honor?.Record ?? "";
+                if (game.Injuries.Count > 0)
+                    summary += (summary.Length == 0 ? "" : "  ·  ") + "부상 " + game.Injuries.Count + "건";
+                if (summary.Length > 0) TradeLabel(root, summary, 23, _muted, .045f, .17f, .955f, .24f);
                 TradeLabel(root, "상세 기록과 인터뷰는 홈의 최근 경기에서 확인할 수 있습니다.", 20, _muted, .045f, .045f, .65f, .135f);
                 ProgressButton(root, "계속", _session.ClubColor, .69f, .045f, .955f, .135f, next);
                 return;

@@ -69,6 +69,7 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyTitlesSave();
         VerifyFACompensationNews();
         VerifyNewsSearchFilters();
+        VerifyOwnMatchHonorNews();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
     private static void VerifyFeatureArticles()
@@ -232,6 +233,35 @@ public static class BaseballDynastyNewsSmokeTest
         Check(clone.Newsroom.Articles.Count == count && clone.Newsroom.Articles.Any(a => a.Player != null &&
             a.Headline.StartsWith("FA 보상선수") && a.Player.Name == selected.Name && RosterManagement.Players(clone.Roster).Contains(a.Player)),
             "보상 뉴스 저장 후 중복 방지 및 선수 참조 복원");
+    }
+
+    private static void VerifyOwnMatchHonorNews()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        var win = season.Schedule.First(g => g.Home.Id == 0);
+        var loss = season.Schedule.First(g => g.Home.Id == 0 && g.Date > win.Date);
+        var own = s.Roster.FirstTeam.First(p => !p.IsPitcher);
+        var rival = loss.Away.Roster.FirstTeam.First(p => !p.IsPitcher);
+        win.HomeRuns = 4; win.AwayRuns = 0;
+        win.HomeBatters.Add(new BattingLine { Player = own, Position = own.PrimaryPosition, PA = 4, AB = 4, H = 2, HR = 1, RBI = 3, R = 1 });
+        season.ApplyResult(win);
+        loss.HomeRuns = 0; loss.AwayRuns = 4;
+        loss.AwayBatters.Add(new BattingLine { Player = rival, Position = rival.PrimaryPosition, PA = 4, AB = 4, H = 2, HR = 1, RBI = 3, R = 1 });
+        season.ApplyResult(loss);
+        var news = s.Newsroom;
+        news.Advance(s, win.Date, loss.Date.AddDays(1), null);
+        var interviews = news.Articles.Where(a => a.Headline.StartsWith("수훈선수 인터뷰 · ")).ToList();
+        Check(interviews.Count == 1 && interviews[0].Player == own && interviews[0].ClubId == 0 && interviews[0].Game == win,
+            "우리 구단 경기 수훈선수 인터뷰만 발행");
+        Check(PlayerHonors.Match(loss)?.Player == rival, "상대 구단 수훈선수 경기 기록 유지");
+        int unread = news.UnreadCount;
+        var legacy = news.Publish(loss.Date, NewsCategory.League, "수훈선수 인터뷰 · " + rival.Name, "이전 기사",
+            loss.Away.Id, true, game: loss, player: rival);
+        Check(news.Articles.Contains(legacy) && !news.FeedArticles.Contains(legacy) && news.UnreadCount == unread,
+            "이전 상대 구단 인터뷰 숨김 및 미열람 건수 제외");
+        var monthly = news.Publish(loss.Date, NewsCategory.League, "4월 MVP · " + rival.Name, "월간 수상 기록", loss.Away.Id);
+        Check(news.FeedArticles.Contains(monthly) && news.UnreadCount == unread + 1, "월간 MVP 뉴스는 유지");
     }
 
     private static void VerifyNewsSearchFilters()

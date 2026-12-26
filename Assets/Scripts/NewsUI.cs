@@ -239,7 +239,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(parent,"초기화",_panel2,_white,new Vector2(.81f,.54f),new Vector2(.96f,.60f),Vector2.zero,Vector2.zero,ResetNewsFilters);
 
             var tokens = NewsFeedQuery.Tokens(_newsSearch);
-            var filtered = newsroom.Articles
+            var filtered = newsroom.FeedArticles
                 .Where(a => (!_newsUnreadOnly || !a.Read) && (!_newsImportantOnly || NewsImportant(a)) &&
                     NewsFeedQuery.MatchesPeriod(a,_newsYear,_newsMonth,_newsDay))
                 .Where(a => _newsFilter == 0 ||
