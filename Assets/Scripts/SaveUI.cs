@@ -29,15 +29,48 @@ namespace BaseballDynasty
         }
     }
 
+    // Runtime-only checkpoint scheduling for normal progression. Successful saves from
+    // any source (manual auto-slot, quick progression, recruitment, exits) acknowledge it.
+    public sealed class NormalProgressSaveBatch
+    {
+        public const int IntervalDays = 7;
+        private GameSession _owner;
+        private DateTime _savedDate;
+        private bool _pending, _due;
+
+        public bool Pending(GameSession session) => session != null && ReferenceEquals(_owner, session) && _pending;
+        public bool Queue(GameSession session, DateTime completedDate, bool force)
+        {
+            if (session == null) return false;
+            if (!ReferenceEquals(_owner, session)) { Reset(); _owner = session; }
+            _pending = true;
+            // Failed checkpoints remain due. The first turn of a session without
+            // a known auto-slot checkpoint is also saved immediately.
+            _due = _due || force || _savedDate == default ||
+                (completedDate.Date - _savedDate).TotalDays >= IntervalDays;
+            return _due;
+        }
+        public void Acknowledge(GameSession session, DateTime savedDate)
+        {
+            if (session == null) { Reset(); return; }
+            _owner = session; _savedDate = savedDate.Date; _pending = _due = false;
+        }
+        public void Reset() { _owner = null; _savedDate = default; _pending = _due = false; }
+    }
+
     public sealed partial class BaseballDynastyApp
     {
+        private readonly NormalProgressSaveBatch _normalProgressSave = new NormalProgressSaveBatch();
         private readonly RecruitmentSaveBatch _recruitmentSave = new RecruitmentSaveBatch();
         private Text _recruitmentDateLabel;
         private bool _recruitmentDateIsButton;
         private bool HasPendingRecruitmentSave => _recruitmentSave.PendingCount(_session) > 0;
+        private bool HasPendingNormalProgressSave => _normalProgressSave.Pending(_session);
+        private bool HasPendingAutoSave => HasPendingRecruitmentSave || HasPendingNormalProgressSave;
 
-        private string RecruitmentSaveStatus => HasPendingRecruitmentSave
-            ? " · 저장 대기 " + _recruitmentSave.PendingCount(_session) + "건" : "";
+        private string RecruitmentSaveStatus =>
+            (HasPendingRecruitmentSave ? " · 영입 저장 대기 " + _recruitmentSave.PendingCount(_session) + "건" : "") +
+            (HasPendingNormalProgressSave ? " · 일정 저장 대기" : "");
 
         private void BindRecruitmentDateLabel(Text label, bool calendar)
         {
@@ -98,18 +131,35 @@ namespace BaseballDynasty
             return success;
         }
 
-        // OS pause/quit can provide a final checkpoint; a forced kill cannot guarantee it.
-        private void FlushRecruitmentOnApplicationExit()
+        private string QueueNormalProgressAutoSave(bool important)
         {
-            if (_session != null && !_progressBusy && HasPendingRecruitmentSave)
-                FlushPendingRecruitmentSave(false);
+            if (_session == null) return "";
+            bool due = _normalProgressSave.Queue(_session, _session.Calendar.CurrentDate, important);
+            RefreshRecruitmentSaveStatus();
+            return due ? AutoSaveReport() : "\n\n자동 저장 대기 · 일반진행 " +
+                NormalProgressSaveBatch.IntervalDays + "일 간격 또는 주요 일정에서 저장됩니다.";
         }
 
-        private void OnApplicationQuit() => FlushRecruitmentOnApplicationExit();
+        // A normal replay is presentation-only: its simulation is already complete.
+        // Never save while a quick turn is in progress or after a failed partial turn.
+        private void FlushPendingOnApplicationExit()
+        {
+            if (_session == null || (_progressBusy && !_normalReplayInProgress) || !HasPendingAutoSave) return;
+            if (!TrySaveCurrent(0, out string error))
+                Debug.LogWarning("Pending autosave failed: " + error);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) FlushPendingOnApplicationExit();
+        }
+        private void OnApplicationQuit() => FlushPendingOnApplicationExit();
 
         private void ResetSessionNavigation()
         {
             _recruitmentSave.Reset();
+            _normalProgressSave.Reset();
+            _normalReplayInProgress = false;
             _recruitmentDateLabel = null;
             _newsFilter = _newsPage = _newsClubId = 0;
             ClearNewsFilters();
@@ -170,6 +220,7 @@ namespace BaseballDynasty
                 if (success && slot == 0)
                 {
                     _recruitmentSave.Acknowledge(_session);
+                    _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
                     RefreshRecruitmentSaveStatus();
                 }
                 return success;
@@ -211,15 +262,15 @@ namespace BaseballDynasty
                     0.025f, 0.56f, 0.58f, 0.96f, true);
                 string detail = data.Valid ? data.OwnerName + " / " + data.Difficulty + " / " + data.GameDate.ToString("yyyy.MM.dd") +
                     " / 현금 " + FormatMoney(data.CashEok) + "\n저장 " + data.SavedUtc.ToLocalTime().ToString("yyyy.MM.dd HH:mm") :
-                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일정 진행 및 영입 화면 종료 시 자동 저장" : "새 수동 저장 가능");
+                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일반진행 7일·주요 일정, 빠른진행 완료 시 자동 저장" : "새 수동 저장 가능");
                 if (data.Valid && DynastyEnding.IsComplete(data.GameDate)) detail += "  ·  100년 완료";
                 if (data.Valid && data.Version < GameSaveStore.FormatVersion) detail += "  ·  이전 버전(복원 시 변환)";
                 if (backup.Valid) detail += "  ·  백업 " + backup.GameDate.ToString("yyyy.MM.dd");
                 TradeLabel(card.transform, detail, 19, _muted, 0.025f, 0.05f, 0.59f, 0.56f);
-                var save = RuntimeUI.Button(card.transform, slot == 0 ? (HasPendingRecruitmentSave ? "지금 저장" : "자동 전용") : "저장", _session == null ? _panel : _session.ClubColor, _white,
+                var save = RuntimeUI.Button(card.transform, slot == 0 ? (HasPendingAutoSave ? "지금 저장" : "자동 전용") : "저장", _session == null ? _panel : _session.ClubColor, _white,
                     new Vector2(0.60f, 0.18f), new Vector2(0.72f, 0.82f), Vector2.zero, Vector2.zero,
                     () => ConfirmSlotSave(slot, data));
-                save.interactable = !fromTitle && _session != null && (slot > 0 || HasPendingRecruitmentSave);
+                save.interactable = !fromTitle && _session != null && (slot > 0 || HasPendingAutoSave);
                 save.GetComponentInChildren<Text>().fontSize = 20;
                 var load = RuntimeUI.Button(card.transform, "불러오기", _panel, _white,
                     new Vector2(0.735f, 0.18f), new Vector2(0.855f, 0.82f), Vector2.zero, Vector2.zero,
@@ -249,7 +300,7 @@ namespace BaseballDynasty
         private void ConfirmSlotSave(int slot, SaveSlotInfo info)
         {
             if (_session == null) return;
-            if (slot == 0) { if (HasPendingRecruitmentSave) SaveToSlot(0); return; }
+            if (slot == 0) { if (HasPendingAutoSave) SaveToSlot(0); return; }
             if (info.Exists)
                 ShowConfirmModal("저장 덮어쓰기", info.Label + "의 기존 기록을 교체합니다. 이전 파일은 백업에 보관됩니다.", "저장", () => SaveToSlot(slot));
             else SaveToSlot(slot);
@@ -285,6 +336,7 @@ namespace BaseballDynasty
             // 모든 검사 후에만 기존 세션을 교체한다.
             _session = loaded;
             ResetSessionNavigation();
+            if (slot == 0 && !backup) _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
             if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(); return; }
             if (_session.Draft.InProgress) ShowDraftMarket();
             else ShowHome();

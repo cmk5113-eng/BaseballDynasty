@@ -79,8 +79,13 @@ namespace BaseballDynasty
                 "일반진행 → " + nextTurn.Date.ToString("MM.dd") + " · " + (nextTurn.Phase == SeasonPhase.GameTurn ? "경기 종료 후" : nextTurn.Title), 20, _muted,
                 .05f, .04f, .95f, .19f);
 
-            var recent = _session.League.Seasons.SelectMany(DashboardGames).Where(g => g.Played)
-                .Distinct().OrderByDescending(g => g.Date).Take(4).ToList();
+            // Seasons are chronological. Inspect the newest season first and only
+            // visit an earlier one if the four dashboard slots are not yet filled.
+            var recent = new List<BallGame>(4);
+            var seasons = _session.League.Seasons;
+            for (int i = seasons.Count - 1; i >= 0 && recent.Count < 4; i--)
+                recent.AddRange(DashboardGames(seasons[i]).Where(g => g.Played)
+                    .Distinct().OrderByDescending(g => g.Date).Take(4 - recent.Count));
             if (recent.Count == 0)
                 TradeLabel(resultCard.transform, "아직 완료된 경기가 없습니다.", 24, _muted, .05f, .40f, .95f, .72f);
             for (int i = 0; i < recent.Count; i++)

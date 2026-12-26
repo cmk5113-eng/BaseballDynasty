@@ -39,9 +39,9 @@ namespace BaseballDynasty
 
     public sealed partial class BaseballDynastyApp
     {
-        private bool _progressBusy, _cancelQuick, _replayAuto;
+        private bool _progressBusy, _cancelQuick, _replayAuto, _normalReplayInProgress;
         private float _nextRevealAt;
-        private const float ReplayInterval = 1.6f;
+        private const float ReplayInterval = .8f;
 
         private Button ProgressButton(Transform parent, string label, Color color, float x1, float y1, float x2, float y2, Action action, int size = 23)
         {
@@ -81,38 +81,61 @@ namespace BaseballDynasty
             return false;
         }
 
-        private List<BallGame> CompletedOwnGames() => _session.League.Seasons.SelectMany(DashboardGames)
+        private List<BallGame> CompletedOwnGames(int firstSeasonIndex = 0) => _session.League.Seasons.Skip(firstSeasonIndex).SelectMany(DashboardGames)
             .Where(g => g.Played && !g.IsFutures).Distinct().OrderBy(g => g.Date).ToList();
 
         private void AdvanceSchedule()
         {
             if (!CanAdvance() || !FlushPendingRecruitmentSave()) return;
             _progressBusy = true;
-            var before = new HashSet<BallGame>(CompletedOwnGames());
+            _normalReplayInProgress = false;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+#endif
+            // Only the active season (and any newly created season) can change in
+            // this turn. Do not enumerate and sort decades of completed matches.
+            int firstSeasonIndex = Math.Max(0, _session.League.Seasons.Count - 1);
+            var before = new HashSet<BallGame>(CompletedOwnGames(firstSeasonIndex));
             SeasonTurnResult turn;
             try { turn = SeasonTurnRunner.Advance(_session, SeasonTurnRunner.NextGameTurnDate(_session)); }
             catch (Exception ex)
             {
+                // The failed turn may have partially mutated the live graph.
+                _normalProgressSave.Reset();
                 _progressBusy = false;
                 Debug.LogException(ex);
                 ShowModal("진행 오류", "일정 처리 중 오류가 발생했습니다. 자동 저장하지 않았습니다. 기존 저장을 다시 불러오세요.\n" + ex.Message, "확인");
                 return;
             }
-            string saveMessage = AutoSaveReport();
-            var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            long simulationMs = timer.ElapsedMilliseconds;
+#endif
+            bool important = turn.Milestone.Phase != SeasonPhase.GameTurn || turn.SettledMonths > 0 ||
+                turn.CompletedFacilities.Count > 0 || turn.LeagueReport.AwardsPublished || turn.LeagueReport.Champion != null ||
+                _session.Draft.InProgress || DynastyEnding.IsComplete(_session);
+            var played = CompletedOwnGames(firstSeasonIndex).Where(g => !before.Contains(g)).ToList();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            long beforeSaveMs = timer.ElapsedMilliseconds;
+#endif
+            string saveMessage = QueueNormalProgressAutoSave(important);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.Log("[NormalProgress] turn " + simulationMs + " ms; new matches " +
+                (beforeSaveMs - simulationMs) + " ms; checkpoint " + (timer.ElapsedMilliseconds - beforeSaveMs) +
+                " ms; pending=" + HasPendingNormalProgressSave + "; replay matches=" + played.Count);
+#endif
             if (played.Count == 0)
             {
                 _progressBusy = false;
                 PresentTurn(turn, saveMessage);
                 return;
             }
-            // Only the presentation is delayed; the simulation and save have
-            // already happened once. The modal blocks navigation and spoilers.
+            // The result is settled before the read-only replay. Normal checkpoints
+            // may be deferred, but an application pause/exit can safely save here.
+            _normalReplayInProgress = true;
             ShowMatchReplayQueue(played, 0, () =>
             {
+                _normalReplayInProgress = false;
                 _progressBusy = false;
-                bool important = turn.Milestone.Phase != SeasonPhase.GameTurn || turn.SettledMonths > 0 ||
-                    turn.CompletedFacilities.Count > 0 || turn.LeagueReport.AwardsPublished || turn.LeagueReport.Champion != null;
                 PresentTurn(turn, saveMessage, important);
             });
         }
@@ -339,6 +362,7 @@ namespace BaseballDynasty
             stop.interactable = false;
             if (error != null)
             {
+                _normalProgressSave.Reset(); // do not checkpoint a partially failed quick turn on exit
                 ShowModal("진행 오류", "일정 처리 중 오류가 발생했습니다. 자동 저장하지 않았습니다. 기존 저장을 다시 불러오세요.\n" + error.Message, "확인");
                 yield break;
             }

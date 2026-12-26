@@ -78,7 +78,34 @@ public static class BaseballDynastyProgressSmokeTest
         Check(restored.Calendar.CurrentDate == target && restoredGame.Played && restoredGame.AwayRuns == game.AwayRuns &&
             restoredGame.HomeRuns == game.HomeRuns && restoredGame.AwayInnings.SequenceEqual(game.AwayInnings),
             "progress save round trip preserves the computed score");
-        Debug.Log("Calendar boundaries and recorded game replay checks passed.");
+        VerifyNormalProgressCheckpoint(s, restored, target);
+        Debug.Log("Calendar boundaries, recorded game replay and normal autosave checkpoint checks passed.");
+    }
+
+    private static void VerifyNormalProgressCheckpoint(GameSession session, GameSession other, DateTime date)
+    {
+        var checkpoint = new NormalProgressSaveBatch();
+        Check(checkpoint.Queue(session, date, false), "first normal turn without saved baseline is checkpointed");
+        checkpoint.Acknowledge(session, date);
+        Check(!checkpoint.Pending(session), "successful auto-slot checkpoint clears pending");
+        for (int day = 1; day < NormalProgressSaveBatch.IntervalDays; day++)
+        {
+            Check(!checkpoint.Queue(session, date.AddDays(day), false) && checkpoint.Pending(session),
+                "normal game days batched without full autosave: " + day);
+        }
+        Check(checkpoint.Queue(session, date.AddDays(7), false), "seventh day triggers checkpoint");
+        Check(checkpoint.Queue(session, date.AddDays(8), false) && checkpoint.Pending(session), "failed checkpoint remains due");
+        checkpoint.Acknowledge(session, date.AddDays(8));
+        Check(checkpoint.Queue(session, date.AddDays(9), true), "important event forces immediate checkpoint");
+        checkpoint.Acknowledge(session, date.AddDays(9));
+        Check(!checkpoint.Queue(session, date.AddDays(10), false), "successful checkpoint resets interval");
+        checkpoint.Acknowledge(session, date.AddDays(10)); // manual auto-slot or quick-completion save
+        Check(!checkpoint.Pending(session) && !checkpoint.Queue(session, date.AddDays(11), false),
+            "external autosave acknowledges pending normal progress");
+        Check(checkpoint.Queue(other, date, false) && !checkpoint.Pending(session) && checkpoint.Pending(other),
+            "loading another session never reuses prior checkpoint");
+        checkpoint.Reset();
+        Check(!checkpoint.Pending(other) && !checkpoint.Pending(session), "discard or failure reset clears pending");
     }
 }
 #endif

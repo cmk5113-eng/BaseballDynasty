@@ -153,6 +153,8 @@ namespace BaseballDynasty
                 return;
             }
             _recruitmentSave.Reset(); // explicit discard or successful save; never leak to another session
+            _normalProgressSave.Reset();
+            _normalReplayInProgress = false;
             _recruitmentDateLabel = null;
             _session = null;
             if (quit)
