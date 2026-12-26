@@ -44,8 +44,10 @@ public static class BaseballDynastyCareerSmokeTest
         var own = CareerData.Totals(league, player, 0);
         var other = CareerData.Totals(league, player, otherId);
         Check(total.Seasons == 1 && total.BattingGames == 2 && total.Batting.H == 3 &&
-            total.Batting.AB == 6 && Mathf.Abs(total.Batting.AVG - 0.5f) < 0.0001f,
-            "통산 기록 또는 타율 가중 합산 오류");
+            total.Batting.PA == 6 && total.Batting.AB == 6 && total.Batting.HR == 1 &&
+            total.Batting.RBI == 1 && Mathf.Abs(total.Batting.AVG - 0.5f) < 0.0001f &&
+            Mathf.Abs(total.Batting.OPS - 1.5f) < 0.0001f,
+            "통산 누적 기록 또는 타율/OPS 가중 합산 오류");
         Check(own.Batting.H == 1 && other.Batting.H == 2 && other.Batting.HR == 1 &&
             own.LastJerseyNumber == originalNumber && other.LastJerseyNumber == 77, "구단별 성적/등번호 스냅샷 오류");
         Check(!CareerData.Totals(league, player, null, true).Played, "퓨처스 기록 분리 오류");

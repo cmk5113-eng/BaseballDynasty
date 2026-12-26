@@ -307,7 +307,7 @@ namespace BaseballDynasty
             string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
                 new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
             float[] bounds = { 0,.10f,.18f,.36f,.43f,.53f,.63f,.70f,.80f,.90f,1f };
-            var content = CareerTable(dialog.transform, headers, bounds, rows.Count, 0.62f);
+            var content = CareerTable(dialog.transform, headers, bounds, rows.Count + (totals.Played ? 1 : 0), 0.62f);
             for (int i = 0; i < rows.Count; i++)
             {
                 var v = rows[i]; var a = v.Split.Pitching; var b = v.Split.Batting;
@@ -318,7 +318,20 @@ namespace BaseballDynasty
                     new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
                         b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
             }
-            if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 23, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
+            // Keep the footer in the same scroll area so even long careers can
+            // reach the final row. Use season totals, not averages of split rates.
+            if (totals.Played)
+            {
+                var a = totals.Pitching; var b = totals.Batting;
+                var row = LeagueRow(content, rows.Count, false);
+                LeagueColumns(row.transform, player.IsPitcher ?
+                    new[] { "통산", totals.Seasons + "시즌", "전체 구단", totals.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
+                    new[] { "통산", totals.Seasons + "시즌", "전체 구단", totals.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
+                        b.HR.ToString(), b.RBI.ToString(), b.AB == 0 ? "-" : BaseballRate(b.AVG),
+                        b.PA == 0 ? "-" : BaseballRate(b.OPS) }, bounds, false, _green);
+            }
+            else if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 23, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
             if (retired != null)
             {
                 string error = _session.Career.JerseyProblem(player, 0, league, out int number);
