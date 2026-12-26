@@ -11,7 +11,7 @@ namespace BaseballDynasty
         public int StandingThrowKmh, RunUpThrowKmh, PositionThrowKmh, LongThrowM, MaxPitchKmh, MaxExitKmh;
         public float HundredSeconds, ThirtySeconds, ShuttleSeconds, BenchKg, CatcherPopSeconds;
         public string Anecdote, PreviousSeason, PositionThrowLabel;
-        private static string F(float n,string format="0.00") => n.ToString(format,CultureInfo.InvariantCulture);
+        internal static string F(float n,string format="0.00") => n.ToString(format,CultureInfo.InvariantCulture);
         public string Body => HeightCm+"cm / "+WeightKg+"kg · 측정 당시 "+AgeAtTest+"세";
         public string Running => "100m "+F(HundredSeconds)+"초  /  30m "+F(ThirtySeconds)+"초\n"+
             "5-10-5 셔틀(yd) "+F(ShuttleSeconds)+"초  /  단순 시각 반응 "+ReactionMs+"ms";
@@ -88,10 +88,10 @@ namespace BaseballDynasty
             float prior=pitcher?(p.Stuff+p.Control+p.Velocity+p.Stamina)/4f:(p.Contact+p.Power+p.Discipline+p.Athleticism)/4f;
             prior-=rng.Next(4,13);
             r.PreviousSeason=pitcher
-                ?games+"G  ERA "+F(Clamp(6.4f-prior*.073f+Noise(rng,.55f),.4f,7.5f))+
-                 "  K/9 "+F(Clamp((p.Stuff+p.Velocity)*.085f-1+Noise(rng,1.1f),2.5f,18f),"0.0")
-                :games+"G  OPS "+F(Clamp(.35f+prior*.009f+Noise(rng,.09f),.35f,1.40f),"0.000")+
-                 "  AVG "+F(Clamp(.08f+p.Contact*.0035f+Noise(rng,.035f),.12f,.49f),"0.000");
+                ?games+"G  ERA "+DraftCombineReport.F(Clamp(6.4f-prior*.073f+Noise(rng,.55f),.4f,7.5f))+
+                 "  K/9 "+DraftCombineReport.F(Clamp((p.Stuff+p.Velocity)*.085f-1+Noise(rng,1.1f),2.5f,18f),"0.0")
+                :games+"G  OPS "+DraftCombineReport.F(Clamp(.35f+prior*.009f+Noise(rng,.09f),.35f,1.40f),"0.000")+
+                 "  AVG "+DraftCombineReport.F(Clamp(.08f+p.Contact*.0035f+Noise(rng,.035f),.12f,.49f),"0.000");
             r.Anecdote=Story(c,r,rng);
             return r;
         }
