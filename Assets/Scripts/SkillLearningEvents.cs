@@ -28,7 +28,7 @@ namespace BaseballDynasty
 
         private static bool Active(PlayerData p, DateTime date) => p != null && !p.Retired &&
             p.ContractYears > 0 && p.DraftEntrySeason <= date.Year &&
-            !MilitaryRules.IsServing(p, date) && !MilitaryRules.IsServing(p);
+            !MilitaryRules.IsServing(p, date) && !MilitaryRules.IsServing(p) && !PlayerLifeEvents.IsSuspended(p,date);
 
         // One performance/career discovery per player per month. Saved history is also
         // the idempotency ledger: reprocessing the same boundary cannot award a second skill.

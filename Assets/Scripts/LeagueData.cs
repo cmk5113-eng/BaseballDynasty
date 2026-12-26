@@ -492,7 +492,7 @@ namespace BaseballDynasty
                 (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
         {
-            bool Eligible(PlayerData p) => !p.Retired && !MilitaryRules.IsServing(p, date) && p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
+            bool Eligible(PlayerData p) => !p.Retired && !MilitaryRules.IsServing(p, date) && !PlayerLifeEvents.IsSuspended(p,date) && p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
                 (Injuries == null || !Injuries.IsUnavailable(p, date)) &&
                 (!_lastGame.TryGetValue(p, out var last) || last != date);
             var available = (futures ? club.Roster.SecondTeam : club.Roster.FirstTeam).Where(Eligible).Distinct().ToList();

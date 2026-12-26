@@ -45,6 +45,9 @@ namespace BaseballDynasty
         {
             string h = a.Headline ?? "";
             if (JoiningCeremony.IsCeremony(a)) return NewsFeedTopic.ClubEvents;
+            if (h.StartsWith(PlayerLifeEvents.NewsPrefix,StringComparison.Ordinal) ||
+                h.StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal) ||
+                h.StartsWith(PlayerLifeEvents.DonationPrefix,StringComparison.Ordinal)) return NewsFeedTopic.Events;
             if (a.DecisionId > 0 || Has(h, "대응 기한 경과 ·", "대응 완료 ·")) return NewsFeedTopic.Events;
             if (IsDigest(a))
             {
@@ -145,11 +148,13 @@ namespace BaseballDynasty
         }
 
         public static bool IsLeagueNews(NewsArticle a) => !a.Internal &&
-            (a.Category == NewsCategory.League || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical);
+            (a.Category == NewsCategory.League || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical ||
+                (a.Headline??"").StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal));
 
         public static bool IsImportant(NewsArticle a)
         {
-            if (a.DecisionId > 0 || a.Internal || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical) return true;
+            if (a.DecisionId > 0 || a.Internal || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical ||
+                (a.Headline??"").StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal)) return true;
             return Has(a.Headline, "은퇴", "우승", "신기록", "통산", "최초", "MVP", "수상", "계약", "포스팅", "올스타");
         }
 

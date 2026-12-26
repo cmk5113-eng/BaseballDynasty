@@ -5,7 +5,7 @@ using System.Linq;
 namespace BaseballDynasty
 {
     public enum NewsCategory { Club, League, Market, Finance, Medical, Clubhouse, Event }
-    public enum NewsDecisionKind { Results, Injury, PlayerConcern, Fans, Community, Finance, Celebration }
+    public enum NewsDecisionKind { Results, Injury, PlayerConcern, Fans, Community, Finance, Celebration, PlayerConduct }
 
     public sealed class NewsArticle
     {
@@ -370,6 +370,7 @@ namespace BaseballDynasty
             var featureFrom = LastTurn > from ? LastTurn : from;
             LastTurn = date.Date;
             Expire(s, date);
+            if (Pending == null) TryIssueConduct(s,date);
             var games = Games(s, from, date).ToList();
             if (report != null)
             {
@@ -439,6 +440,23 @@ namespace BaseballDynasty
                 0, true, true, player: player);
             article.DecisionId = decision.Id; decision.ArticleId = article.Id;
             Decisions.Add(decision); LastDecisionIssued = date;
+        }
+
+        private void TryIssueConduct(GameSession s, DateTime date)
+        {
+            // Queue the response behind any existing pending news decision. The
+            // discipline itself has already been applied independently of the owner.
+            var issue=RosterManagement.Players(s.Roster).Where(p=>p.Life!=null&&!p.Retired)
+                .SelectMany(p=>p.Life.History.Where(e=>e.ClubId==0 && e.ArticleId>0 &&
+                    e.SuspensionEnd>e.Date && (date-e.Date).TotalDays>=0 && (date-e.Date).TotalDays<=60 &&
+                    !_keys.Contains("conduct:"+e.ArticleId)).Select(e=>new {Player=p, Event=e}))
+                .OrderByDescending(x=>x.Event.Date).ThenByDescending(x=>x.Event.ArticleId).FirstOrDefault();
+            if (issue==null || !_keys.Add("conduct:"+issue.Event.ArticleId)) return;
+            Issue(date,NewsDecisionKind.PlayerConduct,issue.Player.Name+" 징계 관련 구단 대응",
+                "리그 징계가 확정되었습니다. 구단의 대응 방향을 결정하세요. 선택과 무관하게 리그 출장 정지는 유지됩니다.",issue.Player,
+                Choice("공식 사과 및 재발 방지","위반 사실을 무겁게 받아들이고 재발 방지와 피해 회복에 힘쓰겠다.","팬 여론 및 구단 신뢰 회복",2.5f,.4f,.75f),
+                Choice("상담·교육 및 재발 방지","선수에게 교육과 상담을 지원하고 복귀 전 재발 방지 계획을 마련하겠다.","선수 관계 개선 · 행사비 0.10억",1.5f,.15f,.65f,0,3f,3f,2f,.10f),
+                Choice("리그 징계 수용","리그의 판단을 존중하고 징계 기간 동안 경기 출전을 제한한다.","추가 비용 없음 · 제한적 팬 여론 회복",.6f,0,.25f));
         }
 
         private void TryIssue(GameSession s, DateTime from, DateTime date, LeagueAdvanceReport report)

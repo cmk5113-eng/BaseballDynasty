@@ -136,7 +136,7 @@ namespace BaseballDynasty
 
         private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
             => Players(club).Count(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year &&
-                Role(p) == role && (s.Injuries == null || !s.Injuries.IsUnavailable(p, date)));
+                Role(p) == role && !PlayerLifeEvents.IsSuspended(p,date) && (s.Injuries == null || !s.Injuries.IsUnavailable(p, date)));
 
         private void Replan(GameSession session, DateTime date)
         {
@@ -198,7 +198,7 @@ namespace BaseballDynasty
                 // Rank weakness using active depth and estimated quality of rotation/starting roles.
                 club.PriorityPosition = Roles.OrderBy(role =>
                 {
-                    var fitting = Players(club).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year && Role(p) == role &&
+                    var fitting = Players(club).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year && Role(p) == role && !PlayerLifeEvents.IsSuspended(p,date) &&
                         (session.Injuries == null || !session.Injuries.IsUnavailable(p, date))).ToList();
                     int slots = StarterSlots(role);
                     var scores = fitting.Select(p => Estimate(p, club)).OrderByDescending(x => x).Take(slots).ToList();

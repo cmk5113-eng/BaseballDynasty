@@ -206,8 +206,8 @@ namespace BaseballDynasty
                 .Select(e => CurrentClubId(e.Player)).Where(id => id >= 0));
             foreach (var club in _clubs)
             {
-                if (returnees.Contains(club.Id) || club.Roster.FirstTeam.Any(p => IsUnavailable(p, day) || MilitaryRules.IsServing(p, day)) ||
-                    club.Roster.SecondTeam.Any(p => p.MilitaryReturn != default && p.MilitaryReturn.Date == day) ||
+                if (returnees.Contains(club.Id) || club.Roster.FirstTeam.Any(p => IsUnavailable(p, day) || MilitaryRules.IsServing(p, day) || PlayerLifeEvents.IsSuspended(p,day)) ||
+                    club.Roster.SecondTeam.Any(p => (p.MilitaryReturn != default && p.MilitaryReturn.Date == day) || p.Life?.SuspensionEnd == day) ||
                     club.Roster.FirstTeam.Count > RosterManagement.FirstTeamLimit(day) ||
                     (day.Month == 8 && day.Day == 25))
                     _roster.ReviewMedicalRoster(club, day);
@@ -254,7 +254,7 @@ namespace BaseballDynasty
                 if (club.Roster.FirstTeam.Contains(item.Player) || club.Roster.SecondTeam.Contains(item.Player)) players.Add(item.Player);
             foreach (var p in players)
             {
-                if (p.IsForeignPlayer || MilitaryRules.IsServing(p, day) || p.DraftEntrySeason > day.Year || p.ContractYears <= 0) continue;
+                if (p.IsForeignPlayer || MilitaryRules.IsServing(p, day) || PlayerLifeEvents.IsSuspended(p,day) || p.DraftEntrySeason > day.Year || p.ContractYears <= 0) continue;
                 if (p.RegistrationSeason != day.Year) { p.RegistrationSeason = day.Year; p.RegistrationDays = 0; }
                 p.RegistrationDays++;
             }

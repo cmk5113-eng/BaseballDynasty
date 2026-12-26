@@ -497,6 +497,7 @@ namespace BaseballDynasty
         public PlayerAppearance Appearance;
         public bool Retired;
         public PlayerPsychology Psychology;
+        public PlayerLifeData Life; // persistent reputation, conduct and life-event history
         public PlayerPopularityData Popularity;
         public PlayerClubIdentity ClubIdentity;
         public PlayerAmbitionState Ambition;

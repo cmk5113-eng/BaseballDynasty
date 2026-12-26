@@ -135,7 +135,7 @@ namespace BaseballDynasty
             {
                 foreach (var r in ordered.Where(qualifies))
                 {
-                    if (picked.Contains(r.Player)) continue;
+                    if (picked.Contains(r.Player) || PlayerLifeEvents.IsSuspended(r.Player,cutoff)) continue;
                     picked.Add(r.Player);
                     result.Add(Entry(r, cutoff, "올스타", position, Value(r)));
                     if (--count == 0) break;

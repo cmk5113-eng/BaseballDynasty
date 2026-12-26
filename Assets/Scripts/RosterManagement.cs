@@ -123,7 +123,7 @@ namespace BaseballDynasty
                 {
                     if (p.IsForeignPlayer || p.DraftEntrySeason > year) continue;
                     if (p.RegistrationSeason != year) { p.RegistrationSeason = year; p.RegistrationDays = 0; }
-                    p.RegistrationDays += Math.Max(0, days - MilitaryRules.ServiceDays(p, low, high));
+                    p.RegistrationDays += Math.Max(0, days - MilitaryRules.ServiceDays(p, low, high) - PlayerLifeEvents.SuspendedDays(p,low,high));
                 }
             }
         }
@@ -273,7 +273,7 @@ namespace BaseballDynasty
             int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
             if (own) evaluation = Math.Min(100, evaluation + (_finance.Facilities?.AnalyticsEvaluation(date) ?? 0));
             bool youth = own ? Policy == DevelopmentPolicy.Youth || ManagerTactics.Classify(manager) == ManagerPhilosophy.Development : club.Strategy == "리빌딩";
-            var available = Players(roster).Where(p => !p.Retired && !MilitaryRules.IsServing(p, date) && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).Distinct().ToList();
+            var available = Players(roster).Where(p => !p.Retired && !MilitaryRules.IsServing(p, date) && !PlayerLifeEvents.IsSuspended(p,date) && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).Distinct().ToList();
             float Score(PlayerData p)
             {
                 int error = Math.Max(1, 11 - (evaluation - 45) / 5);
@@ -310,7 +310,7 @@ namespace BaseballDynasty
             int promoted = chosen.Count(p => !previous.Contains(p));
             int demoted = previous.Count(p => !chosen.Contains(p));
             foreach (var p in chosen.Where(p => !previous.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + " 1군 승격";
-            foreach (var p in previous.Where(p => !chosen.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + (Injuries != null && Injuries.IsUnavailable(p, date) ? " 부상·재활 이동" : " 2군 강등");
+            foreach (var p in previous.Where(p => !chosen.Contains(p))) p.LastRosterMovement = date.ToString("M/d") + (PlayerLifeEvents.IsSuspended(p,date) ? " 출장 정지" : Injuries != null && Injuries.IsUnavailable(p, date) ? " 부상·재활 이동" : " 2군 강등");
             return (promoted, demoted);
         }
 
@@ -327,6 +327,7 @@ namespace BaseballDynasty
             if (!Owns(p)) return "우리 구단 선수가 아닙니다.";
             if (p.ContractYears <= 0) return "계약을 갱신한 후 1군 등록을 검토할 수 있습니다.";
             if (MilitaryRules.IsServing(p, date)) return "군 복무 중에는 1군 등록이 불가능합니다.";
+            if (PlayerLifeEvents.IsSuspended(p,date)) return PlayerLifeEvents.DisciplineStatus(p,date);
             if (Injuries != null && Injuries.IsUnavailable(p, date)) return "재활·부상자 명단 기간 종료 후 1군 등록을 검토할 수 있습니다.";
             bool promote = !_own.FirstTeam.Contains(p);
             Review(_own, null, date, true, p, promote);

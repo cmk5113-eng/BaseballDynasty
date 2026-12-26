@@ -170,6 +170,7 @@ namespace BaseballDynasty
         public CareerData Career = new();
         public RivalOperations Rivals = new();
         public ClubhouseData Clubhouse = new();
+        public int LastPlayerEventMonth; // monthly event idempotency, saved with the session
         public NewsroomData Newsroom = new();
         public OwnerBoardData Board = new();
         public ScoutingData Scouting = new();
@@ -2233,6 +2234,7 @@ namespace BaseballDynasty
                     Add("스카우트 기량",ScoutTools());
                     Add("인기도 / 소속",PlayerPopularity.Display(p)+" · 최고 "+PlayerPopularity.Peak(p).ToString("0.0")+
                         "\n소속 "+TeamCulture.Tenure(p,date).ToString("0.0")+"년"+(p.ClubIdentity?.EstimatedTenure==true?" (추정)":"")+" · "+TeamCulture.FranchiseLabel(p,date));
+                    Add("성격 / 사회적 평판",ClubhouseData.PersonalityLabel(p)+" · "+PlayerLifeEvents.ReputationDisplay(p)+"\n"+PlayerLifeEvents.DisciplineStatus(p,date));
                     if (!string.IsNullOrEmpty(p.FamilySummary)) Add("야구인 가족",p.FamilySummary);
                     break;
                 case 1:
@@ -2306,6 +2308,7 @@ namespace BaseballDynasty
                         (_session.League.Clubs.Any(c=>c.Roster.Culture?.Captain==p)?" · 주장":""));
                     if(!string.IsNullOrEmpty(p.FamilySummary)) Add("야구인 가족",p.FamilySummary);
                     var national=_session.International.History.SelectMany(t=>t.Roster.Where(x=>x.Player==p).Select(x=>new{Tournament=t,Selection=x})).OrderByDescending(x=>x.Tournament.Date).ToList();
+                    Add("선수 이벤트 이력",PlayerLifeEvents.RecentHistory(p,12));
                     Add("국가대표 커리어 · "+national.Count+"회 선발",national.Count==0?"선발 이력 없음":
                         "우승 "+national.Count(x=>x.Tournament.Rank==1)+"회 / 3위 이내 "+national.Count(x=>x.Tournament.Rank>=1&&x.Tournament.Rank<=3)+"회 / FA 포상 누적 "+national.Sum(x=>x.Selection.FAPoints)+"일");
                     foreach(var entry in national)
@@ -2326,6 +2329,7 @@ namespace BaseballDynasty
                         (p.IsPitcher?"\n평균 구속 "+p.AverageVelocityKmh.ToString("0.0")+" km/h":""));
                     Add("히든 능력치","내구성 "+p.Durability+" · 회복력 "+p.Recovery+" · 프로의식 "+p.Professionalism+" · 성장성 "+p.Growth+
                         "\n일관성 "+p.Consistency+" · 클러치 "+p.Clutch+" · 팀워크 "+p.Teamwork+" · 적응력 "+p.Adaptability);
+                    Add("사회적 행동 히든 능력치",PlayerLifeEvents.HiddenTraits(p));
                     Add("내부 상태","멘탈 "+p.Mental+" · 훈련 피로 "+p.TrainingFatigue.ToString("0.0")+"\n특수능력 "+p.SpecialSkillText);
                     break;
 #endif

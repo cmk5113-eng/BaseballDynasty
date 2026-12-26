@@ -198,6 +198,14 @@ namespace BaseballDynasty
             Snapshot(month, Own);
             return true;
         }
+        public void ApplyPlayerPublicEvent(int clubId, DateTime date, float popularity, float loyalty)
+        {
+            if (clubId < 0 || clubId >= Clubs.Count) return;
+            var club=Clubs[clubId];
+            club.Popularity=Clamp(club.Popularity+popularity,10f,100f);
+            club.Loyalty=Clamp(club.Loyalty+loyalty,10f,100f);
+            Snapshot(Month(date.Year,date.Month,clubId),club);
+        }
         public void FranchiseDeparture(int clubId, DateTime date, int level)
         {
             if (clubId < 0 || clubId >= Clubs.Count || level <= 0) return;

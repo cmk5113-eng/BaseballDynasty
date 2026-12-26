@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
-    public enum PlayerPersonality { Professional, Competitive, TeamOriented, Ambitious, Sensitive, Calm }
+    public enum PlayerPersonality { Professional, Competitive, TeamOriented, Ambitious, Sensitive, Calm, Loyal, Diligent, Sociable, Impulsive, Perfectionist }
     public enum RoleExpectation { Core, Contributor, Development, Depth }
     public enum ClubhouseTalk { Encourage, DiscussRole, DevelopmentPlan, Mediate }
 
@@ -145,7 +145,8 @@ namespace BaseballDynasty
             if (a.PrimaryPosition == b.PrimaryPosition && Math.Abs(a.Age - b.Age) <= 5) affinity -= 9f;
             if (a.IsForeignPlayer && b.IsForeignPlayer && a.Nationality == b.Nationality) affinity += 5f;
             var pa=ClubhouseData.Profile(a).Personality; var pb=ClubhouseData.Profile(b).Personality;
-            if (pa == PlayerPersonality.TeamOriented || pb == PlayerPersonality.TeamOriented) affinity += 4f;
+            if (pa == PlayerPersonality.TeamOriented || pb == PlayerPersonality.TeamOriented || pa == PlayerPersonality.Sociable || pb == PlayerPersonality.Sociable) affinity += 4f;
+            if (pa == PlayerPersonality.Loyal && pb == PlayerPersonality.Loyal) affinity += 3f;
             if (pa == PlayerPersonality.Ambitious && pb == PlayerPersonality.Ambitious && a.PrimaryPosition == b.PrimaryPosition) affinity -= 5f;
             return Clip(affinity, 12f, 88f);
         }
@@ -469,7 +470,7 @@ namespace BaseballDynasty
                 competitive >= 84f ? PlayerPersonality.Competitive :
                 p.Adaptability <= 52 ? PlayerPersonality.Sensitive :
                 p.Growth >= 70 && p.Age <= 30 ? PlayerPersonality.Ambitious : PlayerPersonality.Calm;
-            return new PlayerPsychology { Personality = trait, Morale = 63f + (float)rng.NextDouble() * 5f,
+            return new PlayerPsychology { Personality = PlayerLifeEvents.ExpandPersonality(p,trait), Morale = 63f + (float)rng.NextDouble() * 5f,
                 ManagerTrust = 60f + (float)rng.NextDouble() * 6f };
         }
 
@@ -477,7 +478,9 @@ namespace BaseballDynasty
         {
             PlayerPersonality.Professional => "프로페셔널", PlayerPersonality.Competitive => "승부욕 강함",
             PlayerPersonality.TeamOriented => "팀 중심", PlayerPersonality.Ambitious => "성취 지향",
-            PlayerPersonality.Sensitive => "예민함", _ => "차분함"
+            PlayerPersonality.Sensitive => "예민함", PlayerPersonality.Loyal => "충성심 강함",
+            PlayerPersonality.Diligent => "성실함", PlayerPersonality.Sociable => "사교적",
+            PlayerPersonality.Impulsive => "다혈질", PlayerPersonality.Perfectionist => "완벽주의", _ => "차분함"
         };
 
         public static string RoleLabel(RoleExpectation role) => role switch
@@ -609,12 +612,12 @@ namespace BaseballDynasty
                     var m = Profile(p);
                     if (game.IsFutures)
                     {
-                        if (club.Roster.SecondTeam.Contains(p) && (injuries == null || !injuries.IsUnavailable(p, game.Date))) m.HealthyFarmGames++;
+                        if (club.Roster.SecondTeam.Contains(p) && !PlayerLifeEvents.IsSuspended(p,game.Date) && (injuries == null || !injuries.IsUnavailable(p, game.Date))) m.HealthyFarmGames++;
                     }
                     else
                     {
                         if (runs > allowed) m.Wins++; else if (runs < allowed) m.Losses++;
-                        if (injuries == null || !injuries.IsUnavailable(p, game.Date)) m.HealthyFirstGames++;
+                        if (!PlayerLifeEvents.IsSuspended(p,game.Date) && (injuries == null || !injuries.IsUnavailable(p, game.Date))) m.HealthyFirstGames++;
                     }
                 }
                 foreach (var line in batting)
@@ -667,11 +670,13 @@ namespace BaseballDynasty
                 {
                     var m = Profile(p);
                     bool first = team.Roster.FirstTeam.Contains(p);
-                    bool injured = session.Injuries != null && session.Injuries.IsUnavailable(p, to);
+                    bool injured = PlayerLifeEvents.IsSuspended(p,to) || session.Injuries != null && session.Injuries.IsUnavailable(p, to);
                     bool previousRequest = m.TradeRequest;
                     float oldUnrest = m.Unrest;
-                    float sensitivity = m.Personality == PlayerPersonality.Sensitive ? 1.22f : m.Personality == PlayerPersonality.Calm ? .78f : 1f;
-                    float ambition = m.Personality == PlayerPersonality.Ambitious ? 1.28f : m.Personality == PlayerPersonality.Professional ? .83f : 1f;
+                    float sensitivity = m.Personality == PlayerPersonality.Sensitive || m.Personality == PlayerPersonality.Impulsive ? 1.22f :
+                        m.Personality == PlayerPersonality.Perfectionist ? 1.10f : m.Personality == PlayerPersonality.Calm ? .78f : 1f;
+                    float ambition = m.Personality == PlayerPersonality.Ambitious || m.Personality == PlayerPersonality.Perfectionist ? 1.28f :
+                        m.Personality == PlayerPersonality.Professional || m.Personality == PlayerPersonality.Loyal || m.Personality == PlayerPersonality.Diligent ? .83f : 1f;
 
                     float role = Utilization(p, m, first, out bool sample);
                     float teamForm = m.Wins + m.Losses >= 5 ? (m.Wins - m.Losses) / (float)(m.Wins + m.Losses) : 0f;
@@ -805,7 +810,7 @@ namespace BaseballDynasty
             foreach (var p in RosterManagement.Players(session.Roster).Where(p => !p.Retired && p.DraftEntrySeason <= date.Year && p.ContractYears > 0))
             {
                 var m = Profile(p);
-                m.Morale = Clip(m.Morale + 2.5f + leadership * .035f + (m.Personality == PlayerPersonality.TeamOriented ? 1.5f : 0f), 0f, 100f);
+                m.Morale = Clip(m.Morale + 2.5f + leadership * .035f + (m.Personality == PlayerPersonality.TeamOriented || m.Personality == PlayerPersonality.Sociable ? 1.5f : 0f), 0f, 100f);
                 m.Unrest = Clip(m.Unrest - 1.5f, 0f, 100f);
                 if (m.Unrest < 35f) m.Concern = "";
             }
