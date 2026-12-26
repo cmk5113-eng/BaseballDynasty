@@ -256,6 +256,78 @@ namespace BaseballDynasty
             return true;
         }
 
+        // The September draft precedes the December contract settlement. Make
+        // room before picking, without treating a release as a free cancellation.
+        public int PrepareDraft(GameSession session, DateTime date)
+        {
+            if (session == null || session.Draft.Started || date != DraftMarket.EventDate(session.Draft.ClassYear - 1))
+                return 0;
+            var season = session.League.Seasons.LastOrDefault(s => s.Year == date.Year);
+            var previous = session.League.Seasons.LastOrDefault(s => s.Year == date.Year - 1);
+            var futures = session.League.Futures.Seasons.LastOrDefault(s => s.Year == date.Year);
+            if (season == null || season.GamesPlayed < 200) return 0;
+            int released = 0;
+            foreach (var team in session.League.Clubs.Skip(1))
+            {
+                var club = team.Rival;
+                // Aim for eight picks (ten for rebuilding clubs), not a mandatory cut quota.
+                int target = DraftMarket.DomesticRosterLimit - (club.Strategy == "리빌딩" ? 10 : 8);
+                int needed = Math.Max(0, RosterManagement.DomesticCount(club.Roster) - target);
+                if (needed == 0) continue;
+                float budgetFloor = Reserve + 10f * LeagueEconomy.SalaryIndex(date.Year);
+                bool Available(PlayerData p) => !p.Retired && !MilitaryRules.IsServing(p, date) &&
+                    (session.Injuries == null || !session.Injuries.IsUnavailable(p, date));
+                bool PoorMajor(PlayerData p)
+                {
+                    var rec = season.Record(p);
+                    return p.IsPitcher ? rec == null || rec.Pitching.Outs < 90 || rec.Pitching.ERA > 6f :
+                        rec == null || rec.Batting.PA < 100 || rec.Batting.OPS < .60f;
+                }
+                bool Proven(PlayerData p, LeagueSeason year, bool minor)
+                {
+                    var rec = year?.Record(p);
+                    if (rec == null) return false;
+                    return p.IsPitcher ? rec.Pitching.Outs >= (minor ? 75 : 180) && rec.Pitching.ERA <= 4.5f :
+                        rec.Batting.PA >= (minor ? 100 : 200) && rec.Batting.OPS >= .72f;
+                }
+                bool Candidate(PlayerData p)
+                {
+                    if (p.IsForeignPlayer || !Available(p) || p.Age < 24 || p.ContractYears > 1 ||
+                        p.FACompensationReserved || p.PostingNegotiation ||
+                        (p.DraftEntrySeason > 0 && p.DraftEntrySeason > date.Year - 2) ||
+                        (p.Age <= 26 && (p.PotentialOverall >= 75 || p.PotentialOverall - Estimate(p, club) >= 12f)))
+                        return false;
+                    return PoorMajor(p) && !Proven(p, futures, true) && !Proven(p, previous, false) &&
+                        Estimate(p, club) < (club.Strategy == "리빌딩" ? 69f : 65f);
+                }
+                var candidates = Players(club).Where(Candidate)
+                    .OrderBy(p => Estimate(p, club) + .20f * p.PotentialOverall - .65f * Math.Max(0, p.Age - 26) +
+                        (club.Roster.FirstTeam.Contains(p) ? 8f : 0f)).ToList();
+                foreach (var p in candidates)
+                {
+                    if (needed <= 0) break;
+                    // Count only eligible remaining players for the position/depth floor.
+                    var remaining = Players(club).Where(x => x != p && Available(x)).ToList();
+                    if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 ||
+                        remaining.Count(x => !x.IsPitcher) < 15 ||
+                        remaining.Count(x => Role(x) == Role(p)) < MinRole(Role(p))) continue;
+                    float cost = session.RosterManagement.ReleaseCost(p, date);
+                    if (club.CashEok - cost < budgetFloor) continue;
+                    float lastSalary = p.SalaryEok;
+                    club.CashEok -= cost;
+                    club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p);
+                    p.ContractYears = 0; p.RenewalPendingSeason = 0;
+                    p.FAAnnualOptionEok = 0f; p.AnnualSigningBonusEok = 0f;
+                    p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 드래프트 대비 방출";
+                    session.Tryouts.RegisterReleased(p, lastSalary);
+                    Record(date, team.Id, "드래프트 대비 방출", p.Name + " · " + p.PrimaryPosition +
+                        " / 성적 및 육성 평가 / 계약 정산 " + cost.ToString("0.00") + "억 / 트라이아웃", p);
+                    needed--; released++;
+                }
+            }
+            return released;
+        }
+
         public void RecordRenewal(DateTime date, int clubId, PlayerData player)
         {
             if (clubId <= 0) return;

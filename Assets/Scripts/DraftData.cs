@@ -391,9 +391,10 @@ namespace BaseballDynasty
             Order.Clear(); Order.AddRange(order);
             OrderFromLeagueResults = true;
         }
-        public void Start(DateTime date)
+        public void Start(DateTime date, GameSession session = null)
         {
             if (Started || date != EventDate(ClassYear - 1)) return;
+            session?.Rivals.PrepareDraft(session, date);
             Started = true;
             AutoUntilOwnTurn();
         }
@@ -445,7 +446,7 @@ namespace BaseballDynasty
                                 CareerData.Totals(session.League, father, 0).Played);
                     }
             }
-            if (date == EventDate(ClassYear - 1)) Start(date);
+            if (date == EventDate(ClassYear - 1)) Start(date, session);
             return (expired > 0 ? "\n\n신인 미계약 " + expired + "명 교섭권 만료" : "") +
                 (entrants > 0 || exited > 0 ? "\n\n선수 수급: 신인 시장 유입 " + entrants + "명 / 미계약 활동 종료 " + exited + "명" : "");
         }
@@ -496,7 +497,8 @@ namespace BaseballDynasty
             {
                 var club = CurrentClub;
                 var roster = club.Roster;
-                var c = DomesticCount(roster) >= DomesticRosterLimit || club.CashEok < 0.10f ?
+                int pending = History.Count(p => p.Club == club && p.ClassYear == ClassYear && p.Status == DraftPickStatus.Pending);
+                var c = DomesticCount(roster) + pending >= DomesticRosterLimit || club.CashEok < 0.10f ?
                     null : SelectAI(club, club.Negotiation, false);
                 var pick = Record(c, club);
                 if (c != null)

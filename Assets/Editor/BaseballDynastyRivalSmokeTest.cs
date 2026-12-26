@@ -72,7 +72,47 @@ public static class BaseballDynastyRivalSmokeTest
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV2ForTest(new GameSession()), 2);
         Check(legacy.Rivals != null && legacy.Rivals.Reports.Count == 0 &&
             legacy.Rivals.LastSettledThrough == RivalOperations.MonthStart(legacy.Calendar.CurrentDate), "v2 저장본 변환");
+        VerifyDraftRenewal();
         Debug.Log("Rival operations, market, duplicate prevention and migration smoke tests passed.");
+    }
+
+    private static void VerifyDraftRenewal()
+    {
+        var s = new GameSession();
+        var team = s.League.Clubs[1];
+        var club = team.Rival;
+        var roster = club.Roster;
+        club.CashEok = 300f;
+        club.Strategy = "균형 운영";
+        // Ensure enough low-rated, veteran depth players to fill the domestic limit.
+        while (RosterManagement.DomesticCount(roster) > 56)
+            roster.SecondTeam.Remove(roster.SecondTeam.Last(p => !p.IsForeignPlayer));
+        var youth = new PlayerData { Name = "보호 유망주", Type = PlayerType.Pitcher,
+            PrimaryPosition = "SP", Age = 21, SalaryEok = .4f, ContractYears = 1, PotentialOverall = 90 };
+        roster.AddToSecondTeam(youth);
+        int i = 0;
+        while (RosterManagement.DomesticCount(roster) < DraftMarket.DomesticRosterLimit)
+            roster.AddToSecondTeam(new PlayerData { Name = "전력외 검증" + i++, Type = PlayerType.Pitcher,
+                PrimaryPosition = "SP", Age = 31, SalaryEok = .4f, ContractYears = 1,
+                Stuff = 40, Control = 40, Velocity = 40, Stamina = 40, PotentialOverall = 45 });
+        var owner = RosterManagement.Players(s.Roster).ToArray();
+        var date = DraftMarket.EventDate(s.Draft.ClassYear - 1);
+        var season = s.League.Current;
+        foreach (var game in season.Schedule.Where(g => g.Date < date).Take(200))
+            season.ApplyResult(game);
+        Check(season.GamesPlayed >= 200, "드래프트 평가 표본");
+        s.Draft.Start(date, s);
+        s.Draft.DelegateRemaining(70);
+        var released = s.Rivals.Moves.Where(m => m.ClubId == team.Id && m.Kind == "드래프트 대비 방출").ToList();
+        Check(released.Count == 8, "드래프트 정원 확보");
+        Check(released.All(m => m.Player.ContractYears == 0 && !RosterManagement.Players(roster).Contains(m.Player) &&
+            s.Tryouts.Candidates.Any(c => c.Player == m.Player && c.Source == "구단 방출")), "방출 선수 보존");
+        Check(RosterManagement.Players(roster).Contains(youth), "유망주 보호");
+        Check(s.Draft.History.Count(p => p.Club == club && p.Status == DraftPickStatus.Signed) >= 8 &&
+            RosterManagement.DomesticCount(roster) <= DraftMarket.DomesticRosterLimit, "신인 지명 및 정원 한도");
+        int moves = s.Rivals.Moves.Count;
+        s.Draft.Start(date, s);
+        Check(s.Rivals.Moves.Count == moves && owner.SequenceEqual(RosterManagement.Players(s.Roster)), "중복 방출 및 사용자 구단 보호");
     }
 }
 #endif
