@@ -71,8 +71,57 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyNewsSearchFilters();
         VerifyOwnMatchHonorNews();
         VerifyNewsCheckboxesAndMarkAllRead();
+        VerifyMatchNewsRetention();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
+    private static void VerifyMatchNewsRetention()
+    {
+        var s = new GameSession();
+        var news = s.Newsroom;
+        var now = s.Calendar.CurrentDate;
+        var cutoff = now.AddYears(-1);
+        var game = s.League.Current.Schedule.First(g => g.Involves(0));
+        var player = s.Roster.FirstTeam.First();
+        var expired = new[]
+        {
+            news.Publish(cutoff, NewsCategory.League, "최근 1경기 1승 0패 0무", "", 0, game: game),
+            news.Publish(cutoff.AddDays(-1), NewsCategory.Club, "퓨처스리그 경기 보고", "", 0, true, true),
+            news.Publish(cutoff, NewsCategory.League, "수훈선수 인터뷰 · " + player.Name, "", 0, game: game, player: player),
+            news.Publish(cutoff.AddMonths(-2), NewsCategory.League, "수훈선수 인터뷰 · 상대 선수", "", 1, game: game)
+        };
+        expired[0].Read = true;
+        var recent = news.Publish(cutoff.AddDays(1), NewsCategory.League, "최근 1경기 1승 0패 0무", "", 0, game: game);
+        var retained = new[]
+        {
+            news.Publish(cutoff, NewsCategory.League, "통산 500안타 기록 달성", "", 0, game: game, player: player),
+            news.Publish(cutoff, NewsCategory.League, "올스타 선정 인터뷰 · " + player.Name, "", 0, player: player),
+            news.Publish(cutoff, NewsCategory.League, "5월 MVP · " + player.Name, "", 0, player: player),
+            news.Publish(cutoff, NewsCategory.League, "포스트시즌 결과", "", 0),
+            news.Publish(cutoff, NewsCategory.League, "한국시리즈 우승", "", 0),
+            news.Publish(cutoff, NewsCategory.Market, "FA 계약", "", 0),
+            news.Publish(cutoff, NewsCategory.Club, "시즌 첫 홈경기 매진", "", 0, game: game),
+            news.Publish(cutoff, NewsCategory.Event, "경기 부진 대응", "", 0, true, true)
+        };
+        var response = retained[retained.Length - 1];
+        response.DecisionId = 99;
+        news.Decisions.Add(new NewsDecision { Id = 99, ArticleId = response.Id, Kind = NewsDecisionKind.Results,
+            Issued = cutoff, Deadline = cutoff.AddDays(30), Selected = -2, Resolved = cutoff.AddDays(31) });
+        // At the day before the anniversary, only strictly older stories expire.
+        Check(news.PruneExpiredMatchNews(now.AddDays(-1)) == 2 &&
+            news.Articles.Contains(expired[0]) && news.Articles.Contains(expired[2]), "경기 뉴스 삭제 날짜 경계");
+        news.Synchronize(s, now);
+        Check(expired.All(a => !news.Articles.Contains(a)) && news.Articles.Contains(recent) &&
+            retained.All(a => news.Articles.Contains(a)), "1년 경과 경기결과 및 수훈 인터뷰만 삭제");
+        Check(s.League.Current.Schedule.Contains(game) && retained[0].Game == game, "경기 및 선수 기록 보존");
+        int count = news.Articles.Count;
+        news.Synchronize(s, now);
+        Check(news.Articles.Count == count, "뉴스 재동기화 및 삭제 중복 방지");
+        var loaded = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(expired.All(a => !loaded.Newsroom.Articles.Any(x => x.Id == a.Id)) &&
+            retained.All(a => loaded.Newsroom.Articles.Any(x => x.Id == a.Id)) &&
+            loaded.Newsroom.Articles.Any(a => a.Id == recent.Id), "삭제된 뉴스의 저장 및 불러오기");
+    }
+
     private static void VerifyFeatureArticles()
     {
         var s = new GameSession { ClubName = "기획기사 테스트 구단" };

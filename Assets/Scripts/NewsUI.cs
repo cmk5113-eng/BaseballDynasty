@@ -88,6 +88,19 @@ namespace BaseballDynasty
             return NewsFeedTopic.ClubEvents;
         }
 
+        // Match retention uses the same classification as the visible feed.
+        // Avoid the full classifier for older articles that cannot be in either group.
+        public static bool IsShortLivedMatchNews(NewsArticle article)
+        {
+            if (article == null || article.DecisionId > 0) return false;
+            string h = article.Headline ?? "";
+            if (article.Game == null && !h.Contains("수훈선수") && !h.Contains("경기") &&
+                !h.Contains("라이벌 열전") && !h.Contains("연승") && !h.Contains("연패") && !h.Contains("끝내기"))
+                return false;
+            var topic = Topic(article);
+            return topic == NewsFeedTopic.Games || topic == NewsFeedTopic.MatchHonors;
+        }
+
         public static bool MatchesTopic(NewsArticle article, NewsFeedTopic primary, NewsFeedTopic requested) =>
             requested == NewsFeedTopic.All || requested == primary ||
             (IsDigest(article) && DigestContains(article, requested));
@@ -153,12 +166,13 @@ namespace BaseballDynasty
         private bool _newsOwnOnly, _newsUnreadOnly, _newsImportantOnly, _newsOldestFirst;
         private string _newsSearch = "", _newsPeriod = "";
         private int _newsYear, _newsMonth, _newsDay;
-        private readonly Dictionary<NewsArticle, NewsFeedTopic> _newsTopicCache = new();
+        // Cache only numeric IDs, never keep deleted news objects alive.
+        private readonly Dictionary<int, NewsFeedTopic> _newsTopicCache = new();
 
         private NewsFeedTopic CachedNewsTopic(NewsArticle article)
         {
-            if (!_newsTopicCache.TryGetValue(article, out var topic))
-                _newsTopicCache[article] = topic = NewsFeedQuery.Topic(article);
+            if (!_newsTopicCache.TryGetValue(article.Id, out var topic))
+                _newsTopicCache[article.Id] = topic = NewsFeedQuery.Topic(article);
             return topic;
         }
 
@@ -239,6 +253,7 @@ namespace BaseballDynasty
         private void DrawNewsFeed(Transform parent)
         {
             var newsroom = _session.Newsroom;
+            if (_newsTopicCache.Count > newsroom.Articles.Count + 256) _newsTopicCache.Clear();
             var search = RuntimeUI.Input(parent, "선수명 / 구단명 / 기사 내용", new Vector2(.04f,.812f),new Vector2(.59f,.88f),Vector2.zero,Vector2.zero);
             search.text = _newsSearch;
             var period = RuntimeUI.Input(parent, "기간 (2030-01)", new Vector2(.60f,.812f),new Vector2(.795f,.88f),Vector2.zero,Vector2.zero);

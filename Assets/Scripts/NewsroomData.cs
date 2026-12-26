@@ -52,7 +52,7 @@ namespace BaseballDynasty
 
         public NewsDecision Pending => Decisions.LastOrDefault(d => d.Pending);
         private const string MatchHonorHeadlinePrefix = "수훈선수 인터뷰 · ";
-        // Keep pre-update news in the save, but do not surface other clubs' individual game interviews.
+        // Hide other clubs' pre-update game interviews until their normal retention period expires.
         public IEnumerable<NewsArticle> FeedArticles => Articles.Where(a =>
             a.ClubId == 0 || !(a.Headline ?? "").StartsWith(MatchHonorHeadlinePrefix, StringComparison.Ordinal));
         public int UnreadCount => FeedArticles.Count(a => !a.Read);
@@ -67,6 +67,15 @@ namespace BaseballDynasty
             }
             return changed;
         }
+        // Remove only news entries, not the linked games, player records or deduplication keys.
+        // Use the game calendar, not device time; the anniversary itself is the cutoff.
+        public int PruneExpiredMatchNews(DateTime date)
+        {
+            if (date.Year <= 1) return 0;
+            DateTime cutoff = date.Date.AddYears(-1);
+            return Articles.RemoveAll(a => a.Date <= cutoff && NewsFeedQuery.IsShortLivedMatchNews(a));
+        }
+
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
         public static string ApprovalLabel(float value) => value >= 78 ? "매우 호의적" : value >= 64 ? "호의적" : value >= 46 ? "중립" : value >= 32 ? "비판적" : "여론 악화";
         public static string CategoryLabel(NewsCategory category) => category switch
@@ -305,6 +314,7 @@ namespace BaseballDynasty
                     string.Join("\n", ownPicks.Take(11).Select(p => p.Round + "R " + p.Prospect.Player.Name + " · " + p.StatusLabel)), 0);
             if (s.Draft.Complete && _keys.Add("draft:" + s.Draft.ClassYear))
                 Publish(date, NewsCategory.Market, s.Draft.ClassYear + " 신인 드래프트 종료", "전체 " + s.Draft.PicksMade + "개 순번 지명 처리 완료. 우리 구단 계약 상태는 신인 시장에서 확인할 수 있습니다.", -1, true);
+            PruneExpiredMatchNews(date);
         }
 
         private static IEnumerable<BallGame> Games(GameSession s, DateTime from, DateTime to)
@@ -407,6 +417,11 @@ namespace BaseballDynasty
                 }
                 TryIssue(s, from, date, decisionReport);
             }
+            // Normally Synchronize already covered this cutoff. If the caller
+            // advanced a full year (or more) in one turn, new backdated reports
+            // may also need pruning.
+            if (date.Year > 1 && from.Date <= date.Date.AddYears(-1))
+                PruneExpiredMatchNews(date);
             return Pending == null ? "" : "\n\n홍보실: 대응할 이슈 1건 · 홈 뉴스 피드에서 확인 (" + Pending.Deadline.ToString("M/d") + "까지)";
         }
 
