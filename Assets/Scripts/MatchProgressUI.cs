@@ -117,7 +117,10 @@ namespace BaseballDynasty
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             long beforeSaveMs = timer.ElapsedMilliseconds;
 #endif
+            var saveClock = System.Diagnostics.Stopwatch.StartNew();
             string saveMessage = QueueNormalProgressAutoSave(important);
+            saveClock.Stop();
+            saveMessage += "\n\n" + turn.Timing.Describe(saveClock.ElapsedMilliseconds);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             Debug.Log("[NormalProgress] turn " + simulationMs + " ms; new matches " +
                 (beforeSaveMs - simulationMs) + " ms; checkpoint " + (timer.ElapsedMilliseconds - beforeSaveMs) +
@@ -335,6 +338,7 @@ namespace BaseballDynasty
             var fill = RuntimeUI.Panel(track.transform, "QuickFill", _green, Vector2.zero, new Vector2(0, 1), Vector2.zero, Vector2.zero);
             var stop = ProgressButton(dialog.transform, "여기서 중단", _panel2, .56f, .08f, .93f, .24f, () => _cancelQuick = true);
             int months = 0;
+            var timing = new ProgressTiming();
             Exception error = null;
             void UpdateProgress()
             {
@@ -353,6 +357,7 @@ namespace BaseballDynasty
                 {
                     var turn = SeasonTurnRunner.Advance(_session, SeasonTurnRunner.NextQuickStep(_session, target));
                     months += turn.SettledMonths;
+                    timing.Add(turn.Timing);
                 }
                 catch (Exception ex) { error = ex; Debug.LogException(ex); break; }
                 UpdateProgress();
@@ -367,7 +372,10 @@ namespace BaseballDynasty
                 yield break;
             }
             var end = _session.Calendar.CurrentDate;
+            var saveClock = System.Diagnostics.Stopwatch.StartNew();
             string saveMessage = end > start ? AutoSaveReport() : "";
+            saveClock.Stop();
+            saveMessage += "\n\n" + timing.Describe(saveClock.ElapsedMilliseconds);
             if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(saveMessage); yield break; }
             var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
             int wins = played.Count(g => g.ResultFor(0) > 0), losses = played.Count(g => g.ResultFor(0) < 0);

@@ -93,6 +93,15 @@ public static class BaseballDynastySaveFileIntegrityTest
             Check(File.ReadAllBytes(backupPath).SequenceEqual(backupBytes), "Preserve backup after payload corruption");
             Check(Directory.GetFiles(directory, "slot1.bdsv.damaged-*").Length == 2, "Quarantine both damaged files");
             byte[] goodCurrent = File.ReadAllBytes(current);
+            // A valid file written under another path must be fully validated before
+            // rotation, not trusted just because its payload was seen elsewhere.
+            string cold = Path.Combine(directory, "slot2.bdsv");
+            File.Copy(current, cold);
+            s.ClubName = "Integrity E";
+            Check(GameSaveStore.TrySaveForTest(directory, 2, s, out error), "Rotate unknown valid file: " + error);
+            Check(File.ReadAllBytes(cold + ".bak").SequenceEqual(goodCurrent), "Unknown valid file becomes backup");
+            Check(GameSaveStore.TryLoadForTest(directory, 2, true, out var coldBackup, out error) &&
+                coldBackup.ClubName == "Integrity D", "Load cold-path backup: " + error);
             s.Finance.CashEok = float.NaN;
             Check(!GameSaveStore.TrySaveForTest(directory, 1, s, out _), "Reject invalid cash");
             Check(File.ReadAllBytes(current).SequenceEqual(goodCurrent) && File.ReadAllBytes(backupPath).SequenceEqual(backupBytes), "Failed save preserves files");

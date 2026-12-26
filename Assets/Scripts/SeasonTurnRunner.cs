@@ -4,6 +4,24 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
+    // Runtime diagnostics only; never added to GameSession or its save layout.
+    public sealed class ProgressTiming
+    {
+        public long PreparationMs, LeagueMs, ManagementMs, NewsMs;
+        public void Add(ProgressTiming other)
+        {
+            if (other == null) return;
+            PreparationMs += other.PreparationMs; LeagueMs += other.LeagueMs;
+            ManagementMs += other.ManagementMs; NewsMs += other.NewsMs;
+        }
+        public string Describe(long saveMs) =>
+            "처리 시간 (초) · 준비 " + (PreparationMs / 1000d).ToString("0.00") +
+            " / 경기·의료 " + (LeagueMs / 1000d).ToString("0.00") +
+            " / 운영 " + (ManagementMs / 1000d).ToString("0.00") +
+            " / 뉴스·후처리 " + (NewsMs / 1000d).ToString("0.00") +
+            " / 저장 " + (saveMs / 1000d).ToString("0.00");
+    }
+
     // A turn result is transient: no new persistent fields or save-format changes.
     public sealed class SeasonTurnResult
     {
@@ -22,6 +40,7 @@ namespace BaseballDynasty
         public string BoardSummary;
         public string DelegationSummary;
         public string InternationalSummary;
+        public ProgressTiming Timing;
     }
 
     public static class SeasonTurnRunner
@@ -68,6 +87,8 @@ namespace BaseballDynasty
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
             if(target.Date<=previousDate)throw new ArgumentOutOfRangeException(nameof(target));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var timing = new ProgressTiming();
             s.Overseas.Prepare(s,previousDate);
             var scheduled = s.Calendar.GetNextTurn();
             var overseasBoundary=s.Overseas.NextBoundary(previousDate);
@@ -82,7 +103,9 @@ namespace BaseballDynasty
             s.Clubhouse.CaptureRosters(s, previousDate);
             var milestone = s.Calendar.AdvanceThrough(planned.Date);
             bool finalTurn = DynastyEnding.IsComplete(s);
+            timing.PreparationMs = clock.ElapsedMilliseconds;
             var leagueReport = s.League.Advance(previousDate, milestone.Date, !finalTurn);
+            timing.LeagueMs = clock.ElapsedMilliseconds - timing.PreparationMs;
             var optionReminder = new DateTime(milestone.Date.Year,11,20);
             if(previousDate<optionReminder && milestone.Date>=optionReminder)
             {
@@ -117,6 +140,7 @@ namespace BaseballDynasty
             string rivalSummary = finalTurn ? "" : s.Rivals.Advance(s, milestone.Date);
             s.RosterManagement.ReviewAll(milestone.Date);
             s.Clubhouse.CaptureRosters(s, milestone.Date);
+            timing.ManagementMs = clock.ElapsedMilliseconds - timing.PreparationMs - timing.LeagueMs;
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date, !finalTurn);
             string delegationSummary = finalTurn ? "" : s.Delegation.Advance(s);
@@ -144,9 +168,11 @@ namespace BaseballDynasty
                 NewsSummary = newsSummary,
                 BoardSummary = boardSummary,
                 DelegationSummary = delegationSummary,
-                InternationalSummary = internationalSummary + militarySummary
+                InternationalSummary = internationalSummary + militarySummary,
+                Timing = timing
             };
             TutorialTrigger.AfterTurn(s, result);
+            timing.NewsMs = clock.ElapsedMilliseconds - timing.PreparationMs - timing.LeagueMs - timing.ManagementMs;
             return result;
         }
     }

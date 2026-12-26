@@ -192,6 +192,14 @@ namespace BaseballDynasty
             public void Value(Type declared, object value, int depth)
             {
                 if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
+                // Most historical box-score fields are simple scalars. Avoid
+                // asking reflection about nullable/generic types for every one.
+                if (declared == typeof(int)) { _writer.Write((int)value); return; }
+                if (declared == typeof(float)) { _writer.Write((float)value); return; }
+                if (declared == typeof(bool)) { _writer.Write((bool)value); return; }
+                if (declared == typeof(string)) { WriteText(_writer, (string)value); return; }
+                if (declared == typeof(DateTime)) { _writer.Write(((DateTime)value).ToBinary()); return; }
+                if (declared == typeof(long)) { _writer.Write((long)value); return; }
                 Type nullable = Nullable.GetUnderlyingType(declared);
                 if (nullable != null)
                 {
@@ -213,14 +221,16 @@ namespace BaseballDynasty
                     var array = (Array)value;
                     if (array.Rank != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
                     WriteCount(_writer, array.Length);
-                    foreach (var item in array) Value(type.GetElementType(), item, depth + 1);
+                    var element = type.GetElementType();
+                    foreach (var item in array) Value(element, item, depth + 1);
                     return;
                 }
                 if (Generic(type, typeof(List<>)))
                 {
                     var list = (IList)value;
                     WriteCount(_writer, list.Count);
-                    foreach (var item in list) Value(type.GetGenericArguments()[0], item, depth + 1);
+                    var element = type.GetGenericArguments()[0];
+                    foreach (var item in list) Value(element, item, depth + 1);
                     return;
                 }
                 if (Generic(type, typeof(Dictionary<,>)))
@@ -236,7 +246,8 @@ namespace BaseballDynasty
                 {
                     int count = (int)type.GetProperty("Count").GetValue(value);
                     WriteCount(_writer, count);
-                    foreach (var item in (IEnumerable)value) Value(type.GetGenericArguments()[0], item, depth + 1);
+                    var element = type.GetGenericArguments()[0];
+                    foreach (var item in (IEnumerable)value) Value(element, item, depth + 1);
                     return;
                 }
                 NeedModel(type); ObjectFields(type, value, depth);
@@ -287,6 +298,12 @@ namespace BaseballDynasty
             public object Value(Type declared, int depth)
             {
                 if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
+                if (declared == typeof(int)) return _reader.ReadInt32();
+                if (declared == typeof(float)) return _reader.ReadSingle();
+                if (declared == typeof(bool)) return _reader.ReadBoolean();
+                if (declared == typeof(string)) return ReadText(_reader);
+                if (declared == typeof(DateTime)) return DateTime.FromBinary(_reader.ReadInt64());
+                if (declared == typeof(long)) return _reader.ReadInt64();
                 Type nullable = Nullable.GetUnderlyingType(declared);
                 if (nullable != null) return _reader.ReadBoolean() ? Value(nullable, depth + 1) : null;
                 Type type = Concrete(declared);
@@ -315,7 +332,8 @@ namespace BaseballDynasty
                 {
                     int count = Count(_reader);
                     var list = (IList)Register(Activator.CreateInstance(type));
-                    for (int i = 0; i < count; i++) list.Add(Value(type.GetGenericArguments()[0], depth + 1));
+                    var element = type.GetGenericArguments()[0];
+                    for (int i = 0; i < count; i++) list.Add(Value(element, depth + 1));
                     return list;
                 }
                 if (Generic(type, typeof(Dictionary<,>)))

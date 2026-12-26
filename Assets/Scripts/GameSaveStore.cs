@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -28,6 +29,34 @@ namespace BaseballDynasty
         private const int MaxPayload = 256 * 1024 * 1024;
         private const int DigestSize = 32;
         private static readonly UTF8Encoding Encoding = new UTF8Encoding(false, true);
+        // A file already written successfully by this process (validated model +
+        // checked encoder), or fully decoded by ReadSlot, need not be decoded
+        // again merely to make a backup. Re-read and hash its actual bytes.
+        private sealed class KnownSave
+        {
+            public SaveSlotInfo Header;
+            public byte[] Digest;
+            public int Length;
+        }
+        private static readonly Dictionary<string, KnownSave> KnownSaves = new(StringComparer.Ordinal);
+
+        private static void RememberSave(string path, SaveSlotInfo header, byte[] digest, int length)
+        {
+            // Bounded cache: only a small fingerprint, never a save graph or a payload.
+            if (KnownSaves.Count >= 32 && !KnownSaves.ContainsKey(path)) KnownSaves.Clear();
+            KnownSaves[path] = new KnownSave { Header = header, Digest = digest, Length = length };
+        }
+
+        private static bool MatchesKnownSave(string path, SaveSlotInfo header, byte[] digest, int length)
+        {
+            if (!KnownSaves.TryGetValue(path, out var known)) return false;
+            var prior = known.Header;
+            return known.Length == length && known.Digest.SequenceEqual(digest) &&
+                prior.Version == header.Version && prior.ClubName == header.ClubName &&
+                prior.OwnerName == header.OwnerName && prior.Difficulty == header.Difficulty &&
+                prior.GameDate.ToBinary() == header.GameDate.ToBinary() &&
+                prior.SavedUtc.ToBinary() == header.SavedUtc.ToBinary() && prior.CashEok.Equals(header.CashEok);
+        }
         public static string DirectoryPath => Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Saves");
 
         // 슬롯 번호만 경로에 허용한다. 구단명이나 외부 파일 경로를 사용하지 않는다.
@@ -200,15 +229,24 @@ namespace BaseballDynasty
             return session;
         }
 
-        private static void WriteHeader(BinaryWriter writer, GameSession session)
+        private static SaveSlotInfo WriteHeader(BinaryWriter writer, GameSession session)
         {
-            writer.Write(Magic); writer.Write(FormatVersion);
-            SessionGraph.WriteText(writer, session.ClubName);
-            SessionGraph.WriteText(writer, session.OwnerName);
-            SessionGraph.WriteText(writer, session.Difficulty);
-            writer.Write(session.Calendar.CurrentDate.ToBinary());
-            writer.Write(DateTime.UtcNow.ToBinary());
-            writer.Write(session.Finance.CashEok);
+            // Snapshot the exact header written, including the timestamp; do not
+            // retain the live session or rely on filesystem modification times.
+            var info = new SaveSlotInfo
+            {
+                Version = FormatVersion, ClubName = session.ClubName, OwnerName = session.OwnerName,
+                Difficulty = session.Difficulty, GameDate = session.Calendar.CurrentDate,
+                SavedUtc = DateTime.UtcNow, CashEok = session.Finance.CashEok
+            };
+            writer.Write(Magic); writer.Write(info.Version);
+            SessionGraph.WriteText(writer, info.ClubName);
+            SessionGraph.WriteText(writer, info.OwnerName);
+            SessionGraph.WriteText(writer, info.Difficulty);
+            writer.Write(info.GameDate.ToBinary());
+            writer.Write(info.SavedUtc.ToBinary());
+            writer.Write(info.CashEok);
+            return info;
         }
         private static void ReadHeader(BinaryReader reader, SaveSlotInfo slot)
         {
@@ -242,12 +280,20 @@ namespace BaseballDynasty
             return info;
         }
 
-        // A correct payload digest alone is not sufficient: a damaged header can still make a
-        // save unloadable. Verify the complete file before allowing it to replace a good backup.
+        // Always verify length, header and SHA-256 from disk. Only a byte-identical
+        // known save can bypass the expensive graph reconstruction. An unknown or
+        // modified header/payload must still pass the original full load validation.
         private static bool PayloadIntact(string path, int slot)
         {
-            try { ReadSlot(path, slot, false); return true; }
-            catch (Exception) { return false; }
+            try
+            {
+                byte[] payload = ReadCheckedPayload(path, slot, false, out var info, out var digest);
+                if (MatchesKnownSave(path, info, digest, payload.Length)) return true;
+                DecodeCheckedPayload(payload, info);
+                RememberSave(path, info, digest, payload.Length);
+                return true;
+            }
+            catch (Exception) { KnownSaves.Remove(path); return false; }
         }
 
         private static void CommitFile(string temporary, string destination, string backup)
@@ -300,10 +346,11 @@ namespace BaseballDynasty
                 using (var sha = SHA256.Create()) digest = sha.ComputeHash(payload);
                 Directory.CreateDirectory(directory);
                 temp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
+                SaveSlotInfo writtenHeader;
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new BinaryWriter(stream, Encoding, true))
                 {
-                    WriteHeader(writer, session);
+                    writtenHeader = WriteHeader(writer, session);
                     writer.Write(payload.Length); writer.Write(digest); writer.Write(payload);
                     writer.Flush(); stream.Flush(true);
                 }
@@ -312,6 +359,10 @@ namespace BaseballDynasty
                 if (File.Exists(destination) && !PayloadIntact(destination, slot))
                     backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
                 CommitFile(temp, destination, backup);
+                RememberSave(destination, writtenHeader, digest, payload.Length);
+                // The backup was replaced (or a damaged file quarantined). Any
+                // previously cached identity for the backup path is now stale.
+                KnownSaves.Remove(backup);
                 return true;
             }
             catch (Exception error) { reason = error.Message; return false; }
@@ -321,24 +372,35 @@ namespace BaseballDynasty
                     try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { /* 기존 저장은 건드리지 않는다. */ }
             }
         }
-        private static GameSession ReadSlot(string path, int slot, bool backup)
+        private static byte[] ReadCheckedPayload(string path, int slot, bool backup, out SaveSlotInfo info, out byte[] digest)
         {
-            var info = new SaveSlotInfo { Slot = slot, Backup = backup };
+            info = new SaveSlotInfo { Slot = slot, Backup = backup };
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var reader = new BinaryReader(stream, Encoding, true);
             ReadHeader(reader, info);
             int size = reader.ReadInt32();
             if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
                 throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
-            byte[] digest = reader.ReadBytes(DigestSize);
+            digest = reader.ReadBytes(DigestSize);
             byte[] payload = reader.ReadBytes(size);
             if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
             using (var sha = SHA256.Create())
                 if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
+            return payload;
+        }
+        private static GameSession DecodeCheckedPayload(byte[] payload, SaveSlotInfo info)
+        {
             var loaded = Decode(payload, info.Version);
             if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
                 loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
                 throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
+            return loaded;
+        }
+        private static GameSession ReadSlot(string path, int slot, bool backup)
+        {
+            byte[] payload = ReadCheckedPayload(path, slot, backup, out var info, out var digest);
+            var loaded = DecodeCheckedPayload(payload, info);
+            RememberSave(path, info, digest, payload.Length);
             return loaded;
         }
 

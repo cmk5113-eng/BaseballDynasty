@@ -69,6 +69,14 @@ public static class BaseballDynastyProgressSmokeTest
         Check(SeasonTurnRunner.NextQuickStep(s, target) == target, "same normal and quick boundary");
         var played = SeasonTurnRunner.Advance(s, target);
         Check(played.LeagueReport.OwnGames == 1 && game.Played && s.Calendar.CurrentDate == target, "one own game recorded");
+        var timing = new ProgressTiming();
+        timing.Add(first.Timing);
+        timing.Add(played.Timing);
+        Check(timing.PreparationMs == first.Timing.PreparationMs + played.Timing.PreparationMs &&
+            timing.LeagueMs == first.Timing.LeagueMs + played.Timing.LeagueMs &&
+            timing.ManagementMs == first.Timing.ManagementMs + played.Timing.ManagementMs &&
+            timing.NewsMs == first.Timing.NewsMs + played.Timing.NewsMs &&
+            !string.IsNullOrEmpty(timing.Describe(0)), "Progress timings aggregate without changing game state");
         int total = s.League.Current.GamesPlayed;
         var actual = new MatchReplay(game); actual.Next(); actual.Finish();
         Check(s.League.Current.GamesPlayed == total && actual.Score(false) == game.AwayRuns && actual.Score(true) == game.HomeRuns, "replay never changes league results");
