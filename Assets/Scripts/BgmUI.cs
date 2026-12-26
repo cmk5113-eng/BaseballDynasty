@@ -114,7 +114,7 @@ namespace BaseballDynasty
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) FlushRecruitmentOnApplicationExit();
+            if (paused) FlushPendingOnApplicationExit();
             _audioApplicationPaused = paused;
             if (_retirementMusicActive)
             {

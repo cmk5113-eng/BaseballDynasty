@@ -149,10 +149,6 @@ namespace BaseballDynasty
                 Debug.LogWarning("Pending autosave failed: " + error);
         }
 
-        private void OnApplicationPause(bool paused)
-        {
-            if (paused) FlushPendingOnApplicationExit();
-        }
         private void OnApplicationQuit() => FlushPendingOnApplicationExit();
 
         private void ResetSessionNavigation()
