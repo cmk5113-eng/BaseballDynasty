@@ -47,6 +47,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Rival", BaseballDynastyRivalSmokeTest.Run),
             ("Rivalry", BaseballDynastyRivalrySmokeTest.Run),
             ("Rookie", BaseballDynastyRookieSmokeTest.Run),
+            ("Draft Combine", BaseballDynastyDraftCombineSmokeTest.Run),
             ("Salary", BaseballDynastySalarySmokeTest.Run),
             ("Save", BaseballDynastySaveSmokeTest.Run),
             ("Scouting", BaseballDynastyScoutingSmokeTest.Run),

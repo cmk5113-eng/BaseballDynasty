@@ -50,6 +50,11 @@ namespace BaseballDynasty
 
         private void DrawScoutStars(Transform parent, int tier, float left, float bottom, float right, float top)
         {
+            if(tier<=0)
+            {
+                TradeLabel(parent,"비공개",17,_muted,left,bottom,right,top);
+                return;
+            }
             float width = (right - left) / 5f;
             var sprite = ScoutStarSprite();
             for (int i = 0; i < 5; i++)
@@ -153,10 +158,19 @@ namespace BaseballDynasty
                 case 2: sorted = ByNumber(targets, t => t.Player.Age, _searchDescending); break;
                 case 3: sorted = ByText(targets, t => t.Player.PrimaryPosition, _searchDescending); break;
                 case 4: sorted = ByNumber(targets, t => ScoutingStars.Get(_session, t.Player, quality).Current, _searchDescending); break;
-                case 5: sorted = ByNumber(targets, t => ScoutingStars.Get(_session, t.Player, quality).Potential, _searchDescending); break;
-                case 6: sorted = ByNumber(targets, t => _session.Scouting.Latest(t.Player)?.Depth ?? 0, _searchDescending); break;
-                case 7: sorted = ByNumber(targets, t => _session.Scouting.Latest(t.Player)?.Confidence == "높음" ? 3 :
-                    _session.Scouting.Latest(t.Player)?.Confidence == "보통" ? 2 : _session.Scouting.Latest(t.Player) != null ? 1 : 0, _searchDescending); break;
+                case 5:
+                    // No hidden rank can be inferred by sorting draft prospects.
+                    sorted = ByNumber(targets, t => _session.Draft.UncontractedProspect(t.Player)!=null ?
+                        (double?)null : ScoutingStars.Get(_session, t.Player, quality).Potential, _searchDescending); break;
+                case 6: sorted = ByNumber(targets, t => _session.Draft.UncontractedProspect(t.Player)?.ObservationLevel ??
+                    _session.Scouting.Latest(t.Player)?.Depth ?? 0, _searchDescending); break;
+                case 7: sorted = ByNumber(targets, t =>
+                    {
+                        var prospect=_session.Draft.UncontractedProspect(t.Player);
+                        string confidence=prospect==null?_session.Scouting.Latest(t.Player)?.Confidence:
+                            _session.Draft.Confidence(prospect,quality);
+                        return confidence=="높음"?3:confidence=="보통"?2:confidence=="낮음"?1:0;
+                    }, _searchDescending); break;
                 default: sorted = ByText(targets, t => t.Player.Name, _searchDescending); break;
             }
             return sorted.ToList();

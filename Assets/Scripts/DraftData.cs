@@ -12,6 +12,7 @@ namespace BaseballDynasty
         public int PublicRank;
         public int ScoutSeed;
         public int ObservationLevel;
+        public DraftCombineReport Combine;
         public string Education => Player.IsCollegeGraduate ? "대학" : "고교";
     }
 
@@ -304,10 +305,13 @@ namespace BaseballDynasty
                     Player = p, School = isCollege ? college[rng.Next(college.Length)] : high[rng.Next(high.Length)],
                     AmateurStats = stats, ScoutSeed = rng.Next(1, int.MaxValue)
                 };
+                prospect.Combine = DraftCombine.Generate(prospect,year-1);
                 Prospects.Add(prospect);
-                // Public rankings combine performance and noisy independent upside reports.
-                float perceivedCeiling = p.PotentialOverall + rng.Next(-15, 16);
-                publicScores[prospect] = apparent * 0.56f + perceivedCeiling * 0.44f + rng.Next(-6, 7);
+                // Rankings use noisy present-day evidence only. Keep the same
+                // talent-generation RNG consumption for the subsequent prospects.
+                float observation = Ability(p) + rng.Next(-15, 16);
+                publicScores[prospect] = apparent * .56f + observation * .32f +
+                    DraftCombine.AthleticSignal(prospect.Combine) * .12f + rng.Next(-6, 7);
             }
             Prospects.Sort((a, b) => publicScores[b].CompareTo(publicScores[a]));
             for (int i = 0; i < Prospects.Count; i++) Prospects[i].PublicRank = i + 1;
@@ -324,7 +328,7 @@ namespace BaseballDynasty
         public string RemainingClassReport(int evaluation)
         {
             if (Prospects.Count == 0) return "잔여 유망주가 없습니다.";
-            var grades = Prospects.GroupBy(c => StarRating(c, evaluation).Potential)
+            var grades = Prospects.GroupBy(c => StarRating(c, evaluation).Current)
                 .ToDictionary(g => g.Key, g => g.Count());
             var positions = Prospects.GroupBy(c => c.Player.PrimaryPosition)
                 .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
@@ -336,10 +340,10 @@ namespace BaseballDynasty
                 "야구인 2세 " + Prospects.Count(c => c.Player.LegacyFather != null) + "명\n" +
                 "투수 " + pitchers + "명 / 야수 " + (Prospects.Count - pitchers) + "명\n" +
                 "고교 " + (Prospects.Count - college) + "명 / 대학 " + college + "명\n\n" +
-                "잠재력 추정 등급\n" + string.Join("  ", Enumerable.Range(1, 10).Reverse()
+                "현재 기량 추정 등급\n" + string.Join("  ", Enumerable.Range(1, 10).Reverse()
                     .Select(g => ScoutingStars.Label(g) + "별 " + (grades.TryGetValue(g, out int n) ? n : 0) + "명")) +
                 "\n\n포지션별 잔여 인원\n" + string.Join("  ", positions) +
-                "\n\n스카우트 추정치이며 실제 잠재력과 다를 수 있습니다.";
+                "\n\n현재 기량의 추정치입니다. 잠재력은 지명 및 계약 전에는 공개하지 않습니다.";
         }
 
         private static int Estimate(DraftProspect c, float actual, int evaluation, int slot, int observation)
@@ -353,11 +357,10 @@ namespace BaseballDynasty
         public ScoutStarRating StarRating(DraftProspect c, int evaluation)
         {
             int current = Estimate(c, Ability(c.Player), evaluation, 0, c.ObservationLevel);
-            int potential = Math.Max(current, Estimate(c, c.Player.PotentialOverall, evaluation, 1, c.ObservationLevel));
-            return new ScoutStarRating(ScoutingStars.Tier(current), ScoutingStars.Tier(potential));
+            return new ScoutStarRating(ScoutingStars.Tier(current), 0);
         }
         public string CurrentGrade(DraftProspect c, int evaluation) => ScoutingStars.GradeLabel(StarRating(c, evaluation).Current);
-        public string PotentialGrade(DraftProspect c, int evaluation) => ScoutingStars.GradeLabel(StarRating(c, evaluation).Potential);
+        public string PotentialGrade(DraftProspect c, int evaluation) => "비공개";
         public string Confidence(DraftProspect c, int evaluation)
         {
             int value = evaluation + c.ObservationLevel * 12;
@@ -371,10 +374,43 @@ namespace BaseballDynasty
             return string.Join("   ", labels.Select((label, i) => label + " " + p.GetGrade(Estimate(c, stats[i], evaluation, 3 + i, c.ObservationLevel))));
         }
 
+        // Current market and outstanding signing rights. A signed rookie is
+        // evaluated normally in the professional roster; never scan all historic
+        // classes for every player in the league search.
+        public IEnumerable<DraftProspect> PendingProspects()
+        {
+            for(int i=History.Count-1;i>=0;i--)
+            {
+                var pick=History[i];
+                if(pick.ClassYear<ClassYear-1)yield break;
+                if(pick.Status==DraftPickStatus.Pending&&pick.Prospect!=null)yield return pick.Prospect;
+            }
+        }
+        public DraftProspect UncontractedProspect(PlayerData p)
+        {
+            if(p==null||p.Retired||p.IsForeignPlayer||p.DraftOverall>0||p.Age>25)return null;
+            return Prospects.FirstOrDefault(c=>c.Player==p)??PendingProspects().FirstOrDefault(c=>c.Player==p);
+        }
+        public void BackfillCombineReports()
+        {
+            // Do not invent old measurements for players whose pro careers have
+            // already begun. Existing visible rankings and stats remain unchanged.
+            foreach(var c in Prospects)
+                if(c.Combine==null)c.Combine=DraftCombine.Generate(c,ClassYear-1);
+            foreach(var pick in History.Where(h=>h.Status==DraftPickStatus.Pending&&h.Prospect!=null))
+                if(pick.Prospect.Combine==null)pick.Prospect.Combine=DraftCombine.Generate(pick.Prospect,pick.ClassYear-1);
+        }
+        public string ObservationProblem(DraftProspect c)
+        {
+            if(c==null||Complete||!Prospects.Contains(c))return "지명 전 유망주만 추가 관찰할 수 있습니다.";
+            if(c.ObservationLevel>=2)return "추가 관찰은 두 번까지 가능합니다.";
+            if(_finance.CashEok+.0001f<ObservationPriceEok)return "스카우팅 비용을 지출할 현금이 부족합니다.";
+            return null;
+        }
         public string Observe(DraftProspect c)
         {
-            if (Complete || !Prospects.Contains(c)) return "현재 관찰할 수 없는 유망주입니다.";
-            if (c.ObservationLevel >= 2) return "추가 관찰은 두 번까지 가능합니다.";
+            string problem=ObservationProblem(c);
+            if(problem!=null)return problem;
             if (!_finance.TrySpend(ObservationPriceEok, _finance.Facilities?.CurrentDate ?? new DateTime(ClassYear - 1, 1, 1), BudgetCategory.Recruitment, "신인 추가 관찰")) return "스카우팅 비용을 지출할 현금이 부족합니다.";
             c.ObservationLevel++;
             return null;
@@ -467,6 +503,7 @@ namespace BaseballDynasty
                 Status = c == null ? DraftPickStatus.Passed : DraftPickStatus.Pending,
                 AskingBonusEok = c == null ? 0f : AskingBonus(c, PicksMade + 1)
             };
+            if(c!=null&&c.Combine==null)c.Combine=DraftCombine.Generate(c,ClassYear-1);
             History.Add(pick);
             if (c != null) Prospects.Remove(c);
             PicksMade++;
@@ -479,15 +516,18 @@ namespace BaseballDynasty
             float pitcherRatio = roster.SecondTeam.Count == 0 ? 0.5f :
                 (float)roster.SecondTeam.Count(p => p.IsPitcher) / roster.SecondTeam.Count;
             string strategy = club == null ? "균형 운영" : club.Strategy;
-            float potentialWeight = strategy == "리빌딩" ? 0.72f : strategy == "우승 도전" ? 0.44f : 0.58f;
+            float currentWeight = strategy == "리빌딩" ? .50f : strategy == "우승 도전" ? .76f : .64f;
             return Prospects.OrderByDescending(c =>
             {
                 int observed = useObserved ? c.ObservationLevel : 0;
                 float current = Estimate(c, Ability(c.Player), evaluation, 0, observed);
-                float potential = Estimate(c, c.Player.PotentialOverall, evaluation, 1, observed);
+                // Age, public rank and combine records are clues, never a hidden-ceiling estimate.
+                float rankSignal=85f-(Math.Max(1,c.PublicRank)-1)*.16f;
+                float evidence=rankSignal*.68f+DraftCombine.AthleticSignal(c.Combine)*.32f;
+                float youth=strategy=="리빌딩"?Math.Max(0,23-c.Player.Age)*1.05f:0f;
                 float need = (c.Player.IsPitcher ? 0.50f - pitcherRatio : pitcherRatio - 0.50f) * 14f;
                 if (club != null && c.Player.PrimaryPosition == club.PriorityPosition) need += 4f;
-                return current * (1f - potentialWeight) + potential * potentialWeight + need;
+                return current*currentWeight+evidence*(1f-currentWeight)+youth+need;
             }).FirstOrDefault();
         }
 

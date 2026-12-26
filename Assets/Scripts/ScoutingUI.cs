@@ -109,6 +109,7 @@ namespace BaseballDynasty
                 .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) &&
                     (string.IsNullOrEmpty(_scoutingSearch) || (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source).IndexOf(_scoutingSearch, StringComparison.OrdinalIgnoreCase) >= 0))
                 ;
+            if(_scoutingMarket==2&&_searchSort==5)_searchSort=4;
             var targets = SortedScoutTargets(candidates);
             const int pageSize = 20;
             int pages = Math.Max(1, (targets.Count + pageSize - 1) / pageSize);
@@ -122,27 +123,36 @@ namespace BaseballDynasty
             string[] headers = watchlist
                 ? new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어","트레이드" }
                 : new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어" };
+            if(_scoutingMarket==2){headers[5]="잠재 비공개";headers[8]="자료";}
             var content = CareerTable(dialog.transform, headers,
                 bounds, visible.Count, .67f, index =>
                 {
-                    if (index >= 8) return;
+                    if (index >= 8 || (_scoutingMarket==2&&index==5)) return;
                     ChangeSort(ref _searchSort, ref _searchDescending, index, index >= 4);
                     _scoutingPage = 0; ShowScoutingCenter();
                 }, _searchSort, _searchDescending);
             for (int i = 0; i < visible.Count; i++)
             {
                 var target = visible[i]; var p = target.Player; var report = data.Latest(p);
+                var prospect=s.Draft.UncontractedProspect(p);
                 var row = LeagueRow(content, i, data.IsWatched(p), () => ShowScoutingDetail(target));
                 LeagueColumns(row.transform, new[] { p.Name + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
                     "", "",
-                    report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
-                    report?.Confidence ?? "기초" }, bounds);
+                    prospect!=null?prospect.ObservationLevel+"/2":report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
+                    prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):report?.Confidence ?? "기초" }, bounds);
                 var rating = ScoutingStars.Get(s, p);
                 DrawScoutStars(row.transform, rating.Current, bounds[4]+.008f, .14f, bounds[5]-.008f, .86f);
                 DrawScoutStars(row.transform, rating.Potential, bounds[5]+.008f, .14f, bounds[6]-.008f, .86f);
-                ScoutRowAction(row.transform, "보기", bounds[8], bounds[9], () => ShowCareerPlayer(p, false, CloseModal));
+                ScoutRowAction(row.transform, prospect!=null?"자료":"보기", bounds[8], bounds[9], () =>
+                {
+                    if(prospect!=null)ShowScoutingDetail(target);
+                    else ShowCareerPlayer(p,false,CloseModal);
+                });
                 if (watchlist)
-                    ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                {
+                    if(prospect==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                    else TradeLabel(row.transform,"-",18,_muted,bounds[9]+.01f,0,bounds[10]-.01f,1);
+                }
             }
             if (visible.Count == 0) TradeLabel(content, "조건에 맞는 선수가 없습니다.", 23, _muted, .02f, .82f, .98f, .98f);
             var prev = RuntimeUI.Button(dialog.transform, "이전", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.18f, .09f), Vector2.zero, Vector2.zero,
@@ -164,6 +174,12 @@ namespace BaseballDynasty
         private void ShowScoutingDetail(ScoutTarget target, string notice = "")
         {
             var s = _session; var data = s.Scouting; var p = target.Player; var date = s.Calendar.CurrentDate;
+            var prospect=s.Draft.UncontractedProspect(p);
+            if(prospect!=null)
+            {
+                ShowDraftProspect(prospect,()=>RefreshPagePreservingScroll(ShowScoutingCenter),false);
+                return;
+            }
             var report = data.Latest(p);
             var dialog = RosterDialog("ScoutDetail", .10f, .065f);
             TradeLabel(dialog.transform, p.Name + "  ·  " + p.PrimaryPosition + "  ·  " + p.Age + "세", 36, _white, .035f, .91f, .965f, .985f, true);

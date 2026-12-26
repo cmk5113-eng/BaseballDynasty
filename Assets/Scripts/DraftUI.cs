@@ -71,13 +71,13 @@ namespace BaseballDynasty
                     new Vector2(x, 0.638f), new Vector2(x + 0.11f, 0.692f), Vector2.zero, Vector2.zero,
                     () => { _draftFilter = filter; ShowDraftMarket(); });
             }
-            TradeLabel(main.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억 / 2회", 16, _muted, 0.52f, 0.64f, 0.715f, 0.692f);
+            TradeLabel(main.transform, "잠재력 비공개 · 관찰 2회", 17, _muted, 0.52f, 0.64f, 0.715f, 0.692f);
             var header = RuntimeUI.Panel(main.transform, "DraftHeader", _panel2,
                 new Vector2(0.035f, 0.578f), new Vector2(0.715f, 0.627f), Vector2.zero, Vector2.zero);
             TradeLabel(header.transform, "순위 / 선수", 18, _muted, 0.025f, 0, 0.28f, 1, true);
             TradeLabel(header.transform, "출신 / 나이", 18, _muted, 0.29f, 0, 0.50f, 1, true);
             TradeLabel(header.transform, "아마추어 성적", 18, _muted, 0.51f, 0, 0.79f, 1, true);
-            TradeLabel(header.transform, "현재 / 잠재", 18, _muted, 0.80f, 0, 0.98f, 1, true);
+            TradeLabel(header.transform, "현재 / 측정", 18, _muted, 0.80f, 0, 0.98f, 1, true);
             var prospects = draft.Prospects.FindAll(c => _draftFilter == 0 ||
                 (_draftFilter == 1 && c.Player.IsPitcher) || (_draftFilter == 2 && !c.Player.IsPitcher) ||
                 (_draftFilter == 3 && c.Player.LegacyFather != null));
@@ -100,7 +100,7 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, c.AmateurStats, 17, _muted, 0.51f, 0, 0.79f, 1);
                 var rating = draft.StarRating(c, DraftScoutEvaluation);
                 DrawScoutStars(row.transform, rating.Current, .80f, .50f, .98f, .98f);
-                DrawScoutStars(row.transform, rating.Potential, .80f, .02f, .98f, .50f);
+                TradeLabel(row.transform, c.Combine?.ShortMetric??"측정 기록 없음", 16, _muted, .80f, .02f, .98f, .50f);
             }
 
             var rail = RuntimeUI.Panel(main.transform, "DraftOrder", _panel, new Vector2(0.73f, 0.035f), new Vector2(0.965f, 0.692f), Vector2.zero, Vector2.zero);
@@ -135,54 +135,116 @@ namespace BaseballDynasty
                 () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); AutoSaveAfterDraft(); ShowDraftMarket(); });
         }
 
-        private void ShowDraftProspect(DraftProspect c)
+        private void ShowDraftProspect(DraftProspect c,Action onBack=null,bool allowPick=true,string notice="")
         {
             CloseModal();
-            var draft = _session.Draft;
-            _modalLayer.GetComponent<Image>().raycastTarget = true;
-            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
-            var dialog = RuntimeUI.Panel(_modalLayer.transform, "ProspectDetail", _panel,
-                new Vector2(0.20f, 0.13f), new Vector2(0.80f, 0.87f), Vector2.zero, Vector2.zero);
-            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Player.PrimaryPosition, 38, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
-            var father = c.Player.LegacyFather;
-            DrawCandidatePortrait(dialog.transform,c.Player,.05f,father == null ? .59f : .65f,.26f,.88f);
-            if (father != null)
-                RuntimeUI.Button(dialog.transform, "부친 커리어", _panel2, _white,
-                    new Vector2(.05f,.585f), new Vector2(.26f,.645f),Vector2.zero,Vector2.zero,
-                    () => ShowCareerPlayer(father, false, () => ShowDraftProspect(c)));
-            TradeLabel(dialog.transform, "공개 순위 " + c.PublicRank + "위  ·  " + c.School + " (" + c.Education + ")  ·  " +
-                c.Player.Age + "세  ·  " + c.Player.HandednessLabel, 24, _muted, 0.29f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, father == null ? "아마추어 시즌 성적" : "야구인 2세 · " + father.Name + "의 아들",
-                24, father == null ? _white : _green, 0.29f, 0.70f, 0.95f, 0.79f, true);
-            TradeLabel(dialog.transform, c.AmateurStats, 30, _white, 0.29f, 0.60f, 0.95f, 0.70f);
-            var rating = draft.StarRating(c, DraftScoutEvaluation);
-            StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력은 비공개", .05f, .42f, .32f, .57f);
-            StarCard(dialog.transform, "잠재력 추정", rating.Potential, "성장 상한의 추정치", .365f, .42f, .635f, .57f);
-            AddMetricCard(dialog.transform, "평가 신뢰도", draft.Confidence(c, DraftScoutEvaluation), "관찰 " + c.ObservationLevel + "/2", 0.68f, 0.42f, 0.95f, 0.57f);
-            TradeLabel(dialog.transform, (father == null ? "" : c.Player.FamilySummary + "\n") +
-                draft.DetailedGrades(c, DraftScoutEvaluation) + "\n특수능력: " + c.Player.SpecialSkillText +
-                "\n\n추정치는 스카우트 능력과 관찰 횟수에 따라 실제 능력과 차이가 있습니다.", 22, _muted, 0.05f, 0.16f, 0.95f, 0.39f);
-            var observe = RuntimeUI.Button(dialog.transform, "추가 관찰 " + draft.ObservationPriceEok.ToString("0.000", CultureInfo.InvariantCulture) + "억", _panel2, _white,
-                new Vector2(0.05f, 0.045f), new Vector2(0.37f, 0.13f), Vector2.zero, Vector2.zero, () =>
+            var draft=_session.Draft;var p=c.Player;
+            var record=c.Combine;
+            bool active=draft.UncontractedProspect(p)==c;
+            bool canObserve=draft.ObservationProblem(c)==null;
+            Action close=onBack??(()=>RefreshPagePreservingScroll(ShowDraftMarket));
+            Action again=()=>ShowDraftProspect(c,onBack,allowPick);
+            var dialog=RosterDialog("ProspectDetail",.085f,.045f);
+            TradeLabel(dialog.transform,p.Name+"  /  "+p.PrimaryPosition,38,_white,.035f,.91f,.965f,.98f,true);
+            string age=record!=null?record.AgeAtTest+"세 (측정 당시)":p.Age+"세";
+            TradeLabel(dialog.transform,c.School+" ("+c.Education+")  ·  "+age+"  ·  "+p.HandednessLabel+
+                "  ·  공개 순위 "+c.PublicRank+"위"+(record!=null?"  ·  "+record.HeightCm+"cm / "+record.WeightKg+"kg":""),
+                22,_muted,.035f,.855f,.965f,.91f);
+            var father=p.LegacyFather;
+            DrawCandidatePortrait(dialog.transform,p,.035f,.635f,.235f,.85f);
+            if(father!=null)
+                RuntimeUI.Button(dialog.transform,"부친 커리어",_panel2,_white,new Vector2(.035f,.575f),new Vector2(.235f,.63f),
+                    Vector2.zero,Vector2.zero,()=>ShowCareerPlayer(father,false,again));
+            if(active)
+            {
+                var rating=draft.StarRating(c,DraftScoutEvaluation);
+                StarCard(dialog.transform,"현재 기량 추정",rating.Current,"추가 관찰로 오차 감소",.255f,.715f,.59f,.85f);
+                AddMetricCard(dialog.transform,"평가 신뢰도",draft.Confidence(c,DraftScoutEvaluation),
+                    "관찰 "+c.ObservationLevel+"/2  ·  잠재력 비공개",.61f,.715f,.965f,.85f);
+                TradeLabel(dialog.transform,draft.DetailedGrades(c,DraftScoutEvaluation),23,_white,.255f,.645f,.965f,.715f,true);
+            }
+            else
+                TradeLabel(dialog.transform,"지명 당시 아마추어 자료",27,_white,.255f,.72f,.965f,.85f,true);
+            TradeLabel(dialog.transform,(father!=null?"야구인 2세 · "+father.Name+"의 아들  /  ":"")+
+                "현재 기량과 측정 자료로 판단하세요. 잠재력은 입단 전에는 공개하지 않습니다.",
+                19,_muted,.255f,.575f,.965f,.645f);
+
+            var sections=new List<(string Title,string Body)>();
+            if(record!=null)
+            {
+                sections.Add(("아마추어 성적",record.Year+"년 · "+c.AmateurStats+"\n"+(record.Year-1)+"년 · "+record.PreviousSeason));
+                sections.Add(("신체 측정 · "+record.Year+"년",record.Body+"\n"+record.Running));
+                sections.Add(("근력 및 순발력",record.Strength));
+                sections.Add(("송구 및 야구 측정",record.Throwing+
+                    "\n제자리: 정지 상태에서 송구 / 도움닫기: 이동 후 스텝으로 송구"));
+                sections.Add(("선수 일화",record.Anecdote+(father!=null?"\n"+p.FamilySummary:"")));
+                if(active)sections.Add(("스카우터 소견",DraftCombine.ObservationNote(c,c.ObservationLevel)));
+            }
+            else sections.Add(("아마추어 성적",c.AmateurStats+"\n이전 세이브의 지난 지명 기록은 당시 신체 측정 자료가 없습니다."));
+            if(active)sections.Add(("특수능력","관찰된 특수능력: "+p.SpecialSkillText));
+            DrawDraftReportSections(dialog,sections);
+
+            TradeLabel(dialog.transform,string.IsNullOrEmpty(notice)?
+                (canObserve?"추가 관찰은 현재 기량의 추정 오차를 줄입니다.":draft.ObservationProblem(c)):notice,
+                18,_muted,.035f,.104f,.965f,.148f);
+            var observe=RuntimeUI.Button(dialog.transform,"추가 관찰 "+draft.ObservationPriceEok.ToString("0.000",CultureInfo.InvariantCulture)+"억",
+                _panel2,_white,new Vector2(.035f,.025f),new Vector2(.29f,.098f),Vector2.zero,Vector2.zero,()=>
                 {
-                    string failure = draft.Observe(c);
-                    if (failure != null) { ShowModal("관찰 불가", failure, "확인"); return; }
-                    ShowDraftProspect(c);
+                    string failure=draft.Observe(c);
+                    if(failure==null)AutoSaveAfterDraft();
+                    ShowDraftProspect(c,onBack,allowPick,failure??"추가 관찰 완료");
                 });
-            observe.interactable = !draft.Complete && c.ObservationLevel < 2;
-            var pick = RuntimeUI.Button(dialog.transform, "지명 확정", _session.ClubColor, _white,
-                new Vector2(0.45f, 0.045f), new Vector2(0.70f, 0.13f), Vector2.zero, Vector2.zero, () =>
-                ShowConfirmModal("신인 지명", draft.CurrentRound + "라운드 / " + draft.NextOverall + "순위\n" + c.Player.Name +
-                    " 선수를 지명하시겠습니까?\n선택 후 변경할 수 없습니다.", "지명", () =>
-                    {
-                        string error = draft.SelectOwn(c);
-                        if (error == null) AutoSaveAfterDraft();
-                        RefreshPagePreservingScroll(ShowDraftMarket);
-                        if (error != null) ShowModal("지명 불가", error, "확인");
-                    }));
-            pick.interactable = draft.IsOwnTurn;
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.73f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowDraftMarket));
+            observe.interactable=canObserve;
+            RuntimeUI.Button(dialog.transform,_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록",_panel2,_white,
+                new Vector2(.30f,.025f),new Vector2(.50f,.098f),Vector2.zero,Vector2.zero,()=>
+                {
+                    bool ok=_session.Scouting.ToggleWatch(p);
+                    if(ok)AutoSaveAfterDraft();
+                    ShowDraftProspect(c,onBack,allowPick,ok?"관심 목록 갱신":"관심 목록은 최대 50명입니다.");
+                });
+            if(allowPick)
+            {
+                var pick=RuntimeUI.Button(dialog.transform,"지명 확정",_session.ClubColor,_white,
+                    new Vector2(.51f,.025f),new Vector2(.73f,.098f),Vector2.zero,Vector2.zero,()=>
+                    ShowConfirmModal("신인 지명",draft.CurrentRound+"라운드 / "+draft.NextOverall+"순위\n"+p.Name+
+                        " 선수를 지명하시겠습니까?\n선택 후 변경할 수 없습니다.","지명",()=>
+                        {
+                            string error=draft.SelectOwn(c);
+                            if(error==null)AutoSaveAfterDraft();
+                            RefreshPagePreservingScroll(ShowDraftMarket);
+                            if(error!=null)ShowModal("지명 불가",error,"확인");
+                        }));
+                pick.interactable=draft.IsOwnTurn&&draft.Prospects.Contains(c);
+            }
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.74f,.025f),new Vector2(.965f,.098f),
+                Vector2.zero,Vector2.zero,close);
+        }
+
+        private void DrawDraftReportSections(GameObject dialog,List<(string Title,string Body)> sections)
+        {
+            Canvas.ForceUpdateCanvases();
+            float width=Mathf.Max(220f,RuntimeUI.Rect(dialog).rect.width*.93f-42f);
+            var settings=new TextGenerationSettings {font=RuntimeUI.Font,fontSize=22,scaleFactor=1f,color=_white,
+                fontStyle=FontStyle.Normal,textAnchor=TextAnchor.UpperLeft,lineSpacing=1.1f,richText=true,
+                horizontalOverflow=HorizontalWrapMode.Wrap,verticalOverflow=VerticalWrapMode.Overflow,
+                generationExtents=new Vector2(width,0f),pivot=new Vector2(0,1)};
+            using var generator=new TextGenerator();
+            var heights=sections.Select(x=>Mathf.Max(105f,generator.GetPreferredHeight(x.Body,settings)+65f)).ToArray();
+            var content=RuntimeUI.ScrollArea(dialog.transform,"DraftReport",new Vector2(.035f,.15f),new Vector2(.965f,.57f),
+                Vector2.zero,Vector2.zero,Mathf.Max(1f,heights.Sum()+sections.Count*9f));
+            float y=0;
+            for(int i=0;i<sections.Count;i++)
+            {
+                var section=sections[i];float height=heights[i];
+                var card=RuntimeUI.Panel(content,"DraftSection_"+i,_panel2,new Vector2(0,1),new Vector2(1,1),
+                    new Vector2(0,y-height),new Vector2(0,y));
+                RuntimeUI.Label(card.transform,section.Title,23,_white,TextAnchor.MiddleLeft,FontStyle.Bold,
+                    new Vector2(0,1),new Vector2(1,1),new Vector2(16,-42),new Vector2(-16,-6));
+                var body=RuntimeUI.Label(card.transform,section.Body,22,_muted,TextAnchor.UpperLeft,FontStyle.Normal,
+                    Vector2.zero,Vector2.one,new Vector2(16,10),new Vector2(-16,-47));
+                body.lineSpacing=1.1f;body.verticalOverflow=VerticalWrapMode.Overflow;
+                y-=height+9f;
+            }
         }
 
         private void ShowDraftHistory(bool ownOnly)
@@ -209,9 +271,15 @@ namespace BaseballDynasty
                 TradeLabel(row.transform, pick.ClassYear + "  " + pick.Round + "R / " + pick.Overall + "번",
                     20, _muted, 0.02f, 0, 0.18f, 1, true);
                 TradeLabel(row.transform, draft.ClubName(pick.Club, _session.ClubName), 20, _muted, 0.19f, 0, 0.37f, 1);
-                TradeLabel(row.transform, pick.Prospect == null ? "패스" : pick.Prospect.Player.Name + "  " + pick.Prospect.Player.PrimaryPosition +
-                    (pick.Prospect.Player.LegacyFather == null ? "" : " (2세)"),
-                    22, _white, 0.38f, 0, 0.59f, 1, true);
+                if(pick.Prospect==null)TradeLabel(row.transform,"패스",22,_muted,.38f,0,.59f,1,true);
+                else
+                {
+                    var info=RuntimeUI.Button(row.transform,pick.Prospect.Player.Name+"  "+pick.Prospect.Player.PrimaryPosition+
+                        (pick.Prospect.Player.LegacyFather==null?"":" (2세)"),_panel2,_white,
+                        new Vector2(.375f,.08f),new Vector2(.596f,.92f),Vector2.zero,Vector2.zero,
+                        ()=>ShowDraftProspect(pick.Prospect,()=>ShowDraftHistory(ownOnly),false));
+                    info.GetComponentInChildren<Text>().fontSize=19;
+                }
                 TradeLabel(row.transform, pick.Status == DraftPickStatus.Signed ? "계약금 " + DraftBonus(pick.PaidBonusEok) :
                     pick.Status == DraftPickStatus.Pending ? "희망 " + DraftBonus(pick.AskingBonusEok) : pick.StatusLabel, 20, _muted, 0.60f, 0, 0.79f, 1);
                 if (pick.IsOwn && pick.Status == DraftPickStatus.Pending)
@@ -234,7 +302,9 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, pick.Prospect.Player.Name + " 입단 협상", 36, _white, 0.05f, 0.87f, 0.95f, 0.97f, true);
             TradeLabel(dialog.transform, pick.ClassYear + "년 신인 · " + pick.Round + "라운드 / 전체 " + pick.Overall + "순위\n희망 계약금 " +
                 DraftBonus(pick.AskingBonusEok) + " / 신인 연봉 " + DraftBonus(DraftMarket.RookieSalaryEok) +
-                "\n교섭권 기한: " + FormatDate(pick.RightsDeadline), 23, _muted, 0.05f, 0.62f, 0.95f, 0.85f);
+                "\n교섭권 기한: " + FormatDate(pick.RightsDeadline), 23, _muted, 0.05f, 0.62f, 0.72f, 0.85f);
+            RuntimeUI.Button(dialog.transform,"선수 자료",_panel2,_white,new Vector2(.74f,.78f),new Vector2(.95f,.85f),
+                Vector2.zero,Vector2.zero,()=>ShowDraftProspect(pick.Prospect,()=>ShowDraftContract(pick),false));
             TradeLabel(dialog.transform, "제안 계약금 (억 원)", 21, _white, 0.05f, 0.53f, 0.95f, 0.61f, true);
             var input = RuntimeUI.Input(dialog.transform, "계약금", new Vector2(0.05f, 0.40f), new Vector2(0.50f, 0.52f), Vector2.zero, Vector2.zero);
             input.text = pick.AskingBonusEok.ToString("0.00", CultureInfo.InvariantCulture);

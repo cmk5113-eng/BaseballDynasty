@@ -2130,6 +2130,12 @@ namespace BaseballDynasty
         private void ShowPlayerDetail(PlayerData player, Action returnToList = null, int tab = 0, bool readOnly = false)
         {
             if (player == null) return;
+            var draftProspect=_session.Draft.UncontractedProspect(player);
+            if(draftProspect!=null)
+            {
+                ShowDraftProspect(draftProspect,returnToList??(Action)CloseModal,false);
+                return;
+            }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             tab = Mathf.Clamp(tab, 0, 6);
 #else
@@ -2307,6 +2313,8 @@ namespace BaseballDynasty
                         TeamCulture.Tenure(p,date).ToString("0.0")+"년 · "+TeamCulture.FranchiseLabel(p,date)+
                         (_session.League.Clubs.Any(c=>c.Roster.Culture?.Captain==p)?" · 주장":""));
                     if(!string.IsNullOrEmpty(p.FamilySummary)) Add("야구인 가족",p.FamilySummary);
+                    var combine=p.DraftOverall>0?_session.Draft.History.LastOrDefault(h=>h.Prospect?.Player==p)?.Prospect?.Combine:null;
+                    if(combine!=null)Add(combine.Year+"년 신인 측정 기록",combine.Body+"\n"+combine.Running+"\n"+combine.Strength+"\n"+combine.Throwing+"\n"+combine.Anecdote);
                     var national=_session.International.History.SelectMany(t=>t.Roster.Where(x=>x.Player==p).Select(x=>new{Tournament=t,Selection=x})).OrderByDescending(x=>x.Tournament.Date).ToList();
                     Add("선수 이벤트 이력",PlayerLifeEvents.RecentHistory(p,12));
                     string lineage=LegendSuccession.Profile(_session,p);

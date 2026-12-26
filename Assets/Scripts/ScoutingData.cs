@@ -60,8 +60,10 @@ namespace BaseballDynasty
                 foreach (var p in club.Roster.FirstTeam.Concat(club.Roster.SecondTeam).Distinct().Where(p => !p.Retired))
                     yield return new ScoutTarget { Player = p, Source = club.Name(s.ClubName) + (club.Roster.FirstTeam.Contains(p) ? " 1군" : " 2군"), Market = club.Id == 0 ? 0 : 1 };
             }
-            foreach (var c in s.Draft.Prospects.Where(c => !s.Draft.History.Any(h => h.Prospect == c && h.ClassYear == s.Draft.ClassYear)))
-                yield return new ScoutTarget { Player = c.Player, Source = c.School, Market = 2 };
+            foreach(var c in s.Draft.Prospects)
+                yield return new ScoutTarget { Player=c.Player, Source=c.School, Market=2 };
+            foreach(var c in s.Draft.PendingProspects())
+                yield return new ScoutTarget { Player=c.Player, Source=c.School+" · 계약 대기", Market=2 };
             foreach (var c in s.FreeAgents.Candidates)
                 yield return new ScoutTarget { Player = c.Player, Source = "FA " + c.Grade + "등급", Market = 3 };
             foreach (var c in s.ForeignMarket.Candidates)
@@ -84,11 +86,14 @@ namespace BaseballDynasty
         }
         public float Price(GameSession s, PlayerData p)
         {
+            if(s.Draft.UncontractedProspect(p)!=null)return s.Draft.ObservationPriceEok;
             float baseCost = .10f * NextDepth(p, s.Calendar.CurrentDate);
             return Math.Max(.01f, (float)Math.Round(baseCost * (1f - s.Facilities.ObservationDiscount(s.Calendar.CurrentDate)), 2));
         }
         public string CanObserve(GameSession s, PlayerData p)
         {
+            var draft=s.Draft.UncontractedProspect(p);
+            if(draft!=null)return s.Draft.ObservationProblem(draft);
             if (p == null || p.Retired || !ActiveTargets(s).Any(t => t.Player == p)) return "현재 관찰할 수 없는 선수입니다.";
             var date = s.Calendar.CurrentDate;
             var last = Latest(p);
@@ -102,6 +107,10 @@ namespace BaseballDynasty
         private static string Trait(int value) => value >= 75 ? "강점 추정" : value < 55 ? "주의 필요" : "보통 추정";
         public string Observe(GameSession s, PlayerData p)
         {
+            // Draft and search share the same maximum of two observations. Do not
+            // create a normal professional report containing potential or hidden traits.
+            var draft=s.Draft.UncontractedProspect(p);
+            if(draft!=null)return s.Draft.Observe(draft);
             string reason = CanObserve(s, p);
             if (reason != null) return reason;
             var date = s.Calendar.CurrentDate;

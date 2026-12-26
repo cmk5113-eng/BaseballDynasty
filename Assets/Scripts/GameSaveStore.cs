@@ -22,8 +22,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 42;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == FormatVersion;
+        public const int FormatVersion = 43;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -165,6 +165,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV39ForTest(GameSession session) => EncodeVersion(session, 39);
         public static byte[] EncodeV40ForTest(GameSession session) => EncodeVersion(session, 40);
         public static byte[] EncodeV41ForTest(GameSession session) => EncodeVersion(session, 41);
+        public static byte[] EncodeV42ForTest(GameSession session) => EncodeVersion(session, 42);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version, bool fast = false)
         {
@@ -236,6 +237,18 @@ namespace BaseballDynasty
                     if (p?.Psychology!=null) p.Psychology.Personality=PlayerLifeEvents.ExpandPersonality(p,p.Psychology.Personality);
             }
             if (version < 42) session.Career.Successions = new LegendSuccessionData();
+            if(version<43)
+            {
+                session.Draft.BackfillCombineReports();
+                // Old saved scouting reports may contain a former potential/hidden
+                // growth estimate. Remove only records for still-unsigned draft players.
+                var unsigned=new System.Collections.Generic.HashSet<PlayerData>(session.Draft.Prospects.Concat(session.Draft.PendingProspects()).Select(c=>c.Player));
+                foreach(var report in session.Scouting.Reports.Where(r=>unsigned.Contains(r.Player)))
+                {
+                    report.Potential="비공개";
+                    report.Traits="드래프트 관찰 · 신체 기록 및 일화 참조";
+                }
+            }
             session.Staff.SyncRetiredCandidates(session.Career, session.Calendar.CurrentDate);
             return session;
         }

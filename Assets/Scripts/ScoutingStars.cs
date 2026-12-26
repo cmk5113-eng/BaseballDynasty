@@ -11,7 +11,8 @@ namespace BaseballDynasty
         public ScoutStarRating(int current, int potential)
         {
             Current = Math.Max(1, Math.Min(10, current));
-            Potential = Math.Max(Current, Math.Min(10, potential));
+            // Zero is an explicitly withheld evaluation, not half a star.
+            Potential = potential<=0 ? 0 : Math.Max(Current, Math.Min(10, potential));
         }
     }
 
@@ -30,8 +31,8 @@ namespace BaseballDynasty
             return 1;
         }
 
-        public static string Label(int tier) => (Math.Max(1, Math.Min(10, tier)) / 2f).ToString("0.0", CultureInfo.InvariantCulture);
-        public static string GradeLabel(int tier) => Grades[Math.Max(1, Math.Min(10, tier)) - 1];
+        public static string Label(int tier) => tier<=0 ? "비공개" : (Math.Max(1, Math.Min(10, tier)) / 2f).ToString("0.0", CultureInfo.InvariantCulture);
+        public static string GradeLabel(int tier) => tier<=0 ? "비공개" : Grades[Math.Max(1, Math.Min(10, tier)) - 1];
         public static int Seed(PlayerData p) => GameRandom.StableHash(p.Name + "|" + p.PrimaryPosition + "|" + p.DraftEntrySeason + "|" + p.Nationality);
         public static int Error(int quality, int depth) => Math.Max(3, 24 - Math.Max(1, Math.Min(100, quality)) / 5 - (depth - 1) * 4);
         public static int Estimate(int value, int seed, int slot, int error)
@@ -74,15 +75,15 @@ namespace BaseballDynasty
 
         public static ScoutStarRating Get(GameSession session, PlayerData p, int? quality = null)
         {
+            // Check the draft market before any cached pre-update scout report.
+            var draft=session.Draft.UncontractedProspect(p);
+            if(draft!=null)return session.Draft.StarRating(draft,quality??ScoutingData.FieldEvaluation(session));
             var report = session.Scouting.Latest(p);
             if (report != null)
             {
                 int current = ReadTier(report.Current), potential = ReadTier(report.Potential);
                 if (current != 0 && potential != 0) return new ScoutStarRating(current, potential);
             }
-            var draft = session.Draft.Prospects.FirstOrDefault(c => ReferenceEquals(c.Player, p) &&
-                !session.Draft.History.Any(h => h.Prospect == c && h.ClassYear == session.Draft.ClassYear));
-            if (draft != null) return session.Draft.StarRating(draft, quality ?? ScoutingData.FieldEvaluation(session));
             // A free, coarse estimate is stable between UI redraws; paid reports
             // are dated snapshots and supersede it until observed again.
             return EstimateRating(p, quality ?? ScoutingData.FieldEvaluation(session), 0, Seed(p));
