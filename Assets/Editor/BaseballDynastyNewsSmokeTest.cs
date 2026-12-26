@@ -68,6 +68,7 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyCareerMilestoneIntervals();
         VerifyTitlesSave();
         VerifyFACompensationNews();
+        VerifyNewsSearchFilters();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
     private static void VerifyFeatureArticles()
@@ -231,6 +232,54 @@ public static class BaseballDynastyNewsSmokeTest
         Check(clone.Newsroom.Articles.Count == count && clone.Newsroom.Articles.Any(a => a.Player != null &&
             a.Headline.StartsWith("FA 보상선수") && a.Player.Name == selected.Name && RosterManagement.Players(clone.Roster).Contains(a.Player)),
             "보상 뉴스 저장 후 중복 방지 및 선수 참조 복원");
+    }
+
+    private static void VerifyNewsSearchFilters()
+    {
+        var s = new GameSession { ClubName = "인천 하버스" };
+        var own = s.League.Clubs[0];
+        var rival = s.League.Clubs[1];
+        var date = new DateTime(2030, 1, 15);
+        var compensation = new NewsArticle
+        {
+            Category = NewsCategory.Market, Date = date, ClubId = -1,
+            Headline = "FA 보상선수 · 김선수, " + rival.Name(s.ClubName) + " 이적",
+            Body = "FA 계약 선수: 윤승현\n보상 지급 구단: 인천 하버스\n보상 수령 구단: " + rival.Name(s.ClubName)
+        };
+        var contract = new NewsArticle { Category = NewsCategory.Market, Headline = "윤승현 / FA 계약", Date = date };
+        var record = new NewsArticle { Category = NewsCategory.League, Headline = "김선수 통산 100홈런 달성",
+            Game = s.League.Current.Schedule.First(), Date = date };
+        var award = new NewsArticle { Category = NewsCategory.Event, Headline = "올스타 명단 발표", Date = date };
+        var digest = new NewsArticle { Category = NewsCategory.Market, Headline = "구단 운영 동향 2건",
+            Body = "트레이드: 선수 교환\n외국인 계약: 선수 영입" };
+        var topic = NewsFeedQuery.Topic(compensation);
+        Check(NewsFeedQuery.Labels.Length == Enum.GetValues(typeof(NewsFeedTopic)).Length, "뉴스 분류 버튼과 타입 일치");
+        Check(topic == NewsFeedTopic.Compensation && NewsFeedQuery.Topic(contract) == NewsFeedTopic.Contracts &&
+            NewsFeedQuery.Topic(record) == NewsFeedTopic.Records && NewsFeedQuery.Topic(award) == NewsFeedTopic.Honors,
+            "FA 보상·계약·경기 연동 기록·수상 뉴스 구분");
+        Check(NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.MarketAll) &&
+            !NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.Contracts) &&
+            NewsFeedQuery.MatchesTopic(award, NewsFeedQuery.Topic(award), NewsFeedTopic.EventsAll) &&
+            NewsFeedQuery.MatchesTopic(digest, NewsFeedQuery.Topic(digest), NewsFeedTopic.Overseas),
+            "시장·이벤트 통합 분류 및 복합 거래 기사");
+        Check(NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("윤승현 인천하버스"), s.ClubName, topic) &&
+            NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("인천 하버스"), s.ClubName, topic) &&
+            !NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("윤승현 없음선수"), s.ClubName, topic),
+            "복합 검색 및 구단명 공백 무시");
+        Check(NewsFeedQuery.TryPeriod("2030-01", out int year, out int month, out int day) &&
+            NewsFeedQuery.MatchesPeriod(compensation, year, month, day) &&
+            !NewsFeedQuery.MatchesPeriod(compensation, year, month + 1, day) &&
+            NewsFeedQuery.TryPeriod("2030.01.15", out year, out month, out day) &&
+            NewsFeedQuery.MatchesPeriod(compensation, year, month, day) &&
+            !NewsFeedQuery.TryPeriod("2030-02-30", out _, out _, out _) &&
+            NewsFeedQuery.TryPeriod("", out year, out month, out day) && year == 0 && month == 0 && day == 0,
+            "연/월/일 검색 및 잘못된 날짜 검증");
+        Check(NewsFeedQuery.MatchesClub(compensation, own, s.ClubName) &&
+            NewsFeedQuery.MatchesClub(compensation, rival, s.ClubName) &&
+            NewsFeedQuery.IsLeagueNews(compensation), "구단별 보상 기사 및 리그 범위");
+        compensation.Internal = true;
+        Check(!NewsFeedQuery.MatchesClub(compensation, rival, s.ClubName) &&
+            !NewsFeedQuery.IsLeagueNews(compensation), "타 구단에 내부 기사 노출 방지");
     }
 
     private static void VerifyTitlesSave()

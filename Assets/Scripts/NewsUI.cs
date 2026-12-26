@@ -1,32 +1,164 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace BaseballDynasty
 {
+    public enum NewsFeedTopic
+    {
+        All, MarketAll, Contracts, Compensation, Trades, Draft, Overseas, Joining,
+        Games, Records, Honors, Players, MedicalRetirement, ClubOperations, EventsAll, Other
+    }
+
+    // Transient editorial filters: no new serialized fields or changes to old articles.
+    public static class NewsFeedQuery
+    {
+        public static readonly string[] Labels =
+        {
+            "전체", "이적시장", "FA·계약", "FA 보상", "트레이드", "신인·드래프트", "해외·외인", "입단식",
+            "경기", "기록·칭호", "수상·국대", "선수·육성", "부상·은퇴", "구단·재정", "이벤트", "기타"
+        };
+
+        private static bool Has(string value, params string[] words) =>
+            words.Any(word => (value ?? "").IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
+
+        public static NewsFeedTopic Topic(NewsArticle a)
+        {
+            string h = a.Headline ?? "", b = a.Body ?? "";
+            if (JoiningCeremony.IsCeremony(a)) return NewsFeedTopic.Joining;
+            if (Has(h, "FA 보상선수", "FA 현금 보상", "FA 보상 확정", "보상선수 지명"))
+                return NewsFeedTopic.Compensation;
+            if (a.Category == NewsCategory.Medical || Has(h, "은퇴", "부상", "재활"))
+                return NewsFeedTopic.MedicalRetirement;
+            if (Has(h, "기록 도전", "통산", "신기록", "기록 달성", "칭호 획득"))
+                return NewsFeedTopic.Records;
+            if (Has(h, "MVP", "올스타", "골든글러브", "국가대표", "국대", "국제대회", "WBC", "프리미어12",
+                "올림픽", "아시안게임", "우승", "명예의 전당", "영구결번", "시상식", "신인상", "수상"))
+                return NewsFeedTopic.Honors;
+            if (Has(h, "트레이드") || (a.Category == NewsCategory.Market && Has(b, "트레이드:")))
+                return NewsFeedTopic.Trades;
+            if (Has(h, "드래프트", "신인 지명", "신인 전체", "신인 계약", "트라이아웃") ||
+                (a.Category == NewsCategory.Market && Has(b, "드래프트:", "트라이아웃:")))
+                return NewsFeedTopic.Draft;
+            if (Has(h, "해외", "외국인", "아시아쿼터", "포스팅", "MLB", "NPB") ||
+                (a.Category == NewsCategory.Market && Has(b, "외국인 계약:", "외국인 영입:", "포스팅:")))
+                return NewsFeedTopic.Overseas;
+            if (a.Category == NewsCategory.Market && (Has(h, "FA", "계약", "이적", "연봉", "방출", "옵션") ||
+                Has(b, "보상금", "원소속 재계약", "보상 선택 대기")))
+                return NewsFeedTopic.Contracts;
+            if (Has(h, "특수능력", "멘토링", "주목할 신예", "세대교체", "프로 1군 첫 출전", "퓨처스에서 1군", "월의 반전",
+                "선수 간", "출전 역할", "불만", "기량") ||
+                (a.Player != null && a.Game == null && a.Category != NewsCategory.Market))
+                return NewsFeedTopic.Players;
+            if (a.Game != null || (a.Category == NewsCategory.League && Has(h, "경기", "포스트시즌", "정규시즌", "라이벌 열전")))
+                return NewsFeedTopic.Games;
+            if (a.Category == NewsCategory.Club || a.Category == NewsCategory.Finance || a.Category == NewsCategory.Clubhouse)
+                return NewsFeedTopic.ClubOperations;
+            return NewsFeedTopic.Other;
+        }
+
+        public static bool MatchesTopic(NewsArticle article, NewsFeedTopic primary, NewsFeedTopic requested)
+        {
+            if (requested == NewsFeedTopic.All || requested == primary) return true;
+            if (requested == NewsFeedTopic.MarketAll) return article.Category == NewsCategory.Market;
+            if (requested == NewsFeedTopic.EventsAll) return article.Category == NewsCategory.Event;
+            // AI management digests may include several different market transactions.
+            if (article.Category != NewsCategory.Market || !Has(article.Headline,"운영 동향")) return false;
+            return requested switch
+            {
+                NewsFeedTopic.Trades => Has(article.Body,"트레이드:"),
+                NewsFeedTopic.Draft => Has(article.Body,"드래프트:","신인 계약:","트라이아웃:"),
+                NewsFeedTopic.Overseas => Has(article.Body,"외국인 계약:","외국인 영입:","포스팅:"),
+                NewsFeedTopic.Contracts => Has(article.Body,"재계약:","연봉 계약:","방출:"),
+                _ => false
+            };
+        }
+
+        // Ignore spaces within names so both "인천 하버스" and "인천하버스" find the same news.
+        private static string Compact(string value) => new string((value ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
+        public static string[] Tokens(string query) => (query ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(Compact).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        public static bool MatchesSearch(NewsArticle a, string[] tokens, string ownName, NewsFeedTopic topic)
+        {
+            if (tokens == null || tokens.Length == 0) return true;
+            string gameClubs = a.Game == null ? "" : (a.Game.Away?.Name(ownName) ?? "") + " " + (a.Game.Home?.Name(ownName) ?? "");
+            string searchable = Compact(string.Join("\n", new[] { a.Headline, a.Body, a.Source, a.Player?.Name,
+                gameClubs, NewsroomData.CategoryLabel(a.Category), Labels[(int)topic], a.Date.ToString("yyyy.MM.dd") }));
+            return tokens.All(t => searchable.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        public static bool TryPeriod(string input, out int year, out int month, out int day)
+        {
+            year = month = day = 0;
+            if (string.IsNullOrWhiteSpace(input)) return true;
+            var parts = input.Trim().Split(new[] { '-', '.', '/' }, StringSplitOptions.None);
+            if (parts.Length > 3 || parts[0].Length != 4 || !int.TryParse(parts[0], out year) || year < 1 || year > 9999)
+                return false;
+            if (parts.Length >= 2 && (!int.TryParse(parts[1], out month) || month < 1 || month > 12)) return false;
+            if (parts.Length == 3 && (!int.TryParse(parts[2], out day) || day < 1 || day > DateTime.DaysInMonth(year, month))) return false;
+            return true;
+        }
+
+        public static bool MatchesPeriod(NewsArticle a, int year, int month, int day) =>
+            (year == 0 || a.Date.Year == year) && (month == 0 || a.Date.Month == month) && (day == 0 || a.Date.Day == day);
+
+        public static bool MatchesClub(NewsArticle a, LeagueClub club, string ownName)
+        {
+            if (club == null || (a.Internal && club.Id != 0)) return false;
+            if (a.ClubId == club.Id || (club.Id == 0 && a.OwnRelated) || (a.Game != null && a.Game.Involves(club.Id))) return true;
+            // Historical FA articles may have ClubId=-1 despite explicitly identifying both clubs.
+            string name = club.Name(ownName);
+            return !string.IsNullOrWhiteSpace(name) && ((a.Headline ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (a.Body ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        public static bool IsLeagueNews(NewsArticle a) => !a.Internal &&
+            (a.Category == NewsCategory.League || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical);
+    }
+
     public sealed partial class BaseballDynastyApp
     {
         private int _newsFilter, _newsPage, _newsClubId;
-        private int _newsTopic;
-        private bool _newsUnreadOnly, _newsImportantOnly;
-        private static readonly string[] NewsTopics = { "전체", "경기", "선수", "선수 수급", "구단 운영", "의료", "이벤트" };
+        private NewsFeedTopic _newsTopic;
+        private bool _newsUnreadOnly, _newsImportantOnly, _newsOldestFirst;
+        private string _newsSearch = "", _newsPeriod = "";
+        private int _newsYear, _newsMonth, _newsDay;
+        private readonly Dictionary<NewsArticle, NewsFeedTopic> _newsTopicCache = new();
+
+        private NewsFeedTopic CachedNewsTopic(NewsArticle article)
+        {
+            if (!_newsTopicCache.TryGetValue(article, out var topic))
+                _newsTopicCache[article] = topic = NewsFeedQuery.Topic(article);
+            return topic;
+        }
+
         private static bool NewsImportant(NewsArticle a)
         {
             if(a.DecisionId>0 || a.Internal || a.Category==NewsCategory.Market || a.Category==NewsCategory.Medical) return true;
             string h=a.Headline??"";
             return new[]{"은퇴","우승","신기록","통산","최초","MVP","수상","계약","포스팅","올스타"}.Any(x=>h.Contains(x));
         }
-        private bool MatchesNewsTopic(NewsArticle a) => _newsTopic switch
+
+        private void ClearNewsFilters()
         {
-            1 => a.Game!=null,
-            2 => a.Player!=null && a.Game==null && a.Category!=NewsCategory.Market && a.Category!=NewsCategory.Medical,
-            3 => a.Category==NewsCategory.Market,
-            4 => a.Category==NewsCategory.Club || a.Category==NewsCategory.Finance || a.Category==NewsCategory.Clubhouse,
-            5 => a.Category==NewsCategory.Medical,
-            6 => a.Category==NewsCategory.Event,
-            _ => true
-        };
+            _newsTopic = NewsFeedTopic.All;
+            _newsSearch = _newsPeriod = "";
+            _newsYear = _newsMonth = _newsDay = 0;
+            _newsImportantOnly = _newsUnreadOnly = _newsOldestFirst = false;
+            _newsPage = 0;
+        }
+
+        private void ResetNewsFilters()
+        {
+            ClearNewsFilters();
+            ShowNews();
+        }
+
+        private void ReturnToNewsFeed() => RefreshPagePreservingScroll(ShowNews);
+
         private static string NewsPreview(string value, int limit = 88)
         {
             value = (value ?? "").Replace("\n", " · ");
@@ -44,69 +176,116 @@ namespace BaseballDynasty
         private void DrawNewsFeed(Transform parent)
         {
             var newsroom = _session.Newsroom;
+            var search = RuntimeUI.Input(parent, "선수명 / 구단명 / 기사 내용", new Vector2(.04f,.812f),new Vector2(.59f,.88f),Vector2.zero,Vector2.zero);
+            search.text = _newsSearch;
+            var period = RuntimeUI.Input(parent, "기간 (2030-01)", new Vector2(.60f,.812f),new Vector2(.795f,.88f),Vector2.zero,Vector2.zero);
+            period.text = _newsPeriod;
+            void ApplySearch()
+            {
+                if (!NewsFeedQuery.TryPeriod(period.text, out int year, out int month, out int day))
+                {
+                    ShowModal("기간 입력 확인", "연도, 연도-월 또는 연도-월-일 형식으로 입력하세요.\n예: 2030 / 2030-01 / 2030-01-15\n비우면 전체 기간입니다.", "확인");
+                    return;
+                }
+                _newsSearch = search.text.Trim(); _newsPeriod = period.text.Trim();
+                _newsYear = year; _newsMonth = month; _newsDay = day;
+                _newsPage = 0; ShowNews();
+            }
+            RuntimeUI.Button(parent,"검색",_session.ClubColor,_white,new Vector2(.805f,.812f),new Vector2(.96f,.88f),Vector2.zero,Vector2.zero,ApplySearch);
+
+            var clubs = _session.League.Clubs;
+            _newsClubId = Mathf.Clamp(_newsClubId, 0, clubs.Count - 1);
             if (_newsFilter == 2)
             {
-                var clubs = _session.League.Clubs;
-                _newsClubId = Mathf.Clamp(_newsClubId, 0, clubs.Count - 1);
-                RuntimeUI.Button(parent, "◀", _panel2, _white, new Vector2(.04f, .805f), new Vector2(.12f, .867f), Vector2.zero, Vector2.zero,
+                RuntimeUI.Button(parent, "◀", _panel2, _white, new Vector2(.04f,.742f),new Vector2(.10f,.805f),Vector2.zero,Vector2.zero,
                     () => { _newsClubId = (_newsClubId + clubs.Count - 1) % clubs.Count; _newsPage = 0; ShowNews(); });
-                TradeLabel(parent, LeagueName(clubs[_newsClubId]), 24, _white, .14f, .805f, .49f, .867f, true);
-                RuntimeUI.Button(parent, "▶", _panel2, _white, new Vector2(.51f, .805f), new Vector2(.59f, .867f), Vector2.zero, Vector2.zero,
+                TradeLabel(parent, LeagueName(clubs[_newsClubId]), 22, _white, .11f,.742f,.34f,.805f,true);
+                RuntimeUI.Button(parent, "▶", _panel2, _white, new Vector2(.35f,.742f),new Vector2(.41f,.805f),Vector2.zero,Vector2.zero,
                     () => { _newsClubId = (_newsClubId + 1) % clubs.Count; _newsPage = 0; ShowNews(); });
             }
-            if (_newsFilter == 0 || _newsFilter == 1)
+            else if (_newsFilter == 0 || _newsFilter == 1)
                 RuntimeUI.Button(parent, "입단식 모아보기", _panel2, _white,
-                    new Vector2(.04f, .805f), new Vector2(.36f, .867f), Vector2.zero, Vector2.zero, () => ShowJoiningCeremonyArchive());
-            RuntimeUI.Button(parent, "구단 대응 " + newsroom.Decisions.Count(d => d.Pending) + "건", newsroom.Pending == null ? _panel2 : _session.ClubColor, _white,
-                new Vector2(.65f, .805f), new Vector2(.96f, .867f), Vector2.zero, Vector2.zero, ShowNewsDecisions);
-            TradeLabel(parent, "팬 여론 " + NewsroomData.ApprovalLabel(newsroom.PublicApproval) + "  ·  미열람 " + newsroom.UnreadCount + "건",
-                20, _muted, .04f, .748f, .96f, .801f);
+                    new Vector2(.04f,.742f),new Vector2(.28f,.805f),Vector2.zero,Vector2.zero,() => ShowJoiningCeremonyArchive());
+            if (_newsFilter != 0)
+                RuntimeUI.Button(parent, "전체 범위", _panel2, _white,new Vector2(.42f,.742f),new Vector2(.60f,.805f),Vector2.zero,Vector2.zero,
+                    () => { _newsFilter=0; _newsPage=0; ShowNews(); });
+            else TradeLabel(parent, "팬 여론 " + NewsroomData.ApprovalLabel(newsroom.PublicApproval) + " · 미열람 " + newsroom.UnreadCount + "건",
+                18,_muted,.30f,.742f,.68f,.805f);
             var pending = newsroom.Pending;
-            if (pending != null)
-                RuntimeUI.Button(parent, "대응 필요 · " + pending.Title + " (" + pending.Deadline.ToString("M/d") + "까지)", _session.ClubColor, _white,
-                    new Vector2(.04f, .677f), new Vector2(.96f, .744f), Vector2.zero, Vector2.zero, () => ShowNewsDecision(pending));
-            for(int i=0;i<NewsTopics.Length;i++)
+            RuntimeUI.Button(parent, pending == null ? "구단 대응 기록" : "대응 필요 " + newsroom.Decisions.Count(d=>d.Pending) + "건",
+                pending == null ? _panel2 : _session.ClubColor,_white,new Vector2(.70f,.742f),new Vector2(.96f,.805f),Vector2.zero,Vector2.zero,
+                () => { if (pending != null) ShowNewsDecision(pending); else ShowNewsDecisions(); });
+
+            // Two rows of explicit topics: record stories attached to games no longer disappear into the game tab.
+            for (int i = 0; i < NewsFeedQuery.Labels.Length; i++)
             {
-                int topic=i;float x=.04f+i*.132f;
-                RuntimeUI.Button(parent,NewsTopics[i],_newsTopic==i?_session.ClubColor:_panel2,_white,
-                    new Vector2(x,.603f),new Vector2(x+.126f,.663f),Vector2.zero,Vector2.zero,
-                    ()=>{_newsTopic=topic;_newsPage=0;ShowNews();});
+                var topic = (NewsFeedTopic)i;
+                float x = .04f + i % 8 * .116f, y = i < 8 ? .674f : .607f;
+                var button = RuntimeUI.Button(parent,NewsFeedQuery.Labels[i],_newsTopic==topic?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,y),new Vector2(x+.11f,y+.06f),Vector2.zero,Vector2.zero,
+                    () => { _newsTopic=topic; _newsPage=0; ShowNews(); });
+                var label = button.GetComponentInChildren<Text>();
+                label.fontSize=22; label.resizeTextForBestFit=true; label.resizeTextMinSize=14; label.resizeTextMaxSize=22;
             }
             RuntimeUI.Button(parent,_newsImportantOnly?"중요 뉴스 ✓":"중요 뉴스",_newsImportantOnly?_session.ClubColor:_panel2,_white,
-                new Vector2(.04f,.535f),new Vector2(.31f,.595f),Vector2.zero,Vector2.zero,
-                ()=>{_newsImportantOnly=!_newsImportantOnly;_newsPage=0;ShowNews();});
+                new Vector2(.04f,.54f),new Vector2(.235f,.60f),Vector2.zero,Vector2.zero,
+                () => { _newsImportantOnly=!_newsImportantOnly; _newsPage=0; ShowNews(); });
             RuntimeUI.Button(parent,_newsUnreadOnly?"미열람 ✓":"미열람",_newsUnreadOnly?_session.ClubColor:_panel2,_white,
-                new Vector2(.32f,.535f),new Vector2(.55f,.595f),Vector2.zero,Vector2.zero,
-                ()=>{_newsUnreadOnly=!_newsUnreadOnly;_newsPage=0;ShowNews();});
-            RuntimeUI.Button(parent,"초기화",_panel2,_white,new Vector2(.77f,.535f),new Vector2(.96f,.595f),Vector2.zero,Vector2.zero,
-                ()=>{_newsTopic=0;_newsImportantOnly=false;_newsUnreadOnly=false;_newsPage=0;ShowNews();});
-            var articles = newsroom.Articles.Where(a => _newsFilter == 0 ||
-                (_newsFilter == 1 && (a.OwnRelated || a.ClubId == 0)) ||
-                (_newsFilter == 2 && (!a.Internal || _newsClubId == 0) && (a.ClubId == _newsClubId ||
-                    (a.Game != null && a.Game.Involves(_newsClubId)) || NewsroomData.FACompensationInvolves(a, LeagueName(_session.League.Clubs[_newsClubId])))) ||
-                (_newsFilter == 3 && a.Category == NewsCategory.League && !a.Internal)).Where(a=>MatchesNewsTopic(a) && (!_newsUnreadOnly || !a.Read) && (!_newsImportantOnly || NewsImportant(a))).OrderByDescending(a => a.Date).ThenByDescending(a => a.Id).ToList();
-            TradeLabel(parent,articles.Count+"건",18,_muted,.56f,.535f,.76f,.595f);
-            int pageCount = Math.Max(1, (articles.Count + 34) / 35);
-            _newsPage = Mathf.Clamp(_newsPage, 0, pageCount - 1);
-            articles = articles.Skip(_newsPage * 35).Take(35).ToList();
-            var prev = RuntimeUI.Button(parent, "이전", _panel2, _white, new Vector2(.04f, .005f), new Vector2(.20f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage--; ShowNews(); });
-            var next = RuntimeUI.Button(parent, "다음", _panel2, _white, new Vector2(.80f, .005f), new Vector2(.96f, .055f), Vector2.zero, Vector2.zero, () => { _newsPage++; ShowNews(); });
-            prev.interactable = _newsPage > 0; next.interactable = _newsPage + 1 < pageCount;
-            TradeLabel(parent, (_newsPage + 1) + " / " + pageCount, 18, _muted, .43f, .005f, .65f, .055f);
-            var content = RuntimeUI.ScrollArea(parent, "NewsRows", new Vector2(.04f, .065f), new Vector2(.96f, .525f),
-                Vector2.zero, Vector2.zero, Mathf.Max(400f, articles.Count * 126f));
-            if (articles.Count == 0) TradeLabel(content, "해당 분류의 뉴스가 없습니다.", 23, _muted, .03f, .83f, .97f, .98f);
-            for (int i = 0; i < articles.Count; i++)
+                new Vector2(.245f,.54f),new Vector2(.40f,.60f),Vector2.zero,Vector2.zero,
+                () => { _newsUnreadOnly=!_newsUnreadOnly; _newsPage=0; ShowNews(); });
+            RuntimeUI.Button(parent,_newsOldestFirst?"오래된 순":"최신 순",_panel2,_white,
+                new Vector2(.41f,.54f),new Vector2(.565f,.60f),Vector2.zero,Vector2.zero,
+                () => { _newsOldestFirst=!_newsOldestFirst; _newsPage=0; ShowNews(); });
+            RuntimeUI.Button(parent,"초기화",_panel2,_white,new Vector2(.81f,.54f),new Vector2(.96f,.60f),Vector2.zero,Vector2.zero,ResetNewsFilters);
+
+            var tokens = NewsFeedQuery.Tokens(_newsSearch);
+            var filtered = newsroom.Articles
+                .Where(a => (!_newsUnreadOnly || !a.Read) && (!_newsImportantOnly || NewsImportant(a)) &&
+                    NewsFeedQuery.MatchesPeriod(a,_newsYear,_newsMonth,_newsDay))
+                .Where(a => _newsFilter == 0 ||
+                    (_newsFilter == 1 && NewsFeedQuery.MatchesClub(a, clubs[0], _session.ClubName)) ||
+                    (_newsFilter == 2 && NewsFeedQuery.MatchesClub(a, clubs[_newsClubId], _session.ClubName)) ||
+                    (_newsFilter == 3 && NewsFeedQuery.IsLeagueNews(a)))
+                .Select(a => (Article:a,Topic:CachedNewsTopic(a)))
+                .Where(x => NewsFeedQuery.MatchesTopic(x.Article,x.Topic,_newsTopic) &&
+                    NewsFeedQuery.MatchesSearch(x.Article,tokens,_session.ClubName,x.Topic));
+            var articles = (_newsOldestFirst
+                ? filtered.OrderBy(x=>x.Article.Date).ThenBy(x=>x.Article.Id)
+                : filtered.OrderByDescending(x=>x.Article.Date).ThenByDescending(x=>x.Article.Id)).ToList();
+            TradeLabel(parent,articles.Count.ToString("N0")+"건",20,_muted,.58f,.54f,.80f,.60f);
+
+            const int pageSize = 40;
+            int pageCount = Math.Max(1,(articles.Count+pageSize-1)/pageSize);
+            _newsPage = Mathf.Clamp(_newsPage,0,pageCount-1);
+            var visible = articles.Skip(_newsPage*pageSize).Take(pageSize).ToList();
+            var first = RuntimeUI.Button(parent,"처음",_panel2,_white,new Vector2(.04f,.005f),new Vector2(.17f,.055f),Vector2.zero,Vector2.zero,
+                () => { _newsPage=0; ShowNews(); });
+            var prev = RuntimeUI.Button(parent,"이전",_panel2,_white,new Vector2(.18f,.005f),new Vector2(.31f,.055f),Vector2.zero,Vector2.zero,
+                () => { _newsPage--; ShowNews(); });
+            var next = RuntimeUI.Button(parent,"다음",_panel2,_white,new Vector2(.69f,.005f),new Vector2(.82f,.055f),Vector2.zero,Vector2.zero,
+                () => { _newsPage++; ShowNews(); });
+            var last = RuntimeUI.Button(parent,"마지막",_panel2,_white,new Vector2(.83f,.005f),new Vector2(.96f,.055f),Vector2.zero,Vector2.zero,
+                () => { _newsPage=pageCount-1; ShowNews(); });
+            first.interactable=prev.interactable=_newsPage>0; next.interactable=last.interactable=_newsPage+1<pageCount;
+            TradeLabel(parent,(_newsPage+1)+" / "+pageCount,20,_muted,.43f,.005f,.65f,.055f);
+            var content = RuntimeUI.ScrollArea(parent,"NewsRows",new Vector2(.04f,.065f),new Vector2(.96f,.53f),Vector2.zero,Vector2.zero,
+                Mathf.Max(400f,visible.Count*98f));
+            if (visible.Count == 0)
+                TradeLabel(content,"조건에 맞는 기사가 없습니다. 범위를 전체로 변경하거나 검색어·기간·분류를 초기화하세요.",23,_muted,.03f,.79f,.97f,.98f);
+            for (int i=0;i<visible.Count;i++)
             {
-                var article = articles[i];
-                var card = RuntimeUI.Panel(content, "Article" + article.Id, article.Read ? _panel : _panel2,
-                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -i * 126f - 118f), new Vector2(0, -i * 126f));
-                TradeLabel(card.transform, (article.Read ? "" : "●  ") + (article.Internal ? "[내부] " : "") + NewsroomData.CategoryLabel(article.Category) +
-                    "  ·  " + article.Source + "  ·  " + article.Date.ToString("yyyy.MM.dd"), 17, _muted, .025f, .71f, .98f, .98f);
-                TradeLabel(card.transform, NewsPreview(article.Headline, 44), 23, _white, .025f, .40f, .80f, .72f, true);
-                TradeLabel(card.transform, NewsPreview(article.Body, 85), 17, _muted, .025f, .05f, .80f, .40f);
-                RuntimeUI.Button(card.transform, "읽기", _session.ClubColor, _white, new Vector2(.81f, .17f), new Vector2(.975f, .65f),
-                    Vector2.zero, Vector2.zero, () => ShowNewsArticle(article));
+                var entry=visible[i]; var article=entry.Article;
+                var card=RuntimeUI.Button(content,"",article.Read?_panel:_panel2,_white,
+                    new Vector2(0,1),new Vector2(1,1),new Vector2(0,-i*98f-92f),new Vector2(0,-i*98f),() => ShowNewsArticle(article));
+                var meta=TradeLabel(card.transform,(article.Read?"":"●  ")+(article.OwnRelated?"[우리] ":"")+
+                    (article.Internal?"[내부] ":"")+NewsFeedQuery.Labels[(int)entry.Topic]+"  ·  "+article.Date.ToString("yyyy.MM.dd")+"  ·  "+article.Source,
+                    17,_muted,.02f,.69f,.98f,.98f);
+                meta.raycastTarget=false;
+                var title=TradeLabel(card.transform,NewsPreview(article.Headline,70),23,_white,.02f,.31f,.92f,.70f,true);
+                title.resizeTextForBestFit=true;title.resizeTextMinSize=16;title.resizeTextMaxSize=23;title.raycastTarget=false;
+                var preview=TradeLabel(card.transform,NewsPreview(article.Body,110),17,_muted,.02f,.025f,.94f,.32f);
+                preview.raycastTarget=false;
+                TradeLabel(card.transform,"▶",20,_muted,.95f,.23f,.99f,.67f).raycastTarget=false;
             }
         }
 
@@ -115,7 +294,7 @@ namespace BaseballDynasty
             article.Read = true;
             if (JoiningCeremony.IsCeremony(article))
             {
-                ShowJoiningCeremony(new[] { article }, ShowNews);
+                ShowJoiningCeremony(new[] { article }, ReturnToNewsFeed);
                 return;
             }
             var dialog = RosterDialog("Article", .14f, .085f);
@@ -137,7 +316,7 @@ namespace BaseballDynasty
                 RuntimeUI.Button(dialog.transform, "경기 기록", _panel2, _white, new Vector2(.32f, .035f), new Vector2(.57f, .14f),
                     Vector2.zero, Vector2.zero, () => ShowBoxScore(article.Game, () => ShowNewsArticle(article)));
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.74f, .035f), new Vector2(.96f, .14f),
-                Vector2.zero, Vector2.zero, ShowNews);
+                Vector2.zero, Vector2.zero, ReturnToNewsFeed);
         }
 
         private void ShowNewsDecisions()
@@ -158,7 +337,7 @@ namespace BaseballDynasty
             }
             if (entries.Count == 0) TradeLabel(content, "아직 발생한 대응 이슈가 없습니다.", 23, _muted, .02f, .82f, .98f, .97f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.75f, .035f), new Vector2(.965f, .11f),
-                Vector2.zero, Vector2.zero, ShowNews);
+                Vector2.zero, Vector2.zero, ReturnToNewsFeed);
         }
 
         private void ShowNewsDecision(NewsDecision decision, string notice = "")
@@ -204,7 +383,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "대응 기록", _panel2, _white, new Vector2(.035f, .035f), new Vector2(.24f, .11f),
                 Vector2.zero, Vector2.zero, ShowNewsDecisions);
             RuntimeUI.Button(dialog.transform, "홈으로", _panel2, _white, new Vector2(.75f, .035f), new Vector2(.965f, .11f),
-                Vector2.zero, Vector2.zero, ShowNews);
+                Vector2.zero, Vector2.zero, ReturnToNewsFeed);
         }
     }
 }

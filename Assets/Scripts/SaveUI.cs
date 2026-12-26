@@ -112,6 +112,8 @@ namespace BaseballDynasty
             _recruitmentSave.Reset();
             _recruitmentDateLabel = null;
             _newsFilter = _newsPage = _newsClubId = 0;
+            ClearNewsFilters();
+            _newsTopicCache.Clear();
             _scoutingMarket = 7; _scoutingPage = _scoutingType = 0; _scoutingSearch = "";
             _rosterSort = _searchSort = _teamSort = 0; _rosterDescending = _searchDescending = _teamDescending = false;
             _careerTableSort = -1; _careerTableDescending = true;
