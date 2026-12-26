@@ -33,6 +33,10 @@ namespace BaseballDynasty
         public float PreviousSalaryEok, FeeEok;
         public int Merit;
         public string Detail="";
+        // A player's accepted overseas club is distinct from the domestic club retaining return rights.
+        public string SearchClubLabel => Status==OverseasStatus.AwaitingReturn
+            ? "복귀 협상 · "+(Accepted?.Club??"해외 구단")
+            : (Accepted==null?"해외 활동 중":Accepted.LeagueLabel+" · "+Accepted.Club);
         public bool Pending => Status==OverseasStatus.Requested||Status==OverseasStatus.Negotiating;
         public bool Away => Status==OverseasStatus.Abroad||Status==OverseasStatus.AwaitingReturn;
         public string RouteLabel => Route==OverseasRoute.Posting?"MLB 포스팅":Route==OverseasRoute.JapanTransfer?"일본 구단 양도":"해외 FA";

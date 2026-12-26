@@ -67,7 +67,19 @@ namespace BaseballDynasty
         {
             var data=_session.Overseas;var date=_session.Calendar.CurrentDate;
             var dialog=RosterDialog("OverseasDetail",.17f,.09f);
-            TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.88f,.96f,.98f,true);
+            TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.88f,entry?.Away==true ? .72f : .96f,.98f,true);
+            if(entry?.Away==true)
+                RuntimeUI.Button(dialog.transform,_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록",_panel2,_white,
+                    new Vector2(.73f,.89f),new Vector2(.96f,.98f),Vector2.zero,Vector2.zero,()=>{
+                        if(!_session.Scouting.ToggleWatch(p))
+                        {
+                            ShowModal("관심 선수","관심 목록은 최대 50명입니다.","닫기","돌아가기",()=>ShowOverseasDetail(p,entry,back));
+                            return;
+                        }
+                        string save=AutoSaveReport();
+                        if(!string.IsNullOrEmpty(save))Debug.Log(save);
+                        ShowOverseasDetail(p,entry,back);
+                    });
             string body=data.PlayerSummary(p,date)+"\n야망: "+ContractRules.AmbitionLabel(p)+" · "+ContractRules.AmbitionStatus(p)+
                 "\n국내 통산: "+CareerData.Totals(_session.League,p).Brief;
             if(entry!=null)

@@ -157,15 +157,16 @@ namespace BaseballDynasty
                 case 1: sorted = ByText(targets, t => t.Source, _searchDescending); break;
                 case 2: sorted = ByNumber(targets, t => t.Player.Age, _searchDescending); break;
                 case 3: sorted = ByText(targets, t => t.Player.PrimaryPosition, _searchDescending); break;
-                case 4: sorted = ByNumber(targets, t => ScoutingStars.Get(_session, t.Player, quality).Current, _searchDescending); break;
+                case 4: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null : ScoutingStars.Get(_session, t.Player, quality).Current, _searchDescending); break;
                 case 5:
                     // No hidden rank can be inferred by sorting draft prospects.
-                    sorted = ByNumber(targets, t => _session.Draft.UncontractedProspect(t.Player)!=null ?
+                    sorted = ByNumber(targets, t => t.Overseas!=null || _session.Draft.UncontractedProspect(t.Player)!=null ?
                         (double?)null : ScoutingStars.Get(_session, t.Player, quality).Potential, _searchDescending); break;
-                case 6: sorted = ByNumber(targets, t => _session.Draft.UncontractedProspect(t.Player)?.ObservationLevel ??
+                case 6: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null : _session.Draft.UncontractedProspect(t.Player)?.ObservationLevel ??
                     _session.Scouting.Latest(t.Player)?.Depth ?? 0, _searchDescending); break;
                 case 7: sorted = ByNumber(targets, t =>
                     {
+                        if(t.Overseas!=null)return (double?)null;
                         var prospect=_session.Draft.UncontractedProspect(t.Player);
                         string confidence=prospect==null?_session.Scouting.Latest(t.Player)?.Confidence:
                             _session.Draft.Confidence(prospect,quality);

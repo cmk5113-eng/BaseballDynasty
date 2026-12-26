@@ -2161,6 +2161,7 @@ namespace BaseballDynasty
             var club = _session.League.Clubs.FirstOrDefault(c => RosterManagement.Players(c.Roster).Contains(player));
             var date = _session.Calendar.CurrentDate;
             var rating = ScoutingStars.Get(_session, player);
+            var overseas = _session.Overseas.Active(player);
             Action back = () => ShowPlayerDetail(player, returnToList, tab, readOnly);
             Action close = returnToList ?? (Action)ClosePlayerModal;
             CloseModal();
@@ -2172,7 +2173,7 @@ namespace BaseballDynasty
             string title = PlayerTitles.Primary(player);
             TradeLabel(dialog.transform, player.Name + "  ·  " + player.PrimaryPosition, 40, _white, .045f,.895f,.73f,.975f,true);
             TradeLabel(dialog.transform, (title.Length == 0 ? "" : "「" + title + "」  ·  ") +
-                player.Age + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : ""), 21, _muted,
+                player.Age + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
                 .045f,.845f,.73f,.895f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             RuntimeUI.Button(dialog.transform, tab == 6 ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
@@ -2185,8 +2186,16 @@ namespace BaseballDynasty
                 RuntimeUI.Button(dialog.transform,"유니폼",_panel2,_white,new Vector2(.05f,.14f),new Vector2(.30f,.19f),
                     Vector2.zero,Vector2.zero,()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
 
-            StarCard(dialog.transform,"종합 기량",rating.Current,"스카우터 추정",.325f,.755f,.625f,.85f);
-            StarCard(dialog.transform,"잠재력",rating.Potential,"스카우터 추정",.65f,.755f,.955f,.85f);
+            if (overseas?.Away==true)
+            {
+                AddMetricCard(dialog.transform,"해외 활동",overseas.Accepted?.LeagueLabel??"해외","해외 경기 미집계",.325f,.755f,.625f,.85f);
+                AddMetricCard(dialog.transform,"계약 종료",overseas.ContractEnd.ToString("yyyy.MM.dd"),overseas.StatusLabel,.65f,.755f,.955f,.85f);
+            }
+            else
+            {
+                StarCard(dialog.transform,"종합 기량",rating.Current,"스카우터 추정",.325f,.755f,.625f,.85f);
+                StarCard(dialog.transform,"잠재력",rating.Potential,"스카우터 추정",.65f,.755f,.955f,.85f);
+            }
             for (int i = 0; i < PlayerProfileTabs.Length; i++)
             {
                 int index = i;
@@ -2203,6 +2212,9 @@ namespace BaseballDynasty
                 Vector2.zero,Vector2.zero,()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
             RuntimeUI.Button(dialog.transform,"최근 경기",_panel2,_white,new Vector2(.485f,.15f),new Vector2(.635f,.216f),
                 Vector2.zero,Vector2.zero,()=>ShowRecentPlayerGames(player,0,RememberModalScroll(back)));
+            if (overseas?.Away==true)
+                RuntimeUI.Button(dialog.transform,"해외 계약",_panel2,_white,new Vector2(.645f,.15f),new Vector2(.955f,.216f),
+                    Vector2.zero,Vector2.zero,()=>ShowOverseasDetail(player,overseas,RememberModalScroll(back)));
             if (own && !readOnly)
             {
                 RuntimeUI.Button(dialog.transform,"심리 / 면담",_panel2,_white,new Vector2(.645f,.15f),new Vector2(.795f,.216f),
@@ -2236,6 +2248,7 @@ namespace BaseballDynasty
             var season = _session.League.Current;
             var date = _session.Calendar.CurrentDate;
             var report = _session.Scouting.Latest(p);
+            var overseas = _session.Overseas.Active(p);
             var labels = p.IsPitcher ? new[]{"구위","제구","구속","체력"} : new[]{"컨택","파워","선구안","운동능력"};
             string ScoutTools()
             {
@@ -2256,7 +2269,7 @@ namespace BaseballDynasty
                     }
                     Add("기본 정보",p.Age+"세 · "+p.HandednessLabel+" · "+p.PrimaryPosition+
                         (string.IsNullOrWhiteSpace(p.Nationality)?"":" · "+p.Nationality)+"\n"+
-                        "연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 계약":"미계약")+
+                        (overseas?.Away==true ? overseas.SearchClubLabel+" · "+overseas.StatusLabel+"\n국내 경기 기록만 집계" : "연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 계약":"미계약"))+
                         "\n"+MilitaryRules.Label(p));
                     Add("현재 시즌 성적",ScoutingData.Performance(season,p));
                     Add("스카우트 기량",ScoutTools());

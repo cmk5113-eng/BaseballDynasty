@@ -85,13 +85,15 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "스카우트: " + (scout?.Name ?? "공석") + " / 분석: " + (analyst?.Name ?? "공석")
                 + "  ·  이번 달 관찰 " + data.Used(date) + "/" + ScoutingData.MonthlyCapacity(s) + "회  ·  관심 " + data.Watchlist.Count + "/50",
                 22, _muted, .035f, .855f, .965f, .91f);
-            int[] markets = { 7, 0, 1, 2, 3, 4, 5, 6 };
+            int[] markets = { 7, 0, 1, 2, 3, 4, 5, ScoutingData.OverseasMarket, 6 };
             for (int i = 0; i < markets.Length; i++)
             {
                 int tab = markets[i]; float width = .93f / markets.Length; float x = .035f + i * width;
-                RuntimeUI.Button(dialog.transform, tab == 7 ? "전체" : ScoutingData.Markets[tab], tab == _scoutingMarket ? s.ClubColor : _panel2, _white,
+                var marketButton = RuntimeUI.Button(dialog.transform, ScoutingData.Markets[tab], tab == _scoutingMarket ? s.ClubColor : _panel2, _white,
                     new Vector2(x, .77f), new Vector2(x + width - .008f, .845f), Vector2.zero, Vector2.zero,
                     () => { _scoutingMarket = tab; _scoutingPage = 0; ShowScoutingCenter(); });
+                var marketText = marketButton.GetComponentInChildren<UnityEngine.UI.Text>();
+                marketText.resizeTextForBestFit = true; marketText.resizeTextMinSize = 14; marketText.resizeTextMaxSize = marketText.fontSize;
             }
             var search = RuntimeUI.Input(dialog.transform, "이름 / 포지션 / 소속", new Vector2(.035f, .69f), new Vector2(.34f, .755f), Vector2.zero, Vector2.zero);
             search.text = _scoutingSearch;
@@ -105,10 +107,8 @@ namespace BaseballDynasty
                     new Vector2(x, .69f), new Vector2(x + .098f, .755f), Vector2.zero, Vector2.zero,
                     () => { _scoutingType = type; _scoutingPage = 0; ShowScoutingCenter(); });
             }
-            var candidates = (_scoutingMarket == 7 ? ScoutingData.ActiveTargets(s).GroupBy(t => t.Player).Select(g => g.First()) : data.Targets(s, _scoutingMarket))
-                .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) &&
-                    (string.IsNullOrEmpty(_scoutingSearch) || (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source).IndexOf(_scoutingSearch, StringComparison.OrdinalIgnoreCase) >= 0))
-                ;
+            var candidates = data.Targets(s, _scoutingMarket)
+                .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) && ScoutingData.Matches(t, _scoutingSearch));
             if(_scoutingMarket==2&&_searchSort==5)_searchSort=4;
             var targets = SortedScoutTargets(candidates);
             const int pageSize = 20;
@@ -138,11 +138,19 @@ namespace BaseballDynasty
                 var row = LeagueRow(content, i, data.IsWatched(p), () => ShowScoutingDetail(target));
                 LeagueColumns(row.transform, new[] { p.Name + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
                     "", "",
-                    prospect!=null?prospect.ObservationLevel+"/2":report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
-                    prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):report?.Confidence ?? "기초" }, bounds);
-                var rating = ScoutingStars.Get(s, p);
-                DrawScoutStars(row.transform, rating.Current, bounds[4]+.008f, .14f, bounds[5]-.008f, .86f);
-                DrawScoutStars(row.transform, rating.Potential, bounds[5]+.008f, .14f, bounds[6]-.008f, .86f);
+                    target.Overseas!=null?"-":prospect!=null?prospect.ObservationLevel+"/2":report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
+                    target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):report?.Confidence ?? "기초" }, bounds);
+                if (target.Overseas == null)
+                {
+                    var rating = ScoutingStars.Get(s, p);
+                    DrawScoutStars(row.transform, rating.Current, bounds[4]+.008f, .14f, bounds[5]-.008f, .86f);
+                    DrawScoutStars(row.transform, rating.Potential, bounds[5]+.008f, .14f, bounds[6]-.008f, .86f);
+                }
+                else
+                {
+                    TradeLabel(row.transform,"-",20,_muted,bounds[4]+.01f,0,bounds[5]-.01f,1);
+                    TradeLabel(row.transform,"-",20,_muted,bounds[5]+.01f,0,bounds[6]-.01f,1);
+                }
                 ScoutRowAction(row.transform, prospect!=null?"자료":"보기", bounds[8], bounds[9], () =>
                 {
                     if(prospect!=null)ShowScoutingDetail(target);
@@ -150,7 +158,7 @@ namespace BaseballDynasty
                 });
                 if (watchlist)
                 {
-                    if(prospect==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                    if(prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
                     else TradeLabel(row.transform,"-",18,_muted,bounds[9]+.01f,0,bounds[10]-.01f,1);
                 }
             }
@@ -174,6 +182,11 @@ namespace BaseballDynasty
         private void ShowScoutingDetail(ScoutTarget target, string notice = "")
         {
             var s = _session; var data = s.Scouting; var p = target.Player; var date = s.Calendar.CurrentDate;
+            if (target.Overseas != null)
+            {
+                ShowOverseasDetail(p,target.Overseas,()=>RefreshPagePreservingScroll(ShowScoutingCenter));
+                return;
+            }
             var prospect=s.Draft.UncontractedProspect(p);
             if(prospect!=null)
             {

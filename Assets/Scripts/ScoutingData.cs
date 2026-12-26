@@ -9,6 +9,8 @@ namespace BaseballDynasty
         public PlayerData Player;
         public string Source;
         public int Market;
+        public OverseasCase Overseas;
+        public string SearchTerms;
     }
 
     public sealed class ScoutReport
@@ -27,7 +29,8 @@ namespace BaseballDynasty
         public readonly List<PlayerData> Watchlist = new();
         public const int MaxWatchlist = 50;
         public const int RefreshDays = 90;
-        public static readonly string[] Markets = { "우리 구단", "상대 구단", "드래프트", "FA", "외국인", "트라이아웃", "관심 선수" };
+        public const int OverseasMarket = 8;
+        public static readonly string[] Markets = { "우리 구단", "상대 구단", "드래프트", "FA", "외국인", "트라이아웃", "관심 선수", "전체", "해외 진출" };
 
         public static int FieldEvaluation(GameSession s)
         {
@@ -55,6 +58,16 @@ namespace BaseballDynasty
         }
         public static IEnumerable<ScoutTarget> ActiveTargets(GameSession s)
         {
+            // Departed players no longer belong to domestic roster or recruitment pools.
+            // Reuse the persisted player instance so career and watchlist identity remain intact.
+            foreach (var c in s.Overseas.Cases.Where(c => c.Away && c.Player != null && !c.Player.Retired)
+                .GroupBy(c => c.Player).Select(g => g.Last()))
+            {
+                string origin = s.League.Clubs.FirstOrDefault(club => club.Id == c.OriginClubId)?.Name(s.ClubName) ?? "";
+                string country = c.Accepted == null ? "" : c.Accepted.League == OverseasLeague.Japan ? "일본 NPB" : "미국";
+                yield return new ScoutTarget { Player = c.Player, Source = c.SearchClubLabel, Market = OverseasMarket, Overseas = c,
+                    SearchTerms = origin + " " + country + " 해외 진출 " + c.StatusLabel + " " + c.Accepted?.LeagueLabel };
+            }
             foreach (var club in s.League.Clubs)
             {
                 foreach (var p in club.Roster.FirstTeam.Concat(club.Roster.SecondTeam).Distinct().Where(p => !p.Retired))
@@ -74,10 +87,13 @@ namespace BaseballDynasty
         public IEnumerable<ScoutTarget> Targets(GameSession s, int market)
         {
             var active = ActiveTargets(s).ToList();
-            if (market != 6) return active.Where(t => t.Market == market).GroupBy(t => t.Player).Select(g => g.First());
+            if (market != 6) return active.Where(t => market == 7 || t.Market == market).GroupBy(t => t.Player).Select(g => g.First());
             return Watchlist.Select(p => active.FirstOrDefault(t => t.Player == p) ??
                 new ScoutTarget { Player = p, Source = "시장 이탈 / 보관", Market = -1 });
         }
+        public static bool Matches(ScoutTarget t, string query) => string.IsNullOrWhiteSpace(query) ||
+            (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source + " " + t.SearchTerms)
+                .IndexOf(query.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
         public int NextDepth(PlayerData p, DateTime date)
         {
             var last = Latest(p);
@@ -92,6 +108,7 @@ namespace BaseballDynasty
         }
         public string CanObserve(GameSession s, PlayerData p)
         {
+            if (p != null && s.Overseas.IsAway(p)) return "해외 경기 기록이 없어 추가 관찰할 수 없습니다.";
             var draft=s.Draft.UncontractedProspect(p);
             if(draft!=null)return s.Draft.ObservationProblem(draft);
             if (p == null || p.Retired || !ActiveTargets(s).Any(t => t.Player == p)) return "현재 관찰할 수 없는 선수입니다.";
@@ -107,6 +124,7 @@ namespace BaseballDynasty
         private static string Trait(int value) => value >= 75 ? "강점 추정" : value < 55 ? "주의 필요" : "보통 추정";
         public string Observe(GameSession s, PlayerData p)
         {
+            if (p != null && s.Overseas.IsAway(p)) return CanObserve(s, p);
             // Draft and search share the same maximum of two observations. Do not
             // create a normal professional report containing potential or hidden traits.
             var draft=s.Draft.UncontractedProspect(p);

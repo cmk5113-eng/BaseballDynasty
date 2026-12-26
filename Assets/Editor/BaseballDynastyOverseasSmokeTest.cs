@@ -35,6 +35,8 @@ public static class BaseballDynastyOverseasSmokeTest
         s.Overseas.Advance(s,c.Deadline.AddDays(-1),c.Deadline);
         Check(c.Status==OverseasStatus.Abroad&&c.Accepted!=null&&c.FeeEok>0&&!s.RosterManagement.Owns(p),"departure");
         Check(!p.PostingNegotiation&&!p.Retired&&p.ContractYears==0,"overseas not retired or paid domestically");
+        VerifySearch(s,p,c);
+        Check(s.Scouting.ToggleWatch(p)&&s.Scouting.Targets(s,6).Single(t=>t.Player==p).Overseas==c,"overseas watchlist");
         Check(Math.Abs(s.Finance.CashEok-cash-c.FeeEok)<.001f,"fee paid once");
         Check(s.Overseas.RequestProblem(s,s.Roster.FirstTeam.First(x=>!x.IsForeignPlayer),0,c.Deadline)!=null,"annual cap");
         cash=s.Finance.CashEok;
@@ -44,13 +46,29 @@ public static class BaseballDynastyOverseasSmokeTest
         var saved=clone.Overseas.Cases.Single(x=>x.Player.Name==p.Name&&x.OriginClubId==0);
         Check(saved.Away&&saved.Accepted!=null&&!clone.RosterManagement.Owns(saved.Player)&&Math.Abs(saved.FeeEok-c.FeeEok)<.001f,"save restore overseas state");
         Check(clone.Overseas.Valid(clone),"valid ownership graph");
+        VerifySearch(clone,saved.Player,saved);
+        Check(clone.Scouting.Targets(clone,6).Any(t=>t.Player==saved.Player&&t.Overseas==saved),"saved watchlist overseas identity");
         s.Overseas.Advance(s,c.Deadline,c.ContractEnd);
         Check(c.Status==OverseasStatus.AwaitingReturn&&!s.RosterManagement.Owns(p),"return rights");
+        VerifySearch(s,p,c);
         Check(s.Overseas.ReturnToClub(s,c,c.ContractEnd)==null&&s.RosterManagement.Owns(p)&&p.ContractYears==1,"reserved return");
+        Check(s.Scouting.Targets(s,7).Single(t=>t.Player==p).Market==0,"return to domestic search");
+        Check(!s.Scouting.Targets(s,ScoutingData.OverseasMarket).Any(t=>t.Player==p),"returned removed from overseas filter");
         var previous=new GameSession();var old=GameSaveStore.Decode(GameSaveStore.EncodeV34ForTest(previous));
         Check(old.Overseas!=null&&old.Overseas.Cases.Count==0&&old.Roster.FirstTeam.All(x=>x.PostingServiceSeasons==-1),"v34 migration");
         VerifyFA();
         Debug.Log("Baseball Dynasty overseas posting smoke test passed.");
+    }
+
+    private static void VerifySearch(GameSession s,PlayerData p,OverseasCase c)
+    {
+        var target=s.Scouting.Targets(s,7).Single(t=>t.Player==p);
+        Check(target.Overseas==c&&target.Market==ScoutingData.OverseasMarket,"all search includes overseas player");
+        Check(s.Scouting.Targets(s,ScoutingData.OverseasMarket).Any(t=>t.Player==p),"overseas search filter");
+        Check(ScoutingData.Matches(target,p.Name)&&ScoutingData.Matches(target,c.Accepted.Club)&&
+            ScoutingData.Matches(target,c.Accepted.LeagueLabel)&&ScoutingData.Matches(target,s.League.Clubs[c.OriginClubId].Name(s.ClubName)),"search name, overseas club, league and origin");
+        float cash=s.Finance.CashEok;
+        Check(s.Scouting.CanObserve(s,p)!=null&&s.Scouting.Observe(s,p)!=null&&Math.Abs(s.Finance.CashEok-cash)<.001f,"no paid overseas observations");
     }
 
     private static void VerifyFA()
@@ -70,8 +88,10 @@ public static class BaseballDynastyOverseasSmokeTest
         foreach(var o in c.Offers)o.Acceptance=100;
         s.Overseas.Advance(s,date,c.Deadline);
         Check(c.Status==OverseasStatus.Abroad&&!s.FreeAgents.Candidates.Contains(fa)&&Math.Abs(s.Finance.CashEok-cash)<.001f,"FA departure");
+        VerifySearch(s,p,c);
         s.Overseas.Advance(s,c.Deadline,c.ContractEnd);
         Check(c.Status==OverseasStatus.Returned&&s.FreeAgents.Candidates.Contains(fa)&&fa.Grade=="A","FA market return");
+        Check(s.Scouting.Targets(s,7).Single(t=>t.Player==p).Market==3,"FA return search");
     }
 
     private static void Check(bool value,string message)

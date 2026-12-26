@@ -263,13 +263,15 @@ namespace BaseballDynasty
             var league = _session.League;
             var totals = CareerData.Totals(league, player, null, futures);
             var retired = _session.Career.Retirement(player);
+            var overseas = _session.Overseas.Active(player);
+            bool away = overseas?.Away == true;
             var careerSeasons = (futures ? league.Futures.Seasons : league.Seasons).Where(x => x.Record(player) != null);
             float careerWar = careerSeasons.Sum(x => new LeagueWarModel(x).War(x.Record(player)));
             var dialog = RosterDialog("PlayerCareer", 0.08f, 0.06f);
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.Career);
             TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + " · 통산 ~WAR " + careerWar.ToString("0.00") +
                 (player.LegacyFather != null ? " · 부친 " + player.LegacyFather.Name : player.LegacySon != null ? " · 아들 " + player.LegacySon.Name : ""), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
-            TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / 현역·미계약" : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
+            TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / " + (away ? overseas.SearchClubLabel : "현역·미계약") : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
                 "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate) + "  ·  인기도 " + PlayerPopularity.Score(player).ToString("0.0") + " / 100 (최고 " + PlayerPopularity.Peak(player).ToString("0.0") + ")", 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
             AddMetricCard(dialog.transform, futures ? "2군 통산" : "1군 통산", totals.Seasons + "시즌", totals.Played ? totals.FirstYear + " ~ " + totals.LastYear : "경기 기록 없음", 0.035f, 0.70f, 0.245f, 0.84f);
             AddMetricCard(dialog.transform, "통산 경기", totals.Games + "G", player.IsPitcher ? "이닝 " + totals.Pitching.IP : "타석 " + totals.Batting.PA, 0.26f, 0.70f, 0.46f, 0.84f);
@@ -291,6 +293,7 @@ namespace BaseballDynasty
                     new Vector2(.42f, .63f), new Vector2(.76f, .685f), Vector2.zero, Vector2.zero,
                     () => ShowRetirementCeremony(new[] { retired }, RememberModalScroll(() => ShowCareerPlayer(player, futures, returnToList))));
             }
+            else if(away) TradeLabel(dialog.transform, "국내 경기 기록만 집계", 20, _muted, .42f, .63f, .76f, .685f);
             else TradeLabel(dialog.transform, PlayerAging.Phase(player) + " · 최근 3년 부상 부담 " +
                 PlayerAging.BurdenLabel(PlayerAging.Burden(player, league.Injuries, _session.Calendar.CurrentDate)),
                 20, _muted, 0.42f, 0.63f, 0.76f, 0.685f);
