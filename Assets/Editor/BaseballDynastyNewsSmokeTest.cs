@@ -70,6 +70,7 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyFACompensationNews();
         VerifyNewsSearchFilters();
         VerifyOwnMatchHonorNews();
+        VerifyNewsCheckboxesAndMarkAllRead();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
     private static void VerifyFeatureArticles()
@@ -233,6 +234,47 @@ public static class BaseballDynastyNewsSmokeTest
         Check(clone.Newsroom.Articles.Count == count && clone.Newsroom.Articles.Any(a => a.Player != null &&
             a.Headline.StartsWith("FA 보상선수") && a.Player.Name == selected.Name && RosterManagement.Players(clone.Roster).Contains(a.Player)),
             "보상 뉴스 저장 후 중복 방지 및 선수 참조 복원");
+    }
+
+    private static void VerifyNewsCheckboxesAndMarkAllRead()
+    {
+        var s = new GameSession { ClubName = "뉴스 필터 구단" };
+        var date = s.Calendar.CurrentDate;
+        var news = s.Newsroom;
+        news.Synchronize(s, date);
+        var own = s.League.Clubs[0];
+        var rival = s.League.Clubs[1];
+        var ownImportant = news.Publish(date, NewsCategory.Market, "FA 계약", "우리 선수 영입", own.Id);
+        var ownNormal = news.Publish(date, NewsCategory.League, "최근 경기 결과", "승리", own.Id);
+        var rivalImportant = news.Publish(date, NewsCategory.Market, "다른 구단 FA 계약", "선수 영입", rival.Id);
+        var rivalNormal = news.Publish(date, NewsCategory.League, "타 구단 최근 경기", "결과", rival.Id);
+        var related = news.Publish(date, NewsCategory.Market, "FA 보상선수", "보상 지급 구단: " + s.ClubName, rival.Id);
+        var examples = new[] { ownImportant, ownNormal, rivalImportant, rivalNormal, related };
+        NewsArticle[] Filter(bool ownOnly, bool importantOnly, bool unreadOnly = false) =>
+            examples.Where(a => NewsFeedQuery.MatchesOptions(a, own, s.ClubName, ownOnly, importantOnly, unreadOnly)).ToArray();
+        Check(Filter(false,false).Length == 5 && Filter(true,false).SequenceEqual(new[] { ownImportant, ownNormal, related }) &&
+            Filter(false,true).SequenceEqual(new[] { ownImportant, rivalImportant, related }),
+            "우리팀 및 중요 기사 체크박스 독립 필터");
+        Check(Filter(true,true).SequenceEqual(new[] { ownImportant, related }), "우리팀 AND 중요 기사 동시 선택");
+        ownImportant.Read = true;
+        Check(Filter(true,true,true).SequenceEqual(new[] { related }), "두 체크박스와 미열람 조건 결합");
+
+        // More than one page; global read-all must not be restricted to the current filtered page.
+        for (int i = 0; i < 45; i++)
+            news.Publish(date, NewsCategory.League, "기사 " + i, "일반 뉴스", rival.Id);
+        var hidden = news.Publish(date, NewsCategory.League, "수훈선수 인터뷰 · 상대 선수", "과거 기사", rival.Id);
+        var decision = new NewsDecision { Id = 999, Title = "대응 유지", Issued = date, Deadline = date.AddDays(3) };
+        news.Decisions.Add(decision);
+        int total = news.Articles.Count, unread = news.UnreadCount;
+        Check(unread > 40 && news.MarkAllRead() == unread && news.UnreadCount == 0 &&
+            news.FeedArticles.All(a => a.Read) && news.Articles.Count == total && !hidden.Read,
+            "전체 페이지 읽음 처리, 숨겨진 기사 및 뉴스 기록 보존");
+        Check(news.MarkAllRead() == 0 && decision.Pending && news.Pending == decision, "반복 처리 및 미결 대응 보존");
+        var clone = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(clone.Newsroom.FeedArticles.All(a => a.Read) && clone.Newsroom.UnreadCount == 0 &&
+            clone.Newsroom.Decisions.Any(d => d.Id == 999 && d.Pending), "읽음 상태와 대응 상태 저장 후 복원");
+        var newArticle = news.Publish(date.AddDays(1), NewsCategory.Club, "새 기사", "새 소식", own.Id);
+        Check(!newArticle.Read && news.UnreadCount == 1, "이후 새 기사의 미열람 상태 유지");
     }
 
     private static void VerifyOwnMatchHonorNews()

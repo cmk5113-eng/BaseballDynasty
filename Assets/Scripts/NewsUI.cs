@@ -133,13 +133,24 @@ namespace BaseballDynasty
 
         public static bool IsLeagueNews(NewsArticle a) => !a.Internal &&
             (a.Category == NewsCategory.League || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical);
+
+        public static bool IsImportant(NewsArticle a)
+        {
+            if (a.DecisionId > 0 || a.Internal || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical) return true;
+            return Has(a.Headline, "은퇴", "우승", "신기록", "통산", "최초", "MVP", "수상", "계약", "포스팅", "올스타");
+        }
+
+        public static bool MatchesOptions(NewsArticle a, LeagueClub ownClub, string ownName,
+            bool ownOnly, bool importantOnly, bool unreadOnly) =>
+            (!ownOnly || MatchesClub(a, ownClub, ownName)) &&
+            (!importantOnly || IsImportant(a)) && (!unreadOnly || !a.Read);
     }
 
     public sealed partial class BaseballDynastyApp
     {
         private int _newsFilter, _newsPage, _newsClubId;
         private NewsFeedTopic _newsTopic;
-        private bool _newsUnreadOnly, _newsImportantOnly, _newsOldestFirst;
+        private bool _newsOwnOnly, _newsUnreadOnly, _newsImportantOnly, _newsOldestFirst;
         private string _newsSearch = "", _newsPeriod = "";
         private int _newsYear, _newsMonth, _newsDay;
         private readonly Dictionary<NewsArticle, NewsFeedTopic> _newsTopicCache = new();
@@ -151,11 +162,47 @@ namespace BaseballDynasty
             return topic;
         }
 
-        private static bool NewsImportant(NewsArticle a)
+        private void NewsCheckbox(Transform parent, string label, bool value, float x1, float x2, Action<bool> changed)
         {
-            if(a.DecisionId>0 || a.Internal || a.Category==NewsCategory.Market || a.Category==NewsCategory.Medical) return true;
-            string h=a.Headline??"";
-            return new[]{"은퇴","우승","신기록","통산","최초","MVP","수상","계약","포스팅","올스타"}.Any(x=>h.Contains(x));
+            // Use a real Unity Toggle with a separate checkbox graphic. No ToggleGroup:
+            // own-team, important and unread conditions are independent.
+            var root = RuntimeUI.Panel(parent, "NewsToggle_" + label, _panel2,
+                new Vector2(x1,.54f), new Vector2(x2,.60f), Vector2.zero, Vector2.zero);
+            var toggle = root.AddComponent<Toggle>();
+            toggle.targetGraphic = root.GetComponent<Image>();
+            var square = RuntimeUI.Panel(root.transform, "Checkbox", value ? _session.ClubColor : _panel,
+                new Vector2(.06f,.5f), new Vector2(.06f,.5f), new Vector2(0,-13), new Vector2(26,13));
+            square.GetComponent<Image>().raycastTarget = false;
+            var tick = RuntimeUI.Label(square.transform, "✓", 22, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            tick.raycastTarget = false;
+            var caption = RuntimeUI.Label(root.transform,label,22,_white,TextAnchor.MiddleLeft,FontStyle.Bold,
+                new Vector2(.06f,0), new Vector2(.98f,1), new Vector2(34,0), Vector2.zero);
+            caption.resizeTextForBestFit = true;
+            caption.resizeTextMinSize = 14;
+            caption.resizeTextMaxSize = 22;
+            caption.raycastTarget = false;
+            toggle.graphic = tick;
+            toggle.SetIsOnWithoutNotify(value);
+            tick.canvasRenderer.SetAlpha(value ? 1f : 0f);
+            toggle.onValueChanged.AddListener(v => changed(v));
+        }
+
+        private void ConfirmMarkAllNewsRead()
+        {
+            int unread = _session.Newsroom.UnreadCount;
+            if (unread == 0) return;
+            ShowConfirmModal("모두 읽음", "검색·분류·페이지와 관계없이 전체 뉴스의 미열람 기사 " +
+                unread.ToString("N0") + "건을 읽음 처리합니다. 기사와 구단 대응 이슈는 삭제되지 않습니다.",
+                "모두 읽음", () =>
+                {
+                    int changed = _session.Newsroom.MarkAllRead();
+                    bool saved = TrySaveCurrent(0, out string error);
+                    ReturnToNewsFeed();
+                    if (!saved)
+                        ShowModal("자동 저장 실패", changed.ToString("N0") + "건은 현재 게임에서 읽음 처리됐습니다.\n" +
+                            error + "\n설정에서 수동 저장할 수 있습니다.", "확인");
+                });
         }
 
         private void ClearNewsFilters()
@@ -163,7 +210,7 @@ namespace BaseballDynasty
             _newsTopic = NewsFeedTopic.All;
             _newsSearch = _newsPeriod = "";
             _newsYear = _newsMonth = _newsDay = 0;
-            _newsImportantOnly = _newsUnreadOnly = _newsOldestFirst = false;
+            _newsOwnOnly = _newsImportantOnly = _newsUnreadOnly = _newsOldestFirst = false;
             _newsPage = 0;
         }
 
@@ -248,20 +295,31 @@ namespace BaseballDynasty
                 var label = button.GetComponentInChildren<Text>();
                 label.fontSize=22; label.resizeTextForBestFit=true; label.resizeTextMinSize=14; label.resizeTextMaxSize=22;
             }
-            RuntimeUI.Button(parent,_newsImportantOnly?"중요 뉴스 ✓":"중요 뉴스",_newsImportantOnly?_session.ClubColor:_panel2,_white,
-                new Vector2(.04f,.54f),new Vector2(.235f,.60f),Vector2.zero,Vector2.zero,
-                () => { _newsImportantOnly=!_newsImportantOnly; _newsPage=0; ShowNews(); });
-            RuntimeUI.Button(parent,_newsUnreadOnly?"미열람 ✓":"미열람",_newsUnreadOnly?_session.ClubColor:_panel2,_white,
-                new Vector2(.245f,.54f),new Vector2(.40f,.60f),Vector2.zero,Vector2.zero,
-                () => { _newsUnreadOnly=!_newsUnreadOnly; _newsPage=0; ShowNews(); });
-            RuntimeUI.Button(parent,_newsOldestFirst?"오래된 순":"최신 순",_panel2,_white,
-                new Vector2(.41f,.54f),new Vector2(.565f,.60f),Vector2.zero,Vector2.zero,
+            NewsCheckbox(parent, "우리 팀 뉴스만", _newsOwnOnly, .04f, .235f,
+                value => { _newsOwnOnly = value; _newsPage = 0; ShowNews(); });
+            NewsCheckbox(parent, "중요 기사만", _newsImportantOnly, .242f, .418f,
+                value => { _newsImportantOnly = value; _newsPage = 0; ShowNews(); });
+            NewsCheckbox(parent, "미열람", _newsUnreadOnly, .425f, .555f,
+                value => { _newsUnreadOnly = value; _newsPage = 0; ShowNews(); });
+            var sort = RuntimeUI.Button(parent,_newsOldestFirst?"오래된 순":"최신 순",_panel2,_white,
+                new Vector2(.562f,.54f),new Vector2(.695f,.60f),Vector2.zero,Vector2.zero,
                 () => { _newsOldestFirst=!_newsOldestFirst; _newsPage=0; ShowNews(); });
-            RuntimeUI.Button(parent,"초기화",_panel2,_white,new Vector2(.81f,.54f),new Vector2(.96f,.60f),Vector2.zero,Vector2.zero,ResetNewsFilters);
+            var readAll = RuntimeUI.Button(parent,"모두 읽음",_panel2,_white,
+                new Vector2(.702f,.54f),new Vector2(.843f,.60f),Vector2.zero,Vector2.zero,ConfirmMarkAllNewsRead);
+            readAll.interactable = newsroom.UnreadCount > 0;
+            var reset = RuntimeUI.Button(parent,"초기화",_panel2,_white,
+                new Vector2(.85f,.54f),new Vector2(.96f,.60f),Vector2.zero,Vector2.zero,ResetNewsFilters);
+            foreach (var button in new[] { sort, readAll, reset })
+            {
+                var label = button.GetComponentInChildren<Text>();
+                label.fontSize = 22; label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 14; label.resizeTextMaxSize = 22;
+            }
 
             var tokens = NewsFeedQuery.Tokens(_newsSearch);
             var filtered = newsroom.FeedArticles
-                .Where(a => (!_newsUnreadOnly || !a.Read) && (!_newsImportantOnly || NewsImportant(a)) &&
+                .Where(a => NewsFeedQuery.MatchesOptions(a, clubs[0], _session.ClubName,
+                        _newsOwnOnly, _newsImportantOnly, _newsUnreadOnly) &&
                     NewsFeedQuery.MatchesPeriod(a,_newsYear,_newsMonth,_newsDay))
                 .Where(a => _newsFilter == 0 ||
                     (_newsFilter == 1 && NewsFeedQuery.MatchesClub(a, clubs[0], _session.ClubName)) ||
@@ -273,7 +331,6 @@ namespace BaseballDynasty
             var articles = (_newsOldestFirst
                 ? filtered.OrderBy(x=>x.Article.Date).ThenBy(x=>x.Article.Id)
                 : filtered.OrderByDescending(x=>x.Article.Date).ThenByDescending(x=>x.Article.Id)).ToList();
-            TradeLabel(parent,articles.Count.ToString("N0")+"건",20,_muted,.58f,.54f,.80f,.60f);
 
             const int pageSize = 40;
             int pageCount = Math.Max(1,(articles.Count+pageSize-1)/pageSize);
@@ -288,7 +345,10 @@ namespace BaseballDynasty
             var last = RuntimeUI.Button(parent,"마지막",_panel2,_white,new Vector2(.83f,.005f),new Vector2(.96f,.055f),Vector2.zero,Vector2.zero,
                 () => { _newsPage=pageCount-1; ShowNews(); });
             first.interactable=prev.interactable=_newsPage>0; next.interactable=last.interactable=_newsPage+1<pageCount;
-            TradeLabel(parent,(_newsPage+1)+" / "+pageCount,20,_muted,.43f,.005f,.65f,.055f);
+            var countLabel = TradeLabel(parent,articles.Count.ToString("N0") + "건  ·  " + (_newsPage+1)+" / "+pageCount,
+                20,_muted,.325f,.005f,.675f,.055f);
+            countLabel.alignment = TextAnchor.MiddleCenter;
+            countLabel.resizeTextForBestFit = true; countLabel.resizeTextMinSize = 14; countLabel.resizeTextMaxSize = 20;
             var content = RuntimeUI.ScrollArea(parent,"NewsRows",new Vector2(.04f,.065f),new Vector2(.96f,.53f),Vector2.zero,Vector2.zero,
                 Mathf.Max(400f,visible.Count*98f));
             if (visible.Count == 0)

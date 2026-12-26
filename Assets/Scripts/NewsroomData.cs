@@ -56,6 +56,17 @@ namespace BaseballDynasty
         public IEnumerable<NewsArticle> FeedArticles => Articles.Where(a =>
             a.ClubId == 0 || !(a.Headline ?? "").StartsWith(MatchHonorHeadlinePrefix, StringComparison.Ordinal));
         public int UnreadCount => FeedArticles.Count(a => !a.Read);
+        public int MarkAllRead()
+        {
+            int changed = 0;
+            foreach (var article in FeedArticles)
+            {
+                if (article.Read) continue;
+                article.Read = true;
+                changed++;
+            }
+            return changed;
+        }
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
         public static string ApprovalLabel(float value) => value >= 78 ? "매우 호의적" : value >= 64 ? "호의적" : value >= 46 ? "중립" : value >= 32 ? "비판적" : "여론 악화";
         public static string CategoryLabel(NewsCategory category) => category switch
