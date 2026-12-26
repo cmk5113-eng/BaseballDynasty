@@ -25,7 +25,7 @@ namespace BaseballDynasty
             int championships = _session.League.Seasons.Count(s => s.Postseason?.Complete == true && s.Postseason.Champion.Id == 0);
             TradeLabel(dialog.transform, _session.ClubName + "  ·  한국시리즈 우승 " + championships + "회  ·  영구결번 " +
                 _session.Career.JerseyHonors.Count(h => h.ClubId == 0) + "명  ·  기록 시작 2027년", 23, _muted, 0.035f, 0.855f, 0.96f, 0.91f);
-            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당", "라이벌", "업적" };
+            string[] tabs = { "시즌 역사", "통산 타자", "통산 투수", "은퇴", "영구결번", "명예의 전당", "라이벌", "업적", "후계자" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
@@ -40,7 +40,8 @@ namespace BaseballDynasty
             else if (_careerTab == 4) DrawJerseyHistory(dialog.transform);
             else if (_careerTab == 5) DrawHallHistory(dialog.transform);
             else if (_careerTab == 6) DrawRivalries(dialog.transform);
-            else DrawClubAchievements(dialog.transform);
+            else if (_careerTab == 7) DrawClubAchievements(dialog.transform);
+            else DrawLegendSuccessions(dialog.transform);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, CloseModal);
         }

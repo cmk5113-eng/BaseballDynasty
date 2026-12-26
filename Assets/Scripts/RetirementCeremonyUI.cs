@@ -62,6 +62,8 @@ namespace BaseballDynasty
                 string achievements = string.Join(" / ", honors.Select(h => CareerClub(h.ClubId) + " #" + h.Number + " 영구결번"));
                 if (hall != null) achievements += (achievements.Length > 0 ? " · " : "") + "명예의 전당 헌액";
                 if (achievements.Length == 0) achievements = r.Reason ?? "선수 생활 종료";
+                var succession=LegendSuccession.Data(_session.Career).Records.FirstOrDefault(x=>x.Legend==p);
+                if(succession!=null) achievements += " · 후계자 " + succession.Successor.Name;
                 Label(achievements, 22, _muted, .05f, .29f, .95f, .36f);
                 Label("그라운드를 떠나도, 네가 남긴 기록은 사라지지 않아.", 30, _white, .05f, .19f, .95f, .28f, true);
                 Label("Legends Never Fade", 20, gold, .05f, .13f, .95f, .19f);

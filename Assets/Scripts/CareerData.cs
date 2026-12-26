@@ -72,6 +72,7 @@ namespace BaseballDynasty
         public readonly List<HallInduction> HallOfFame = new();
         public readonly List<JerseyHonor> JerseyHonors = new();
         public int LastProcessedSeason;
+        public LegendSuccessionData Successions = new();
 
         public static IEnumerable<PlayerData> KnownPlayers(LeagueSimulation league) =>
             league.Seasons.Concat(league.Futures.Seasons).SelectMany(s => s.Players.Keys).Distinct();
@@ -158,6 +159,7 @@ namespace BaseballDynasty
                 ? UniformCatalog.ForClub(session,clubId).Home : null;
             if (!Retire(p, clubId, p.JerseyNumber, date, p.Age >= 44 ? "고령 · 계약 만료" :
                 PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "계약 만료 · 부상 누적" : "계약 만료 · 선수 은퇴", uniform)) return false;
+            if (session != null && ReferenceEquals(session.League,league)) LegendSuccession.QueueRetirement(session,Retirement(p));
             roster.FirstTeam.Remove(p); roster.SecondTeam.Remove(p);
             return true;
         }
@@ -258,6 +260,8 @@ namespace BaseballDynasty
                 p.Age++;
                 TryRetireUnattached(p, -1, 0, league, date);
             }
+            // Resolve actual year-end retirees before AI clubs may retire their jersey numbers.
+            LegendSuccession.ResolveRetirements(session,date);
             int inducted = 0, jersey = 0;
             foreach (var entry in Retirements)
             {

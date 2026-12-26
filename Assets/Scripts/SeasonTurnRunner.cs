@@ -141,6 +141,7 @@ namespace BaseballDynasty
             string rivalSummary = finalTurn ? "" : s.Rivals.Advance(s, milestone.Date);
             s.RosterManagement.ReviewAll(milestone.Date);
             s.Clubhouse.CaptureRosters(s, milestone.Date);
+            LegendSuccession.Advance(s,previousDate,milestone.Date);
             timing.ManagementMs = clock.ElapsedMilliseconds - timing.PreparationMs - timing.LeagueMs;
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date, !finalTurn);

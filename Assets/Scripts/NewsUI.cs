@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             string h = a.Headline ?? "";
             if (JoiningCeremony.IsCeremony(a)) return NewsFeedTopic.ClubEvents;
+            if (h.StartsWith(LegendSuccession.NewsPrefix,StringComparison.Ordinal)) return NewsFeedTopic.Events;
             if (h.StartsWith(PlayerLifeEvents.NewsPrefix,StringComparison.Ordinal) ||
                 h.StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal) ||
                 h.StartsWith(PlayerLifeEvents.DonationPrefix,StringComparison.Ordinal)) return NewsFeedTopic.Events;
@@ -154,7 +155,8 @@ namespace BaseballDynasty
         public static bool IsImportant(NewsArticle a)
         {
             if (a.DecisionId > 0 || a.Internal || a.Category == NewsCategory.Market || a.Category == NewsCategory.Medical ||
-                (a.Headline??"").StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal)) return true;
+                (a.Headline??"").StartsWith(PlayerLifeEvents.DisciplinePrefix,StringComparison.Ordinal) ||
+                (a.Headline??"").StartsWith(LegendSuccession.NewsPrefix,StringComparison.Ordinal)) return true;
             return Has(a.Headline, "은퇴", "우승", "신기록", "통산", "최초", "MVP", "수상", "계약", "포스팅", "올스타");
         }
 

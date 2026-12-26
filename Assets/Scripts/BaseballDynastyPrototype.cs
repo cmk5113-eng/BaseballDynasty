@@ -2309,6 +2309,8 @@ namespace BaseballDynasty
                     if(!string.IsNullOrEmpty(p.FamilySummary)) Add("야구인 가족",p.FamilySummary);
                     var national=_session.International.History.SelectMany(t=>t.Roster.Where(x=>x.Player==p).Select(x=>new{Tournament=t,Selection=x})).OrderByDescending(x=>x.Tournament.Date).ToList();
                     Add("선수 이벤트 이력",PlayerLifeEvents.RecentHistory(p,12));
+                    string lineage=LegendSuccession.Profile(_session,p);
+                    if (!string.IsNullOrEmpty(lineage)) Add("레전드 계보",lineage);
                     Add("국가대표 커리어 · "+national.Count+"회 선발",national.Count==0?"선발 이력 없음":
                         "우승 "+national.Count(x=>x.Tournament.Rank==1)+"회 / 3위 이내 "+national.Count(x=>x.Tournament.Rank>=1&&x.Tournament.Rank<=3)+"회 / FA 포상 누적 "+national.Sum(x=>x.Selection.FAPoints)+"일");
                     foreach(var entry in national)
