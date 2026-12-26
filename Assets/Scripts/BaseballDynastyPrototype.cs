@@ -941,13 +941,17 @@ namespace BaseballDynasty
 
             var structure = RuntimeUI.Panel(main.transform, "CostStructure", _panel,
                 new Vector2(0.65f, 0.28f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(structure.transform, "월 고정비 구조", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(structure.transform, "월 고정비 전망", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.07f, 0.84f), new Vector2(0.93f, 0.96f), Vector2.zero, Vector2.zero);
-            AddInfoLine(structure.transform, "선수 급여", FormatMoney(payroll / 12f), 0.69f);
-            AddInfoLine(structure.transform, "직원+프런트", FormatMoney(_session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff, _session.Calendar.CurrentDate.Year)), 0.55f);
-            AddInfoLine(structure.transform, "시설 유지비", FormatMoney(_session.Finance.GetFacilityMonthlyExpense(_session.Calendar.CurrentDate)), 0.41f);
-            AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(_session.Finance.MonthlyMarketingExpenseEok), 0.27f);
-            AddInfoLine(structure.transform, "모기업 지원 잔액", FormatMoney(_session.Board.Current?.RemainingSupportEok ?? _session.Finance.ParentCompanySupportLimitEok), 0.13f);
+            float monthlyPayroll = payroll / 12f;
+            float monthlyOffice = _session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff, _session.Calendar.CurrentDate.Year);
+            float monthlyFacilities = _session.Finance.GetFacilityMonthlyExpense(_session.Calendar.CurrentDate);
+            float monthlyMarketing = _session.Finance.MonthlyMarketingExpenseEok;
+            AddInfoLine(structure.transform, "선수 급여", FormatMoney(monthlyPayroll), 0.69f);
+            AddInfoLine(structure.transform, "직원+프런트", FormatMoney(monthlyOffice), 0.55f);
+            AddInfoLine(structure.transform, "시설 유지비", FormatMoney(monthlyFacilities), 0.41f);
+            AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(monthlyMarketing), 0.27f);
+            AddInfoLine(structure.transform, "예상 고정비 합계", FormatMoney(monthlyPayroll + monthlyOffice + monthlyFacilities + monthlyMarketing), 0.13f);
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
                 new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
