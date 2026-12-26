@@ -65,6 +65,7 @@ public static class BaseballDynastyNewsSmokeTest
         newsroom.Advance(s, date, date.AddDays(31), null);
         Check(expiring.Selected == -2 && !expiring.Pending, "기한 경과 자동 종료");
         VerifyFeatureArticles();
+        VerifyCareerMilestoneIntervals();
         VerifyTitlesSave();
         VerifyFACompensationNews();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
@@ -114,6 +115,64 @@ public static class BaseballDynastyNewsSmokeTest
         count=news.Articles.Count;
         news.Advance(s,first.Date,second.Date.AddDays(1),null);
         Check(news.Articles.Count==count,"동일 진행 기사 중복 방지");
+    }
+
+    private static void VerifyCareerMilestoneIntervals()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        var hitters = s.Roster.FirstTeam.Where(p => !p.IsPitcher).Take(4).ToList();
+        var hitter = hitters[0]; var veteran = hitters[1]; var rookie = hitters[2]; var shortCareer = hitters[3];
+        var pitchers = s.Roster.FirstTeam.Where(p => p.IsPitcher).Take(2).ToList();
+        var pitcher = pitchers[0]; var shortArm = pitchers[1];
+        rookie.DraftEntrySeason = season.Year;
+        var batPrior = new SeasonPlayerRecord { Player = hitter, LastClubId = 0, BattingGames = 998 };
+        batPrior.Batting.Player = hitter; batPrior.Batting.H = 498; batPrior.Batting.HR = 98; batPrior.Batting.AB = 3000;
+        season.Players.Add(hitter, batPrior);
+        var armPrior = new SeasonPlayerRecord { Player = pitcher, LastClubId = 0, PitchingGames = 998 };
+        armPrior.Pitching.Player = pitcher; armPrior.Pitching.W = 48; armPrior.Pitching.K = 498;
+        season.Players.Add(pitcher, armPrior);
+        var veteranPrior = new SeasonPlayerRecord { Player = veteran, LastClubId = 0, BattingGames = 2999 };
+        veteranPrior.Batting.Player = veteran; veteranPrior.Batting.H = 4499; veteranPrior.Batting.HR = 699;
+        veteranPrior.Batting.AB = 15000; season.Players.Add(veteran, veteranPrior);
+        var shortPrior = new SeasonPlayerRecord { Player = shortCareer, LastClubId = 0, BattingGames = 99 };
+        shortPrior.Batting.Player = shortCareer; shortPrior.Batting.H = 99; shortPrior.Batting.HR = 49; shortPrior.Batting.AB = 400;
+        season.Players.Add(shortCareer, shortPrior);
+        var shortArmPrior = new SeasonPlayerRecord { Player = shortArm, LastClubId = 0, PitchingGames = 99 };
+        shortArmPrior.Pitching.Player = shortArm; shortArmPrior.Pitching.W = 9; shortArmPrior.Pitching.K = 99;
+        season.Players.Add(shortArm, shortArmPrior);
+
+        var first = season.Schedule.First(g => g.Home.Id == 0);
+        var second = season.Schedule.First(g => g.Home.Id == 0 && g.Date > first.Date);
+        foreach (var game in new[] { first, second })
+        {
+            game.HomeBatters.Add(new BattingLine { Player = hitter, Position = hitter.PrimaryPosition, PA = 4, AB = 4, H = 1, HR = 1, R = 1, RBI = 1 });
+            game.HomePitchers.Add(new PitchingLine { Player = pitcher, Outs = 3, W = 1, K = 1 });
+            if (game == first)
+            {
+                game.HomeBatters.Add(new BattingLine { Player = shortCareer, Position = shortCareer.PrimaryPosition, PA = 4, AB = 4, H = 1, HR = 1 });
+                game.HomePitchers.Add(new PitchingLine { Player = shortArm, Outs = 3, W = 1, K = 1 });
+            }
+            if (game == second)
+            {
+                game.HomeBatters.Add(new BattingLine { Player = veteran, Position = veteran.PrimaryPosition, PA = 4, AB = 4, H = 1, HR = 1, R = 1, RBI = 1 });
+                game.HomeBatters.Add(new BattingLine { Player = rookie, Position = rookie.PrimaryPosition, PA = 4, AB = 4, H = 1, HR = 1, R = 1, RBI = 1 });
+            }
+            game.HomeRuns = 4; game.AwayRuns = 1;
+            season.ApplyResult(game);
+        }
+        s.Newsroom.Advance(s, first.Date, second.Date.AddDays(1), null);
+        var achievements = s.Newsroom.Articles.Where(a => a.Headline.Contains(", 통산 ") && a.Headline.EndsWith(" 달성")).ToList();
+        Check(!achievements.Any(a => a.Game == first) && !achievements.Any(a => a.Player == rookie), "기준 미달/첫 기록 달성 뉴스 방지");
+        var batting = achievements.Single(a => a.Player == hitter);
+        Check(batting.Game == second && batting.Headline.Contains("500안타") && batting.Headline.Contains("100홈런") &&
+            batting.Headline.Contains(1000.ToString("N0") + "경기 출전"), "타격 및 출전 기록 단위");
+        var pitching = achievements.Single(a => a.Player == pitcher);
+        Check(pitching.Game == second && pitching.Headline.Contains("50승") && pitching.Headline.Contains("500탈삼진") &&
+            pitching.Headline.Contains(1000.ToString("N0") + "경기 출전"), "투구 및 출전 기록 단위");
+        var exceptional = achievements.Single(a => a.Player == veteran);
+        Check(exceptional.Headline.Contains(4500.ToString("N0") + "안타") && exceptional.Headline.Contains("700홈런") &&
+            exceptional.Headline.Contains(3000.ToString("N0") + "경기 출전"), "기존 최고 구간 초과 기록 기사");
     }
 
     private static void VerifyFACompensationNews()

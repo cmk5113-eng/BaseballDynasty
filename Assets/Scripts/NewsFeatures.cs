@@ -82,20 +82,39 @@ namespace BaseballDynasty
         }
 
         // Index order deliberately mirrors the game record fields, not hidden ability.
-        private static readonly (string Unit, int[] Marks, int Divisor, bool RookieFirst)[] CareerMarks =
+        // Interval > 0 means every multiple, including records beyond the old fixed-list ceiling.
+        // Other statistical categories keep their existing editorial thresholds.
+        private static readonly (string Unit, int[] Marks, int Interval, int Divisor, bool RookieFirst)[] CareerMarks =
         {
-            ("안타", new[]{100,500,1000,1500,2000,2500,3000,3500,4000},1,true),
-            ("홈런", new[]{50,100,150,200,250,300,350,400,450,500,600},1,true),
-            ("타점", new[]{100,500,1000,1500,2000},1,false),
-            ("득점", new[]{100,500,1000,1500,2000},1,false),
-            ("도루", new[]{50,100,200,300,400,500,600},1,false),
-            ("경기 출전", new[]{100,500,1000,1500,2000,2500},1,false),
-            ("승", new[]{10,50,100,150,200,250,300},1,true),
-            ("탈삼진", new[]{100,500,1000,1500,2000,2500,3000},1,false),
-            ("세이브", new[]{50,100,150,200,250,300,400,500},1,true),
-            ("홀드", new[]{50,100,150,200,250,300},1,false),
-            ("이닝", new[]{100,500,1000,1500,2000,2500,3000},3,false)
+            ("안타", Array.Empty<int>(),500,1,false),
+            ("홈런", Array.Empty<int>(),100,1,false),
+            ("타점", new[]{100,500,1000,1500,2000},0,1,false),
+            ("득점", new[]{100,500,1000,1500,2000},0,1,false),
+            ("도루", new[]{50,100,200,300,400,500,600},0,1,false),
+            ("경기 출전", Array.Empty<int>(),1000,1,false),
+            ("승", Array.Empty<int>(),50,1,false),
+            ("탈삼진", Array.Empty<int>(),500,1,false),
+            ("세이브", new[]{50,100,150,200,250,300,400,500},0,1,true),
+            ("홀드", new[]{50,100,150,200,250,300},0,1,false),
+            ("이닝", new[]{100,500,1000,1500,2000,2500,3000},0,3,false)
         };
+
+        private static IEnumerable<int> RelevantCareerMarks(
+            (string Unit, int[] Marks, int Interval, int Divisor, bool RookieFirst) rule,
+            int before, int after, int previewMargin)
+        {
+            if (rule.Interval <= 0)
+            {
+                foreach (int mark in rule.Marks) yield return mark;
+                yield break;
+            }
+
+            // Only inspect boundaries within range of this game's achievement or preview.
+            long limit = (long)after / rule.Divisor + previewMargin;
+            long first = ((long)before / rule.Divisor / rule.Interval + 1) * rule.Interval;
+            for (long mark = first; mark <= limit && mark <= int.MaxValue / rule.Divisor; mark += rule.Interval)
+                yield return (int)mark;
+        }
         private static int[] CareerValues(BattingLine b, PitchingLine p, int games)
             => new[] { b?.H ?? 0, b?.HR ?? 0, b?.RBI ?? 0, b?.R ?? 0, b?.SB ?? 0, games,
                 p?.W ?? 0, p?.K ?? 0, p?.Saves ?? 0, p?.Holds ?? 0, p?.Outs ?? 0 };
@@ -151,23 +170,23 @@ namespace BaseballDynasty
                     int before = sum[i]; sum[i] += d.Values[i];
                     if (d.Values[i] <= 0 || before < 0) continue;
                     var rule = CareerMarks[i];
+                    int reachedBefore = reached.Count;
                     // Do not call the first recorded hit of a pre-existing veteran
                     // a debut. Only locally drafted rookies get first-career news.
                     if (rule.RookieFirst && d.ClubId == 0 && d.Player.DraftEntrySeason > 0 && before == 0)
                         reached.Add("첫 " + rule.Unit);
-                    foreach (int mark in rule.Marks)
+                    int margin=i==0?25:i==1?5:i==6?3:i==7?20:i==8?5:0;
+                    foreach (int mark in RelevantCareerMarks(rule, before, sum[i], margin))
                     {
                         if (before < mark * rule.Divisor && sum[i] >= mark * rule.Divisor)
                             reached.Add(mark.ToString("N0") + rule.Unit);
-                        int margin=i==0?25:i==1?5:i==6?3:i==7?20:i==8?5:0;
                         bool major=i==0?mark>=1000:i==1||i==6||i==8?mark>=100:i==7&&mark>=1000;
                         if(margin>0&&major&&d.ClubId==0&&before<(mark-margin)*rule.Divisor&&sum[i]>=(mark-margin)*rule.Divisor&&sum[i]<mark*rule.Divisor)
                             Publish(d.Game.Date,NewsCategory.League,"기록 도전 · "+d.Player.Name+", 통산 "+mark.ToString("N0")+rule.Unit+" 눈앞",
                                 "실제 경기 종료 집계 기준 "+(sum[i]/rule.Divisor).ToString("N0")+rule.Unit+". 대기록까지 "+
                                 (mark-sum[i]/rule.Divisor)+rule.Unit+" 남았다.\n"+ScoreLine(s,d.Game),d.ClubId,true,game:d.Game,player:d.Player);
                     }
-                    if (reached.Count > 0 && (rule.Marks.Any(m => before < m * rule.Divisor && sum[i] >= m * rule.Divisor) ||
-                        (rule.RookieFirst && d.ClubId == 0 && d.Player.DraftEntrySeason > 0 && before == 0)))
+                    if (reached.Count > reachedBefore)
                         updated.Add(rule.Unit + " " + (rule.Divisor == 3 ? (sum[i] / 3) + "." + (sum[i] % 3) : sum[i].ToString("N0")));
                 }
                 if (reached.Count == 0) continue;
