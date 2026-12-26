@@ -2003,16 +2003,23 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
 
             RuntimeUI.Label(main.transform, "선수단", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.035f, 0.88f), new Vector2(0.30f, 0.97f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.88f), new Vector2(0.19f, 0.97f), Vector2.zero, Vector2.zero);
+            var view=RuntimeUI.Button(main.transform,_rosterThoughtView?"기량 보기":"생각 보기",
+                _rosterThoughtView?_session.ClubColor:_panel2,_white,new Vector2(.195f,.89f),new Vector2(.30f,.96f),
+                Vector2.zero,Vector2.zero,()=>{_rosterThoughtView=!_rosterThoughtView;ShowRoster();});
+            var viewText=view.GetComponentInChildren<Text>();
+            viewText.resizeTextForBestFit=true;viewText.resizeTextMinSize=15;viewText.resizeTextMaxSize=23;
 
-            var players = SortedRoster(_session.Roster.GetRosterDisplayPlayers(_rosterLevel));
+            var rosterPlayers = _session.Roster.GetRosterDisplayPlayers(_rosterLevel);
+            var players = _rosterThoughtView?rosterPlayers.ToList():SortedRoster(rosterPlayers);
             int registered = _session.Roster.GetPlayers(_rosterLevel).Count;
             int pendingRenewals = _session.Roster.UnsignedRenewals().Count;
             if (!RosterManagement.Players(_session.Roster).Any()) RecordTutorial(TutorialAction.PotentialSort | TutorialAction.PlayerDetail | TutorialAction.RecentGames | TutorialAction.Career);
             string rosterName = _rosterLevel == RosterLevel.FirstTeam ? "1군" : "2군";
 
             string rosterSummary = rosterName + " " + registered + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68" +
-                (pendingRenewals > 0 ? " · 재계약 대기 " + pendingRenewals + "명 (2군 목록)" : " · 열 제목 클릭 정렬 · 별점은 추정");
+                (pendingRenewals > 0 ? " · 재계약 대기 " + pendingRenewals + "명 (2군 목록)" :
+                    _rosterThoughtView?" · 선수 선택 시 생각과 원인 확인":" · 열 제목 클릭 정렬 · 별점은 추정");
             RuntimeUI.Label(main.transform, rosterSummary,
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.035f, 0.82f), new Vector2(0.53f, 0.88f), Vector2.zero, Vector2.zero);
@@ -2038,6 +2045,11 @@ namespace BaseballDynasty
             var header = RuntimeUI.Panel(main.transform, "RosterHeader", _panel2,
                 new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.815f), Vector2.zero, Vector2.zero);
 
+            if(_rosterThoughtView)
+            {
+                DrawRosterThoughtTable(main.transform,header.transform,players);
+                return;
+            }
             string[] columns = { "#", "선수", "POS", "나이", "투타", "연봉", "종합", "잠재", "경기", "인기도" };
             float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
             SortColumns(header.transform, columns, bounds, _rosterSort, _rosterDescending, index =>
@@ -2232,6 +2244,12 @@ namespace BaseballDynasty
             switch(tab)
             {
                 case 0:
+                    if(own)
+                    {
+                        var thought=PlayerThoughts.ForOwned(_session,p)?.Primary;
+                        if(thought!=null)Add("현재 생각 · "+PlayerThoughts.MoodLabel(thought.Mood),
+                            thought.Text+"\n"+thought.Reason+"\n관리 탭에서 다른 생각과 상태를 확인할 수 있습니다.");
+                    }
                     Add("기본 정보",p.Age+"세 · "+p.HandednessLabel+" · "+p.PrimaryPosition+
                         (string.IsNullOrWhiteSpace(p.Nationality)?"":" · "+p.Nationality)+"\n"+
                         "연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 계약":"미계약")+
@@ -2297,6 +2315,8 @@ namespace BaseballDynasty
                 case 4:
                     if(own)
                     {
+                        var thoughts=PlayerThoughts.ForOwned(_session,p);
+                        if(thoughts!=null)Add("현재 생각 및 관심사",thoughts.Summary);
                         var psych=ClubhouseData.Profile(p);
                         Add("심리와 관계","멘탈 "+p.Mental+" / 100\n"+ClubhouseData.PersonalityLabel(p)+" / 사기 "+ClubhouseData.MoraleLabel(psych.Morale)+
                             " / 감독 관계 "+ClubhouseData.TrustLabel(psych.ManagerTrust)+" / "+ClubhouseData.ConcernLabel(psych));

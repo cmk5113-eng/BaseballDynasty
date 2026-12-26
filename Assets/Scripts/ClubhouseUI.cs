@@ -41,7 +41,7 @@ namespace BaseballDynasty
                 () => { _clubhouseTab = 1; ShowClubhouseCenter(); });
             if (_clubhouseTab == 0)
             {
-                string[] labels = { "전체", "1군", "2군", "불만 선수" };
+                string[] labels = { "전체", "1군", "2군", "불만 선수", "주의·심각", "긍정" };
                 RuntimeUI.Button(dialog.transform, labels[_clubhouseFilter], _panel2, _white,
                     new Vector2(.375f, .66f), new Vector2(.515f, .725f), Vector2.zero, Vector2.zero,
                     () => { _clubhouseFilter = (_clubhouseFilter + 1) % labels.Length; ShowClubhouseCenter(); });
@@ -60,20 +60,25 @@ namespace BaseballDynasty
                 new Vector2(.53f,.66f),new Vector2(.745f,.725f),Vector2.zero,Vector2.zero,OpenCultureCenter);
             if (_clubhouseTab == 0)
             {
-                var players = roster.Where(p => _clubhouseFilter == 0 || _clubhouseFilter == 1 && s.Roster.FirstTeam.Contains(p) ||
-                    _clubhouseFilter == 2 && s.Roster.SecondTeam.Contains(p) || _clubhouseFilter == 3 && ClubhouseData.Profile(p).Unrest >= 35f)
-                    .OrderByDescending(p => ClubhouseData.Profile(p).TradeRequest).ThenByDescending(p => ClubhouseData.Profile(p).Unrest)
-                    .ThenBy(p => p.JerseyNumber).ToList();
-                string[] headers = { "선수", "성격", "기대 역할", "사기", "감독 관계", "불만", "최근 1/2군 G" };
-                float[] bounds = { 0, .17f, .30f, .45f, .55f, .67f, .85f, 1f };
+                var snapshots=PlayerThoughts.ForRoster(s,roster);
+                var players = roster.Where(p=>snapshots.ContainsKey(p)).Where(p => _clubhouseFilter == 0 ||
+                    _clubhouseFilter == 1 && s.Roster.FirstTeam.Contains(p) ||
+                    _clubhouseFilter == 2 && s.Roster.SecondTeam.Contains(p) ||
+                    _clubhouseFilter == 3 && (ClubhouseData.ReadProfile(p).Unrest>=35f||ClubhouseData.ReadProfile(p).TradeRequest) ||
+                    _clubhouseFilter == 4 && (snapshots[p].Primary.Mood==ThoughtMood.Concern||snapshots[p].Primary.Mood==ThoughtMood.Urgent) ||
+                    _clubhouseFilter == 5 && snapshots[p].Primary.Mood==ThoughtMood.Positive)
+                    .OrderByDescending(p=>snapshots[p].Primary.Priority).ThenBy(p=>p.JerseyNumber).ToList();
+                string[] headers = { "선수", "성격", "기대 역할", "사기", "감독 관계", "현재 생각" };
+                float[] bounds = { 0, .18f, .31f, .46f, .55f, .66f, 1f };
                 var content = CareerTable(dialog.transform, headers, bounds, players.Count, .65f);
                 for (int i = 0; i < players.Count; i++)
                 {
-                    var p = players[i]; var m = ClubhouseData.Profile(p);
-                    var row = LeagueRow(content, i, m.TradeRequest, () => ShowClubhousePlayer(p, returnToList: RememberModalScroll(ShowClubhouseCenter)));
-                    LeagueColumns(row.transform, new[] { "#" + p.JerseyNumber + " " + p.Name, ClubhouseData.PersonalityLabel(p), ClubhouseData.RoleLabel(m.Role),
-                        ClubhouseData.MoraleLabel(m.Morale), ClubhouseData.TrustLabel(m.ManagerTrust), ClubhouseData.ConcernLabel(m),
-                        m.LastFirstAppearances + "/" + m.LastFarmAppearances }, bounds, false, m.Unrest >= 62f ? new Color(1f, .66f, .43f) : _white);
+                    var p=players[i];var m=ClubhouseData.ReadProfile(p);
+                    var thought=snapshots[p].Primary;
+                    var row=LeagueRow(content,i,m.TradeRequest,()=>ShowClubhousePlayer(p,returnToList:RememberModalScroll(ShowClubhouseCenter)));
+                    LeagueColumns(row.transform,new[]{"#"+p.JerseyNumber+" "+p.Name,ClubhouseData.PersonalityLabel(p),ClubhouseData.RoleLabel(m.Role),
+                        ClubhouseData.MoraleLabel(m.Morale),ClubhouseData.TrustLabel(m.ManagerTrust),""},bounds);
+                    DrawThoughtBadge(row.transform,thought,bounds[5]+.006f,.09f,.987f,.91f);
                 }
                 if (players.Count == 0) TradeLabel(content, "해당하는 선수가 없습니다.", 23, _muted, .02f, .83f, .98f, .99f);
             }
@@ -90,7 +95,7 @@ namespace BaseballDynasty
                 }
                 if (events.Count == 0) TradeLabel(content, "아직 기록된 면담이나 불만이 없습니다.", 23, _muted, .02f, .83f, .98f, .99f);
             }
-            TradeLabel(dialog.transform, _clubhouseNotice.Length == 0 ? "선수를 선택해 출전 기대 및 개별 면담을 확인하세요." : _clubhouseNotice,
+            TradeLabel(dialog.transform, _clubhouseNotice.Length == 0 ? "선수를 선택해 생각의 근거 및 개별 면담을 확인하세요." : _clubhouseNotice,
                 19, _muted, .035f, .025f, .76f, .095f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .095f),
                 Vector2.zero, Vector2.zero, CloseModal);
@@ -283,12 +288,15 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "불만 상태", m.TradeRequest ? "이적 요청" : m.Unrest >= 62f ? "심각" : m.Unrest >= 35f ? "불만" : "안정",
                 ClubhouseData.ConcernLabel(m), .74f, .70f, .965f, .83f);
             var report = RuntimeUI.Panel(dialog.transform, "PsychReport", _panel2, new Vector2(.035f, .47f), new Vector2(.965f, .685f), Vector2.zero, Vector2.zero);
-            TradeLabel(report.transform, "최근 정기 평가", 25, _white, .03f, .74f, .96f, .96f, true);
-            string usage = "1군 " + m.LastFirstAppearances + "경기" + (player.IsPitcher && player.PrimaryPosition == "SP" ? " (선발 " + m.LastFirstStarts + ")" : "") +
-                " / 건강한 1군 경기 " + m.LastFirstGames + "  ·  2군 " + m.LastFarmAppearances + "경기";
-            TradeLabel(report.transform, usage, 22, _white, .03f, .48f, .97f, .72f);
-            TradeLabel(report.transform, m.LastReport + " / " + ClubhouseData.ConcernLabel(m), 23, _muted, .03f, .19f, .97f, .47f);
-            TradeLabel(report.transform, "최근 면담 " + (m.LastConversation == default ? "-" : m.LastConversation.ToString("yyyy.MM.dd")), 18, _muted, .03f, .02f, .96f, .20f);
+            var thought=PlayerThoughts.ForOwned(s,player)?.Primary;
+            DrawThoughtBadge(report.transform,thought,.03f,.69f,.97f,.96f);
+            TradeLabel(report.transform,thought?.Reason??"관찰 정보 없음",20,_white,.03f,.43f,.97f,.68f);
+            string usage="최근 정기 평가: 1군 "+m.LastFirstAppearances+"경기"+
+                (player.IsPitcher&&player.PrimaryPosition=="SP"?" (선발 "+m.LastFirstStarts+")":"")+
+                " / 건강한 1군 경기 "+m.LastFirstGames+" · 2군 "+m.LastFarmAppearances+"경기";
+            TradeLabel(report.transform,usage,19,_muted,.03f,.22f,.97f,.43f);
+            TradeLabel(report.transform,m.LastReport+" · 최근 면담 "+
+                (m.LastConversation==default?"-":m.LastConversation.ToString("yyyy.MM.dd")),18,_muted,.03f,.02f,.97f,.22f);
 
             string[] names = { "격려", "출전 역할 면담", "육성 계획 공유", "감독과 중재" };
             string[] details = { "사기 회복", "기대 역할 조율", "성장 방향 논의", "감독 신뢰 회복" };

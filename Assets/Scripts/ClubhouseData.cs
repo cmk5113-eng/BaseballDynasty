@@ -458,6 +458,9 @@ namespace BaseballDynasty
             return p.Psychology = InitialProfile(p);
         }
 
+        // UI state inspection must not modify the simulation or the save graph.
+        public static PlayerPsychology ReadProfile(PlayerData p) => p.Psychology ?? InitialProfile(p);
+
         // Deterministic initialization can be evaluated without writing to player state.
         private static PlayerPsychology InitialProfile(PlayerData p)
         {
@@ -637,20 +640,30 @@ namespace BaseballDynasty
             Side(game.Home, game.HomeRuns, game.AwayRuns, game.HomeBatters, game.HomePitchers);
         }
 
-        private static float Utilization(PlayerData p, PlayerPsychology m, bool first, out bool sample)
+        private static float Utilization(PlayerData p, PlayerPsychology m, bool first, out bool sample) =>
+            AssessUsage(p,m,first,false,out sample);
+
+        // Same role expectation and minimum healthy sample for both simulation
+        // and player-thought presentation. The UI may inspect the last period.
+        public static float AssessUsage(PlayerData p, PlayerPsychology m, bool first, bool lastPeriod, out bool sample)
         {
             sample = false;
             bool farm = m.Role == RoleExpectation.Development && !first;
             if (m.Role == RoleExpectation.Depth) return 0f;
-            int games = farm ? m.HealthyFarmGames : m.HealthyFirstGames;
+            int firstGames=lastPeriod?m.LastFirstGames:m.HealthyFirstGames;
+            int farmGames=lastPeriod?m.LastFarmGames:m.HealthyFarmGames;
+            int firstAppearances=lastPeriod?m.LastFirstAppearances:m.FirstAppearances;
+            int farmAppearances=lastPeriod?m.LastFarmAppearances:m.FarmAppearances;
+            int firstStarts=lastPeriod?m.LastFirstStarts:m.FirstStarts;
+            int games = farm ? farmGames : firstGames;
             if (games < 5) return 0f;
             sample = true;
-            int appearances = farm ? m.FarmAppearances : p.PrimaryPosition == "SP" && p.IsPitcher ? m.FirstStarts : m.FirstAppearances;
+            int appearances = farm ? farmAppearances : p.PrimaryPosition == "SP" && p.IsPitcher ? firstStarts : firstAppearances;
             float target = p.IsPitcher ? (p.PrimaryPosition == "SP" ? .15f : .22f) : .62f;
             if (m.Role == RoleExpectation.Contributor) target *= .57f;
             if (m.Role == RoleExpectation.Development) target *= .55f;
             // A young reserve receiving genuine first-team chances should not object to fewer farm games.
-            if (farm) appearances += m.FirstAppearances;
+            if (farm) appearances += firstAppearances;
             return Clip((appearances / (float)games - target) / Math.Max(.05f, target), -1f, 1f);
         }
 
