@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 44 && type == typeof(DevelopmentData) && field.Name == nameof(DevelopmentData.Support)) return false;
             if (version < 43 && type == typeof(DraftProspect) && field.Name == nameof(DraftProspect.Combine)) return false;
             if (version < 42 && type == typeof(CareerData) && field.Name == nameof(CareerData.Successions)) return false;
             if (version < 41 && ((type == typeof(PlayerData) && field.Name == nameof(PlayerData.Life)) ||
@@ -368,6 +369,7 @@ namespace BaseballDynasty
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
                 if (value is PlayerData appearancePlayer) AppearanceRules.Ensure(appearancePlayer);
+                if (_version < 44 && value is DevelopmentData oldSupport) oldSupport.Support = new PremiumSupportData();
                 if (_version < 26 && value is LeagueClub oldClub) oldClub.OriginalIndex = oldClub.Id;
                 if (_version < 26 && value is FacilityData oldStadium) oldStadium.BaseStadiumSeats = 24000;
                 if (_version < 25 && value is FAMarket oldFA) oldFA.PendingCompensations = new List<PendingFACompensation>();

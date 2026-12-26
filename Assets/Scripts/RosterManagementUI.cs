@@ -47,8 +47,8 @@ namespace BaseballDynasty
                     () => { management.Policy = selected; ShowRosterControl(); });
                 TradeLabel(dialog.transform, notes[i], 18, _muted, x, 0.36f, x + 0.285f, 0.44f);
             }
-            TradeLabel(dialog.transform, "감독은 기량 추정, 피로, 포지션 수요를 판단해 1군을 구성합니다. 선수 배치는 감독 권한이며 구단주는 육성 방침을 설정합니다.",
-                21, _muted, 0.05f, 0.23f, 0.95f, 0.34f);
+            TradeLabel(dialog.transform,"감독이 기량·피로·포지션에 따라 1군을 구성합니다.",21,_muted,.05f,.23f,.57f,.34f);
+            SupportButton(dialog.transform,"특별 지원 / 전지훈련",.59f,.24f,.95f,.33f,()=>OpenPremiumSupportCenter(0,ShowRosterControl));
             RuntimeUI.Button(dialog.transform, "감독 재편 요청", _session.ClubColor, _white,
                 new Vector2(0.05f, 0.12f), new Vector2(0.33f, 0.22f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -81,7 +81,8 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "최근 훈련", player.LatestTrainingReport, "수치 대신 정성 평가", 0.36f, 0.62f, 0.64f, 0.77f);
             AddMetricCard(dialog.transform, "훈련 중점", RosterManagement.FocusLabel(player), "코치 훈련 배분", 0.67f, 0.62f, 0.95f, 0.77f);
             TradeLabel(dialog.transform, player.GetVisibleSummary() + "\n" + player.GetScoutingComment() + "\n멘토: " + (TeamCulture.Mentoring(_session.Roster,player)?.Mentor.Name ?? "미지정"), 22, _muted, 0.05f, 0.40f, 0.95f, 0.60f);
-            TradeLabel(dialog.transform, "개인별 훈련 요청", 25, _white, 0.05f, 0.31f, 0.95f, 0.39f, true);
+            TradeLabel(dialog.transform,"개인별 훈련 요청",25,_white,.05f,.31f,.50f,.39f,true);
+            SupportButton(dialog.transform,"특별 회복 / 훈련",.61f,.31f,.95f,.39f,()=>ShowPremiumIndividual(player,SupportService.Training,()=>LeavePremiumSupport(()=>ShowPlayerTraining(player,returnToList))));
             var choices = RosterManagement.FocusOptions(player);
             for (int i = 0; i < choices.Length; i++)
             {

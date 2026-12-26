@@ -198,6 +198,13 @@ namespace BaseballDynasty
             else if(p.TrainingFatigue>=75f&&!serving&&p.ContractYears>0)
                 Add(ThoughtMood.Concern,70,"몸 상태","피로가 쌓여 휴식이 필요함","현재 선수 컨디션: "+RosterManagement.ConditionLabel(p));
 
+            if(!serving&&injury==null&&!PlayerLifeEvents.IsSuspended(p,date)&&p.ContractYears>0)
+            {
+                var support=s.RosterManagement.Development.Support;
+                if(support.HasTraining(p,date))Add(ThoughtMood.Positive,51,"특별 훈련","구단의 맞춤 훈련 지원을 기대하고 있음",support.Status(p,date,SupportService.Training));
+                if(support.HasCamp(p,date))Add(ThoughtMood.Positive,53,"전지훈련","전지훈련에 집중하고 있음","예약한 전지훈련 기간");
+            }
+
             if(!settled)
                 Add(ThoughtMood.Neutral,74,"적응","새 구단에 적응하고 있음","현재 소속과 마지막 심리 평가 구단이 다름");
             else

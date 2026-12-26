@@ -35,6 +35,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Coaching", BaseballDynastyCoachingSmokeTest.Run),
             ("Delegation", BaseballDynastyDelegationSmokeTest.Run),
             ("Development", BaseballDynastyDevelopmentSmokeTest.Run),
+            ("Premium support", BaseballDynastyPremiumSupportSmokeTest.Run),
             ("Difficulty", BaseballDynastyDifficultySmokeTest.Run),
             ("Economy", BaseballDynastyEconomySmokeTest.Run),
             ("Fan", BaseballDynastyFanSmokeTest.Run),

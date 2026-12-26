@@ -217,13 +217,15 @@ namespace BaseballDynasty
                     float recovery = _finance.Facilities?.RecoveryBonus(cursor) ?? 0f;
                     int healthyDays = MilitaryRules.TrainingDays(p, cursor, end, Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days);
                     var intensity = Development.Effective(p);
+                    var paid=Development.Support.Effect(p,cursor,end,healthyDays,Injuries);
                     string before = p.GetVisibleSummary();
                     int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive,
-                        growthBoost * DevelopmentData.GrowthFactor(intensity) * TeamCulture.TrainingFactor(_own,p,cursor,end,Injuries), recovery, DevelopmentData.LoadDelta(intensity),
+                        growthBoost * DevelopmentData.GrowthFactor(intensity) * TeamCulture.TrainingFactor(_own,p,cursor,end,Injuries) * paid.Growth, recovery + paid.Recovery, DevelopmentData.LoadDelta(intensity),
                         (end - cursor).Days / 30.4375f, PlayerAging.Burden(p, Injuries, cursor));
                     if (MilitaryRules.IsServing(p, end)) p.LatestTrainingReport = p.MilitarySangmu ? "상무 복무 · 별도 육성" : "군 복무 중";
                     else if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중" + (delta < 0 ? " · 기량 저하 관찰" : "");
                     else if (healthyDays <= 0) p.LatestTrainingReport = "재활 종료 · 감독 복귀 검토" + (delta < 0 ? " · 기량 저하 관찰" : "");
+                    if(paid.Applied&&healthyDays>0&&!MilitaryRules.IsServing(p,end)&&(Injuries==null||!Injuries.IsUnavailable(p,end))) p.LatestTrainingReport += " · 특별지원";
                     Development.Record(p, cursor, end, healthyDays, intensity, before);
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
@@ -250,6 +252,7 @@ namespace BaseballDynasty
                 }
                 cursor = end;
             }
+            Development.Support.Prune(to);
             int expired = 0;
             if (to.Date >= FAMarket.DeadlineDate(to.Year).AddDays(1) && to.Month < 12)
             {

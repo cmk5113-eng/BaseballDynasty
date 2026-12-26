@@ -23,6 +23,7 @@ namespace BaseballDynasty
                 LeagueColumns(row.transform, new[] { p.Name, p.Age.ToString(), s.Roster.FirstTeam.Contains(p) ? "1군" : "2군",
                     RosterManagement.FocusLabel(p), DevelopmentData.Label(d.Requested(p)), RosterManagement.ConditionLabel(p) }, bounds);
             }
+            SupportButton(dialog.transform,"특별 회복 · 훈련 · 전지훈련",.37f,.025f,.73f,.10f,()=>OpenPremiumSupportCenter(1,OpenDevelopmentCenter));
             RuntimeUI.Button(dialog.transform, "선수단 운영", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
         private void ShowDevelopmentProgram(PlayerData p, string notice = "")
@@ -55,6 +56,7 @@ namespace BaseballDynasty
                     item.Before == item.After ? "등급 유지" : "등급 변동" }, bounds);
             }
             RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.26f, .10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
+            SupportButton(dialog.transform,"특별 회복 / 훈련",.28f,.025f,.72f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
             RuntimeUI.Button(dialog.transform, "훈련 중점", _panel2, _white, new Vector2(.74f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(p));
         }
     }

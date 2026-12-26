@@ -34,7 +34,8 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "전체 이력", _medicalHistory ? _session.ClubColor : _panel2, _white,
                 new Vector2(0.23f, 0.59f), new Vector2(0.41f, 0.665f), Vector2.zero, Vector2.zero,
                 () => { _medicalHistory = true; ShowInjuryCenter(); });
-            TradeLabel(dialog.transform, "선수를 선택하면 상세 재활 기록을 볼 수 있습니다.", 19, _muted, 0.43f, 0.59f, 0.96f, 0.665f);
+            SupportButton(dialog.transform,"특별 회복 프로그램",.65f,.59f,.96f,.665f,()=>OpenPremiumSupportCenter(0,ShowInjuryCenter));
+            TradeLabel(dialog.transform,"선택 시 재활 기록",19,_muted,.43f,.59f,.64f,.665f);
             var header = RuntimeUI.Panel(dialog.transform, "MedicalHeader", _panel2, new Vector2(0.04f, 0.525f),
                 new Vector2(0.96f, 0.58f), Vector2.zero, Vector2.zero);
             float[] bounds = { 0f, 0.19f, 0.40f, 0.52f, 0.66f, 0.81f, 1f };

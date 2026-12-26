@@ -20,6 +20,7 @@ namespace BaseballDynasty
     public sealed class DevelopmentData
     {
         public readonly Dictionary<PlayerData, TrainingProgram> Programs = new();
+        public PremiumSupportData Support = new();
         public readonly List<DevelopmentReport> Reports = new();
         public static string Label(TrainingIntensity i) => i == TrainingIntensity.Intensive ? "집중 훈련" :
             i == TrainingIntensity.Recovery ? "회복 훈련" : i == TrainingIntensity.Adaptive ? "자동 조절" : "표준 훈련";
