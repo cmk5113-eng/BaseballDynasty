@@ -276,22 +276,52 @@ public static class BaseballDynastyNewsSmokeTest
             Headline = "FA 보상선수 · 김선수, " + rival.Name(s.ClubName) + " 이적",
             Body = "FA 계약 선수: 윤승현\n보상 지급 구단: 인천 하버스\n보상 수령 구단: " + rival.Name(s.ClubName)
         };
-        var contract = new NewsArticle { Category = NewsCategory.Market, Headline = "윤승현 / FA 계약", Date = date };
-        var record = new NewsArticle { Category = NewsCategory.League, Headline = "김선수 통산 100홈런 달성",
-            Game = s.League.Current.Schedule.First(), Date = date };
-        var award = new NewsArticle { Category = NewsCategory.Event, Headline = "올스타 명단 발표", Date = date };
-        var digest = new NewsArticle { Category = NewsCategory.Market, Headline = "구단 운영 동향 2건",
-            Body = "트레이드: 선수 교환\n외국인 계약: 선수 영입" };
+        NewsArticle Article(NewsCategory category, string headline, string body = "") =>
+            new NewsArticle { Category = category, Headline = headline, Body = body, Date = date };
+        var contract = Article(NewsCategory.Market, "윤승현 / FA 계약");
+        var trade = Article(NewsCategory.Market, "구단 간 트레이드");
+        var draft = Article(NewsCategory.Market, "2030 신인 드래프트 종료");
+        var posting = Article(NewsCategory.Market, "MLB 포스팅 계약");
+        var award = Article(NewsCategory.League, "올스타 명단 발표");
+        var record = Article(NewsCategory.League, "김선수 통산 100홈런 달성");
+        record.Game = s.League.Current.Schedule.First();
+        var matchHonor = Article(NewsCategory.League, "수훈선수 인터뷰 · 김선수");
+        matchHonor.Game = record.Game;
+        var gameResult = Article(NewsCategory.League, "최근 1경기 1승 0패");
+        gameResult.Game = record.Game;
+        var military = Article(NewsCategory.Event, "김선수 병역 혜택 · 조기 전역");
+        var retirement = Article(NewsCategory.League, "3명 현역 은퇴");
+        var injury = Article(NewsCategory.Medical, "김선수 복귀 가능");
+        var hall = Article(NewsCategory.League, "김선수 명예의 전당 헌액");
+        var national = Article(NewsCategory.League, "2030 아시안게임 종료 · 대한민국 1위", "병역 혜택 5명");
+        var league = Article(NewsCategory.League, "포스트시즌 결과");
+        var finance = Article(NewsCategory.Finance, "1월 월간 결산");
+        var sponsorship = Article(NewsCategory.Club, "새 후원 계약");
+        var club = Article(NewsCategory.Club, "시즌 첫 홈경기 매진");
+        club.Game = record.Game;
+        var incident = Article(NewsCategory.Clubhouse, "선수 간 갈등");
+        var digest = Article(NewsCategory.Market, "구단 운영 동향 3건",
+            "트레이드: 선수 교환\n외국인 계약: 선수 영입\n모기업 지원: 3억");
         var topic = NewsFeedQuery.Topic(compensation);
-        Check(NewsFeedQuery.Labels.Length == Enum.GetValues(typeof(NewsFeedTopic)).Length, "뉴스 분류 버튼과 타입 일치");
-        Check(topic == NewsFeedTopic.Compensation && NewsFeedQuery.Topic(contract) == NewsFeedTopic.Contracts &&
-            NewsFeedQuery.Topic(record) == NewsFeedTopic.Records && NewsFeedQuery.Topic(award) == NewsFeedTopic.Honors,
-            "FA 보상·계약·경기 연동 기록·수상 뉴스 구분");
-        Check(NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.MarketAll) &&
-            !NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.Contracts) &&
-            NewsFeedQuery.MatchesTopic(award, NewsFeedQuery.Topic(award), NewsFeedTopic.EventsAll) &&
-            NewsFeedQuery.MatchesTopic(digest, NewsFeedQuery.Topic(digest), NewsFeedTopic.Overseas),
-            "시장·이벤트 통합 분류 및 복합 거래 기사");
+        Check(NewsFeedQuery.Labels.Length == 11 &&
+            NewsFeedQuery.Labels.Length == Enum.GetValues(typeof(NewsFeedTopic)).Length, "통합 뉴스 분류 10종 및 전체");
+        Check(new[] { compensation, contract, trade, draft, posting, digest }.All(a =>
+            NewsFeedQuery.Topic(a) == NewsFeedTopic.Contracts), "FA 보상·트레이드·드래프트·해외 진출을 계약으로 통합");
+        Check(new[] { military, retirement, injury, hall }.All(a => NewsFeedQuery.Topic(a) == NewsFeedTopic.Players),
+            "병역·은퇴·부상·명예의 전당을 선수동향으로 통합");
+        Check(new[] { award, league, Article(NewsCategory.League, "월간 MVP"), Article(NewsCategory.League, "골든글러브 수상") }
+            .All(a => NewsFeedQuery.Topic(a) == NewsFeedTopic.League), "수상 및 리그 소식 통합");
+        Check(NewsFeedQuery.Topic(national) == NewsFeedTopic.National && NewsFeedQuery.Topic(matchHonor) == NewsFeedTopic.MatchHonors &&
+            NewsFeedQuery.Topic(record) == NewsFeedTopic.Milestones && NewsFeedQuery.Topic(gameResult) == NewsFeedTopic.Games,
+            "국대·수훈선수·마일스톤·경기 결과 분리");
+        Check(NewsFeedQuery.Topic(finance) == NewsFeedTopic.Finance && NewsFeedQuery.Topic(sponsorship) == NewsFeedTopic.Finance &&
+            NewsFeedQuery.Topic(club) == NewsFeedTopic.ClubEvents && NewsFeedQuery.Topic(incident) == NewsFeedTopic.Events,
+            "재정·행사·돌발 이벤트 독립 분류");
+        Check(NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.Contracts) &&
+            !NewsFeedQuery.MatchesTopic(compensation, topic, NewsFeedTopic.Players) &&
+            !NewsFeedQuery.MatchesTopic(national, NewsFeedQuery.Topic(national), NewsFeedTopic.League) &&
+            NewsFeedQuery.MatchesTopic(digest, NewsFeedQuery.Topic(digest), NewsFeedTopic.Finance),
+            "통합 필터 및 여러 종류를 포함한 운영 동향 기사");
         Check(NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("윤승현 인천하버스"), s.ClubName, topic) &&
             NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("인천 하버스"), s.ClubName, topic) &&
             !NewsFeedQuery.MatchesSearch(compensation, NewsFeedQuery.Tokens("윤승현 없음선수"), s.ClubName, topic),

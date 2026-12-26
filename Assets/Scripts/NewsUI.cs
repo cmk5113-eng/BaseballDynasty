@@ -8,73 +8,89 @@ namespace BaseballDynasty
 {
     public enum NewsFeedTopic
     {
-        All, MarketAll, Contracts, Compensation, Trades, Draft, Overseas, Joining,
-        Games, Records, Honors, Players, MedicalRetirement, ClubOperations, EventsAll, Other
+        All, Games, MatchHonors, Milestones, ClubEvents, Contracts,
+        Players, Events, Finance, League, National
     }
 
-    // Transient editorial filters: no new serialized fields or changes to old articles.
+    // Display groupings only; existing news records and save versions stay unchanged.
     public static class NewsFeedQuery
     {
         public static readonly string[] Labels =
         {
-            "전체", "이적시장", "FA·계약", "FA 보상", "트레이드", "신인·드래프트", "해외·외인", "입단식",
-            "경기", "기록·칭호", "수상·국대", "선수·육성", "부상·은퇴", "구단·재정", "이벤트", "기타"
+            "전체", "경기결과", "수훈선수", "마일스톤", "구단행사", "계약",
+            "선수동향", "이벤트", "재정", "리그", "국가대표"
         };
 
         private static bool Has(string value, params string[] words) =>
             words.Any(word => (value ?? "").IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
 
-        public static NewsFeedTopic Topic(NewsArticle a)
-        {
-            string h = a.Headline ?? "", b = a.Body ?? "";
-            if (JoiningCeremony.IsCeremony(a)) return NewsFeedTopic.Joining;
-            if (Has(h, "FA 보상선수", "FA 현금 보상", "FA 보상 확정", "보상선수 지명"))
-                return NewsFeedTopic.Compensation;
-            if (a.Category == NewsCategory.Medical || Has(h, "은퇴", "부상", "재활"))
-                return NewsFeedTopic.MedicalRetirement;
-            if (Has(h, "기록 도전", "통산", "신기록", "기록 달성", "칭호 획득"))
-                return NewsFeedTopic.Records;
-            if (Has(h, "MVP", "올스타", "골든글러브", "국가대표", "국대", "국제대회", "WBC", "프리미어12",
-                "올림픽", "아시안게임", "우승", "명예의 전당", "영구결번", "시상식", "신인상", "수상"))
-                return NewsFeedTopic.Honors;
-            if (Has(h, "트레이드") || (a.Category == NewsCategory.Market && Has(b, "트레이드:")))
-                return NewsFeedTopic.Trades;
-            if (Has(h, "드래프트", "신인 지명", "신인 전체", "신인 계약", "트라이아웃") ||
-                (a.Category == NewsCategory.Market && Has(b, "드래프트:", "트라이아웃:")))
-                return NewsFeedTopic.Draft;
-            if (Has(h, "해외", "외국인", "아시아쿼터", "포스팅", "MLB", "NPB") ||
-                (a.Category == NewsCategory.Market && Has(b, "외국인 계약:", "외국인 영입:", "포스팅:")))
-                return NewsFeedTopic.Overseas;
-            if (a.Category == NewsCategory.Market && (Has(h, "FA", "계약", "이적", "연봉", "방출", "옵션") ||
-                Has(b, "보상금", "원소속 재계약", "보상 선택 대기")))
-                return NewsFeedTopic.Contracts;
-            if (Has(h, "특수능력", "멘토링", "주목할 신예", "세대교체", "프로 1군 첫 출전", "퓨처스에서 1군", "월의 반전",
-                "선수 간", "출전 역할", "불만", "기량") ||
-                (a.Player != null && a.Game == null && a.Category != NewsCategory.Market))
-                return NewsFeedTopic.Players;
-            if (a.Game != null || (a.Category == NewsCategory.League && Has(h, "경기", "포스트시즌", "정규시즌", "라이벌 열전")))
-                return NewsFeedTopic.Games;
-            if (a.Category == NewsCategory.Club || a.Category == NewsCategory.Finance || a.Category == NewsCategory.Clubhouse)
-                return NewsFeedTopic.ClubOperations;
-            return NewsFeedTopic.Other;
-        }
+        private static bool IsDigest(NewsArticle a) =>
+            a.Category == NewsCategory.Market && Has(a.Headline, "운영 동향");
 
-        public static bool MatchesTopic(NewsArticle article, NewsFeedTopic primary, NewsFeedTopic requested)
+        private static bool DigestContains(NewsArticle a, NewsFeedTopic topic)
         {
-            if (requested == NewsFeedTopic.All || requested == primary) return true;
-            if (requested == NewsFeedTopic.MarketAll) return article.Category == NewsCategory.Market;
-            if (requested == NewsFeedTopic.EventsAll) return article.Category == NewsCategory.Event;
-            // AI management digests may include several different market transactions.
-            if (article.Category != NewsCategory.Market || !Has(article.Headline,"운영 동향")) return false;
-            return requested switch
+            string b = a.Body ?? "";
+            return topic switch
             {
-                NewsFeedTopic.Trades => Has(article.Body,"트레이드:"),
-                NewsFeedTopic.Draft => Has(article.Body,"드래프트:","신인 계약:","트라이아웃:"),
-                NewsFeedTopic.Overseas => Has(article.Body,"외국인 계약:","외국인 영입:","포스팅:"),
-                NewsFeedTopic.Contracts => Has(article.Body,"재계약:","연봉 계약:","방출:"),
+                NewsFeedTopic.Contracts => Has(b, "트레이드:", "드래프트:", "신인 계약:", "트라이아웃", "계약:",
+                    "재계약", "영입:", "방출:", "포스팅:", "보상선수:", "해외 이적:"),
+                NewsFeedTopic.Players => Has(b, "입대:", "전역:", "병역:", "은퇴:", "군 복무:"),
+                NewsFeedTopic.Finance => Has(b, "모기업 지원:", "재정 긴축:", "재정:", "스폰서:"),
+                NewsFeedTopic.ClubEvents => Has(b, "전략 변경:", "시즌 중 전략 변경:"),
                 _ => false
             };
         }
+
+        public static NewsFeedTopic Topic(NewsArticle a)
+        {
+            string h = a.Headline ?? "";
+            if (JoiningCeremony.IsCeremony(a)) return NewsFeedTopic.ClubEvents;
+            if (a.DecisionId > 0 || Has(h, "대응 기한 경과 ·", "대응 완료 ·")) return NewsFeedTopic.Events;
+            if (IsDigest(a))
+            {
+                // Mixed AI summaries may be reached through every relevant group.
+                foreach (var group in new[] { NewsFeedTopic.Contracts, NewsFeedTopic.Players, NewsFeedTopic.Finance, NewsFeedTopic.ClubEvents })
+                    if (DigestContains(a, group)) return group;
+                return NewsFeedTopic.ClubEvents;
+            }
+            if (a.Category == NewsCategory.Medical || Has(h, "은퇴", "부상", "재활", "입대", "전역", "병역", "군 복무", "군복무",
+                "군입대", "상무 입단", "전역 복귀", "명예의 전당", "영구결번"))
+                return NewsFeedTopic.Players;
+            if (Has(h, "국가대표", "국대", "국제대회", "WBC", "프리미어12", "프리미어 12",
+                "올림픽", "아시안게임", "아시안 게임"))
+                return NewsFeedTopic.National;
+            if (Has(h, "수훈선수")) return NewsFeedTopic.MatchHonors;
+            if (Has(h, "기록 도전", "통산", "신기록", "기록 달성", "칭호 획득", "100년의 역사 완성"))
+                return NewsFeedTopic.Milestones;
+            if (Has(h, "MVP", "올스타", "골든글러브", "골드글러브", "우승", "시상식", "신인상", "수상",
+                "포스트시즌 결과", "포스트시즌 진출", "한국시리즈", "순위 확정", "시즌 일정 확정", "시즌 결산"))
+                return NewsFeedTopic.League;
+            if (a.Category == NewsCategory.Finance || Has(h, "월간 결산", "재정", "후원 계약", "스폰서", "미디어 중계 파트너",
+                "흑자", "적자", "사업 성과"))
+                return NewsFeedTopic.Finance;
+            if (a.Category == NewsCategory.Market || Has(h, "FA 보상", "보상선수 지명", "트레이드", "드래프트", "신인 지명",
+                "신인 계약", "트라이아웃", "포스팅", "해외 진출", "해외 이적", "외국인 계약", "연봉 재계약", "계약 연장 옵션"))
+                return NewsFeedTopic.Contracts;
+            if (Has(h, "특수능력", "멘토링", "주목할 신예", "세대교체", "프로 1군 첫 출전", "퓨처스에서 1군",
+                "월의 반전", "주장 선임", "기량", "선수 성장", "선수 육성", "복귀 가능"))
+                return NewsFeedTopic.Players;
+            if (a.Category == NewsCategory.Clubhouse || a.Category == NewsCategory.Event ||
+                Has(h, "불만", "갈등", "이적 요청", "선수 간", "돌발 사건"))
+                return NewsFeedTopic.Events;
+            // Club publicity tied to a match (e.g. sell-out or attendance milestone) is not a box score.
+            if (a.Category == NewsCategory.Club && (Has(a.Source, "홍보실") ||
+                Has(h, "입단식", "팬미팅", "개최", "공사", "완공", "개장", "매진", "관중 돌파", "관중 결산", "새 시즌 출범")))
+                return NewsFeedTopic.ClubEvents;
+            if (a.Game != null || Has(h, "경기", "라이벌 열전", "연승", "연패", "끝내기"))
+                return NewsFeedTopic.Games;
+            if (a.Player != null) return NewsFeedTopic.Players;
+            if (a.Category == NewsCategory.League) return NewsFeedTopic.League;
+            return NewsFeedTopic.ClubEvents;
+        }
+
+        public static bool MatchesTopic(NewsArticle article, NewsFeedTopic primary, NewsFeedTopic requested) =>
+            requested == NewsFeedTopic.All || requested == primary ||
+            (IsDigest(article) && DigestContains(article, requested));
 
         // Ignore spaces within names so both "인천 하버스" and "인천하버스" find the same news.
         private static string Compact(string value) => new string((value ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
@@ -216,13 +232,18 @@ namespace BaseballDynasty
                 pending == null ? _panel2 : _session.ClubColor,_white,new Vector2(.70f,.742f),new Vector2(.96f,.805f),Vector2.zero,Vector2.zero,
                 () => { if (pending != null) ShowNewsDecision(pending); else ShowNewsDecisions(); });
 
-            // Two rows of explicit topics: record stories attached to games no longer disappear into the game tab.
+            // Two balanced rows of larger topic buttons: 6 above, 5 below.
+            int firstRowCount = (NewsFeedQuery.Labels.Length + 1) / 2;
             for (int i = 0; i < NewsFeedQuery.Labels.Length; i++)
             {
                 var topic = (NewsFeedTopic)i;
-                float x = .04f + i % 8 * .116f, y = i < 8 ? .674f : .607f;
+                bool upper = i < firstRowCount;
+                int column = upper ? i : i - firstRowCount;
+                int columns = upper ? firstRowCount : NewsFeedQuery.Labels.Length - firstRowCount;
+                float stride = .92f / columns;
+                float x = .04f + column * stride, y = upper ? .674f : .607f;
                 var button = RuntimeUI.Button(parent,NewsFeedQuery.Labels[i],_newsTopic==topic?_session.ClubColor:_panel2,_white,
-                    new Vector2(x,y),new Vector2(x+.11f,y+.06f),Vector2.zero,Vector2.zero,
+                    new Vector2(x,y),new Vector2(x+stride-.006f,y+.06f),Vector2.zero,Vector2.zero,
                     () => { _newsTopic=topic; _newsPage=0; ShowNews(); });
                 var label = button.GetComponentInChildren<Text>();
                 label.fontSize=22; label.resizeTextForBestFit=true; label.resizeTextMinSize=14; label.resizeTextMaxSize=22;
