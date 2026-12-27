@@ -23,6 +23,18 @@ public static class BaseballDynastyRookieSmokeTest
             c.ScoutSeed, c.AmateurStats, p.PitchSkillText);
     }));
 
+    private static void CheckPotentialQuotas(DraftMarket market)
+    {
+        int Between(int low, int high) => market.Prospects.Count(c =>
+            c.Player.PotentialOverall >= low && c.Player.PotentialOverall <= high);
+        int s = Between(88, 98), aPlus = Between(83, 87), a = Between(78, 82), bPlus = Between(73, 77);
+        Check(s >= 3 && s <= 4, "S potential: 3-4 per class");
+        Check(aPlus >= 8 && aPlus <= 9, "A+ potential: 8-9 per class");
+        Check(a >= 20 && a <= 30, "A potential: 20-30 per class");
+        Check(bPlus >= 60 && bPlus <= 70, "B+ potential: 60-70 per class");
+        Check(market.Prospects.All(c => c.Player.PotentialOverall >= Ability(c.Player)), "Current ability cannot exceed ceiling");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Rookie Generation")]
     public static void Run()
     {
@@ -37,6 +49,7 @@ public static class BaseballDynastyRookieSmokeTest
             var market = new DraftMarket(s.Roster, s.Trades, s.Finance, new DateTime(year, 1, 1));
             var list = market.Prospects;
             Check(list.Count == DraftMarket.ProspectCount, "Class size");
+            CheckPotentialQuotas(market);
             Check(list.Select(c => c.Player.Name).Distinct().Count() == list.Count, "Unique names");
             Check(list.Select(c => c.PublicRank).SequenceEqual(Enumerable.Range(1, list.Count)), "Ranks");
             Check(list.All(c => c.Player.PotentialOverall >= Ability(c.Player) &&
@@ -51,7 +64,7 @@ public static class BaseballDynastyRookieSmokeTest
             elite += stars; total += list.Count;
         }
         Check(strengths.Count > 1 && pitcherCounts.Count > 1, "Annual class variation");
-        Check(elite > total * .015 && elite < total * .09, "Rare elite distribution");
+        Check(elite >= total * .015 && elite <= total * .02, "Bounded elite distribution");
         Check(s.Draft.RemainingClassReport(70).Contains("현재 기량 추정") && !s.Draft.RemainingClassReport(70).Contains("잠재력 추정"), "Current-only scouting report");
         var prospect = s.Draft.Prospects[0];
         Check(s.Draft.Observe(prospect) == null && prospect.ObservationLevel == 1, "Observation");
@@ -100,6 +113,7 @@ public static class BaseballDynastyRookieSmokeTest
 
         FinishDraft(s.Draft);
         s.Draft.Advance(new DateTime(nextClass - 1, 1, 1), s.Tryouts, s);
+        CheckPotentialQuotas(s.Draft);
         var children = s.Draft.Prospects.Where(c => c.Player.LegacyFather != null).Select(c => c.Player).ToList();
         Check(s.Draft.Prospects.Count == DraftMarket.ProspectCount &&
             s.Draft.Prospects.Select(c => c.Player.Name).Distinct().Count() == DraftMarket.ProspectCount, "Legacy class size and names");

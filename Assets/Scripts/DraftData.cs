@@ -153,6 +153,85 @@ namespace BaseballDynasty
             }
         }
 
+        // These are the hidden potential bands, not the public scouting grades.
+        // Exact annual quotas prevent unusually lucky classes from flooding the league.
+        private static readonly int[] PotentialFloors = { 52, 68, 73, 78, 83, 88 };
+        private static readonly int[] PotentialCeilings = { 67, 72, 77, 82, 87, 98 };
+
+        private static int[] PotentialQuota(double classStrength)
+        {
+            int InRange(int min, int max) => min + Math.Min(max - min, (int)(classStrength * (max - min + 1)));
+            int s = InRange(3, 4), aPlus = InRange(8, 9), a = InRange(20, 30), bPlus = InRange(60, 70);
+            int remaining = ProspectCount - s - aPlus - a - bPlus;
+            // Preserve room for ordinary regulars and lower-ceiling depth prospects.
+            int b = remaining / 3;
+            return new[] { remaining - b, b, bPlus, a, aPlus, s };
+        }
+
+        private static int DrawPotential(GameRandom rng, GameRandom familyRng, int[] quota, out int band)
+        {
+            // Sample without replacement, so the order and role/age of elite players
+            // remain unpredictable even though the completed class has bounded counts.
+            int pick = (int)(rng.NextDouble() * quota.Sum());
+            band = 0;
+            while (pick >= quota[band])
+            {
+                pick -= quota[band];
+                band++;
+            }
+            quota[band]--;
+            int ceiling = rng.Next(PotentialFloors[band], PotentialCeilings[band] + 1);
+            if (familyRng == null) return ceiling;
+
+            // A legacy son can move up a band only by using an existing remaining
+            // slot. Inheritance still helps, but cannot create extra S-tier players.
+            int boosted = Math.Min(98, ceiling + familyRng.Next(3, 13));
+            int target = band;
+            for (int i = quota.Length - 1; i > band; i--)
+                if (quota[i] > 0 && boosted >= PotentialFloors[i])
+                {
+                    target = i;
+                    break;
+                }
+            if (target != band)
+            {
+                quota[band]++;
+                quota[target]--;
+                band = target;
+            }
+            return Math.Min(boosted, PotentialCeilings[band]);
+        }
+
+        private static void FitPotentialBand(PlayerData p, int maxPotential)
+        {
+            // A polished college player may already be close to the ceiling. Trim
+            // only exceptional overflow, keeping the standout tool intact when possible.
+            int[] skills = p.IsPitcher ? new[] { p.Stuff, p.Control, p.Velocity, p.Stamina } :
+                new[] { p.Contact, p.Power, p.Discipline, p.Athleticism };
+            int excess = skills.Sum() - 4 * maxPotential;
+            if (excess <= 0) return;
+            int best = Array.IndexOf(skills, skills.Max());
+            while (excess > 0)
+            {
+                int chosen = -1;
+                for (int i = 0; i < skills.Length; i++)
+                    if (i != best && skills[i] > 35 && (chosen < 0 || skills[i] > skills[chosen]))
+                        chosen = i;
+                if (chosen < 0) chosen = best;
+                skills[chosen]--;
+                excess--;
+            }
+            if (p.IsPitcher)
+            {
+                p.Stuff = skills[0]; p.Control = skills[1]; p.Velocity = skills[2]; p.Stamina = skills[3];
+                p.PitchSkills[0] = "포심 " + p.GetGrade(p.Stuff);
+            }
+            else
+            {
+                p.Contact = skills[0]; p.Power = skills[1]; p.Discipline = skills[2]; p.Athleticism = skills[3];
+            }
+        }
+
         private void Generate(int year, GameSession session = null)
         {
             ClassYear = year;
@@ -172,6 +251,7 @@ namespace BaseballDynasty
             var cohort = new GameRandom(unchecked(year * 1039 + 71129));
             var rng = new GameRandom(unchecked(year * 479 + 20270101));
             double classStrength = cohort.NextDouble();
+            var potentialQuota = PotentialQuota(classStrength);
             double pitcherShare = 0.45 + cohort.NextDouble() * 0.17;
             double collegeShare = 0.19 + cohort.NextDouble() * 0.14;
             string[] high = { "한빛고","청해고","백운고","남강고","성원고","동명고","서린고","해솔고","한결고","금호고","은산고","푸른고" };
@@ -205,18 +285,9 @@ namespace BaseballDynasty
                     familyRng = new GameRandom(unchecked(AppearanceRules.Ensure(father).Seed * 31 + year * 479 + i));
                     if (familyRng.NextDouble() < 0.70) pitcher = father.IsPitcher;
                 }
-                // Rare franchise talent, high-upside starters, regulars and depth prospects.
-                // Ceiling is sampled first, then readiness; an advanced college player
-                // need not have a high ceiling, and a raw high-school player can be elite.
-                double tier = rng.NextDouble();
-                double elite = 0.025 + classStrength * 0.035;
-                double highTier = elite + 0.12 + classStrength * 0.09;
-                double regular = highTier + 0.38;
-                int ceiling = tier < elite ? rng.Next(88, 99) :
-                    tier < highTier ? rng.Next(78, 88) :
-                    tier < regular ? rng.Next(68, 78) : rng.Next(52, 68);
-                // A modest family-background advantage, not guaranteed elite ability.
-                if (father != null) ceiling = Clamp(ceiling + familyRng.Next(3, 13), 52, 98);
+                // Draw the hidden ceiling from this year's remaining grade quota.
+                // Current ability still depends on college/high-school readiness and tool variation.
+                int ceiling = DrawPotential(rng, familyRng, potentialQuota, out int potentialBand);
                 int gap = rng.Next(isCollege ? 5 : 12, isCollege ? 22 : 34);
                 if (rng.NextDouble() < 0.13) gap -= 5; // polished prospects
                 int baseline = Clamp(ceiling - gap, 38, 76);
@@ -271,6 +342,7 @@ namespace BaseballDynasty
                     father.LegacySon = p;
                     InheritTool(p, father, familyRng);
                 }
+                FitPotentialBand(p, PotentialCeilings[potentialBand]);
                 p.PotentialOverall = Math.Max(ceiling, (int)Math.Ceiling(Ability(p)));
                 PlayerSkillRules.Assign(p);
                 var face = AppearanceRules.Ensure(p, unchecked(year * 1009 + i));
