@@ -51,12 +51,19 @@ namespace BaseballDynasty
         {
             int year = _session.Calendar.CurrentDate.Year;
             var own = business.Own; var annual = business.YearTotals(year);
-            AddMetricCard(parent, "팬 규모", own.FanCount.ToString("N0") + "명", "추정 팬 기반", 0.035f, 0.64f, 0.245f, 0.77f);
-            AddMetricCard(parent, "인기도 / 충성도", own.Popularity.ToString("0") + " / " + own.Loyalty.ToString("0"),
-                "선수 상품 보정 +" + ((PlayerPopularity.MerchandiseMultiplier(_session.Roster) * TeamCulture.FranchiseMerchandise(_session.Roster, _session.Calendar.CurrentDate) - 1f) * 100f).ToString("0.0") + "%", 0.265f, 0.64f, 0.475f, 0.77f);
+            var previous=_session.Calendar.CurrentDate.AddMonths(-1);
+            var prior=business.ActualMonth(previous.Year,previous.Month);
+            bool comparable=prior.FansEnd>0;
+            string fanTrend=comparable?"전월 말 대비 "+(own.FanCount-prior.FansEnd).ToString("+#,0;-#,0;0")+"명":"지속적인 팬 관리 필요";
+            string sentimentTrend=comparable?"전월비 인기 "+(own.Popularity-prior.PopularityEnd).ToString("+0.0;-0.0;0.0")+
+                " / 충성 "+(own.Loyalty-prior.LoyaltyEnd).ToString("+0.0;-0.0;0.0"):"지속적인 팬 관리 필요";
+            AddMetricCard(parent, "팬 규모", own.FanCount.ToString("N0") + "명", fanTrend, 0.035f, 0.64f, 0.245f, 0.77f);
+            AddMetricCard(parent, "인기도 / 충성도", own.Popularity.ToString("0.0") + " / " + own.Loyalty.ToString("0.0"),
+                sentimentTrend, 0.265f, 0.64f, 0.475f, 0.77f);
             AddMetricCard(parent, "시즌 홈 관중", annual.Attendance.ToString("N0") + "명", annual.HomeGames + "경기 / 매진 " + annual.Sellouts + "회", 0.495f, 0.64f, 0.705f, 0.77f);
             AddMetricCard(parent, "평균 관중 / 점유율", annual.AverageAttendance.ToString("N0"), (annual.Occupancy * 100f).ToString("0.0") + "% / " + own.Capacity.ToString("N0") + "석", 0.725f, 0.64f, 0.965f, 0.77f);
-            TradeLabel(parent, year + "년 홈경기 실적 · 스타 관중 수요 +" + (PlayerPopularity.AttendanceBonus(_session.Roster) * 100f).ToString("0.0") + "%p", 22, _white, 0.035f, 0.565f, 0.75f, 0.625f, true);
+            TradeLabel(parent, year + "년 홈경기 · 스타 관중 +" + (PlayerPopularity.AttendanceBonus(_session.Roster) * 100f).ToString("0.0") + "%p" +
+                " / 상품 +" + ((PlayerPopularity.MerchandiseMultiplier(_session.Roster) * TeamCulture.FranchiseMerchandise(_session.Roster, _session.Calendar.CurrentDate) - 1f) * 100f).ToString("0.0") + "%", 22, _white, 0.035f, 0.565f, 0.75f, 0.625f, true);
             RuntimeUI.Button(parent, "리그 관중 순위", _panel2, _white, new Vector2(0.77f, 0.565f), new Vector2(0.965f, 0.625f),
                 Vector2.zero, Vector2.zero, ShowAttendanceRanking);
             string[] headers = { "월", "상태", "홈경기", "총 관중", "평균", "매진", "입장", "상품", "스폰서" };
@@ -99,7 +106,7 @@ namespace BaseballDynasty
                 () => { business.SetMarketingBudget(Math.Min(5f, business.MonthlyMarketingBudget + 0.5f)); ShowBusiness(); }).interactable = business.MonthlyMarketingBudget < 5f;
             var date = _session.Calendar.CurrentDate;
             var month = business.ActualMonth(date.Year, date.Month);
-            TradeLabel(marketing.transform, "당월 집행 " + Money2(month.MarketingExpenseEok) + " / 일할 정산 · 높은 예산은 팬 유입을 촉진", 19, _muted, 0.055f, 0.09f, 0.945f, 0.28f);
+            TradeLabel(marketing.transform, "당월 집행 " + Money2(month.MarketingExpenseEok) + " / 일할 정산 · 팬 이탈 방지 및 유입 촉진", 19, _muted, 0.055f, 0.09f, 0.945f, 0.28f);
             var active = business.Campaign;
             TradeLabel(parent, active == null ? "14일 마케팅 캠페인 · 진행 중인 행사 없음" : "진행 중  " + active.Terms.Name + "  /  " + active.End.AddDays(-1).ToString("MM.dd") + "까지",
                 24, active == null ? _white : _green, 0.035f, 0.39f, 0.965f, 0.46f, true);
@@ -273,3 +280,4 @@ namespace BaseballDynasty
         }
     }
 }
+

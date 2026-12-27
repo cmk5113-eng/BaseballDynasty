@@ -23,6 +23,8 @@ namespace BaseballDynasty
             => (amount >= 20f ? 8f : amount >= 10f ? 5f : 3f) + Level(difficulty);
         public static float NetImprovementTarget(string difficulty) => 5f * Level(difficulty);
         public static float FanGrowthPremium(string difficulty) => .01f * Level(difficulty);
+        // Harder owner modes demand more ongoing fan engagement, not altered game outcomes.
+        public static float FanRetentionPressure(string difficulty) => 1f + .15f * Level(difficulty);
         public static float TradePremium(string difficulty) => Level(difficulty) == 2 ? .15f : Level(difficulty) == 1 ? .08f : 0f;
         public static float FAPremium(string difficulty) => .04f * Level(difficulty);
 
@@ -38,3 +40,4 @@ namespace BaseballDynasty
         }
     }
 }
+

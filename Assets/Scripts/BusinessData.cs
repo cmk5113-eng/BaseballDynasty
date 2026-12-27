@@ -332,22 +332,41 @@ namespace BaseballDynasty
                             entry.SponsorFixedEok += payment; contract.FixedReceivedEok += payment;
                         }
                     }
-                    // 마케팅 집행은 매일 누적. 저예산은 느린 이탈, 과도한 지출은 체감효과.
-                    float effect = (float)Math.Sqrt(budget) - 1.20f;
-                    club.Popularity = Clamp(club.Popularity + effect * 0.055f + (campaign != null ? 0.025f : 0f), 10, 100);
-                    club.Loyalty = Clamp(club.Loyalty + effect * 0.035f + (campaign != null ? 0.04f : 0f) + PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster, day), 10, 100);
-                    club.Fans = Clamp(club.Fans + effect * 130f + (campaign != null ? 55 : 0), 30000, 650000);
-                    if (club.ClubId == 0)
-                    {
-                        float strength = (float)Math.Sqrt(budget / 1.8f);
-                        if (FanPolicy == FanStrategy.Core) club.Loyalty = Clamp(club.Loyalty + .045f * strength, 10, 100);
-                        if (FanPolicy == FanStrategy.Family) club.Fans = Clamp(club.Fans + 65f * strength, 30000, 650000);
-                        if (FanPolicy == FanStrategy.Digital) { club.Popularity = Clamp(club.Popularity + .055f * strength, 10, 100); club.Fans = Clamp(club.Fans + 85f * strength, 30000, 650000); }
-                    }
+                    // Every club must continuously retain its audience, even at the cap.
+                    // Apply all gains and natural churn together, once per cursor day.
+                    AdvanceFanBase(club, day, budget, campaign != null);
                     Snapshot(entry, club);
                 }
                 Cursor = Cursor.AddDays(1);
             }
+        }
+
+        private void AdvanceFanBase(ClubBusiness club, DateTime day, float budget, bool campaign)
+        {
+            float pressure=club.ClubId==0?DifficultyRules.FanRetentionPressure(_finance.DifficultySession?.Difficulty):1f;
+            float quietSeason=day.Month<=2||day.Month>=11?1.12f:1f;
+            float loyaltyFraction=Clamp(club.Loyalty/100f,0f,1f);
+
+            // Attention fades; a bigger brand needs more ongoing engagement. A
+            // loyal core is harder to lose, while the 30k regional floor remains.
+            float popularityLoss=(.015f+.0011f*Math.Max(0f,club.Popularity-40f))*pressure*quietSeason;
+            float loyaltyLoss=(.010f+.00075f*Math.Max(0f,club.Loyalty-30f))*pressure;
+            float fanLoss=Math.Max(0f,club.Fans-30000f)*(.00026f+.00020f*(1f-loyaltyFraction))*pressure*quietSeason;
+
+            float effect=(float)Math.Sqrt(Math.Max(0f,budget))-1.20f;
+            float popularityGain=effect*.055f+(campaign ? .025f : 0f);
+            float loyaltyGain=effect*.035f+(campaign ? .04f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day);
+            float fanGain=effect*130f+(campaign?55f:0f);
+            if(club.ClubId==0)
+            {
+                float strength=(float)Math.Sqrt(Math.Max(0f,budget)/1.8f);
+                if(FanPolicy==FanStrategy.Core)loyaltyGain+=.045f*strength;
+                if(FanPolicy==FanStrategy.Family)fanGain+=65f*strength;
+                if(FanPolicy==FanStrategy.Digital){popularityGain+=.055f*strength;fanGain+=85f*strength;}
+            }
+            club.Popularity=Clamp(club.Popularity+popularityGain-popularityLoss,10f,100f);
+            club.Loyalty=Clamp(club.Loyalty+loyaltyGain-loyaltyLoss,10f,100f);
+            club.Fans=Clamp(club.Fans+fanGain-fanLoss,30000f,650000f);
         }
 
         private MatchBusinessRecord EstimateMatch(BallGame game, float noise)
@@ -481,3 +500,4 @@ namespace BaseballDynasty
         }
     }
 }
+
