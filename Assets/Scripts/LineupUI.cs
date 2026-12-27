@@ -77,7 +77,10 @@ namespace BaseballDynasty
                 var compare = RuntimeUI.Button(parent, "10개 구단 전력분석실", _panel2, _white,
                     new Vector2(.035f, .84f), new Vector2(.31f, .905f), Vector2.zero, Vector2.zero, OpenLineupAnalysis);
                 compare.GetComponentInChildren<Text>().fontSize = 23;
-                TradeLabel(parent, "선수 기용은 감독의 권한입니다.", 22, _muted, .33f, .84f, .965f, .905f);
+                var consult = RuntimeUI.Button(parent,"감독과 상담하기",_session.ClubColor,_white,
+                    new Vector2(.33f,.84f),new Vector2(.58f,.905f),Vector2.zero,Vector2.zero,OpenManagerConsultation);
+                consult.GetComponentInChildren<Text>().fontSize=23;
+                TradeLabel(parent, "선수 기용은 감독의 권한입니다.", 19, _muted, .60f, .84f, .965f, .905f);
             }
 
             string when = lineup.Actual && !lineup.HasGame ? "실제 출전 기록 없음" :

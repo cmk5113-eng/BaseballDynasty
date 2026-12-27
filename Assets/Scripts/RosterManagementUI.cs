@@ -27,7 +27,9 @@ namespace BaseballDynasty
             var dialog = RosterDialog("RosterControl");
             var manager = _session.Staff.GetByRole(StaffRole.Manager);
             var development = _session.Staff.GetByRole(StaffRole.DevelopmentDirector);
-            TradeLabel(dialog.transform, "선수단 운영", 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
+            TradeLabel(dialog.transform, "선수단 운영", 36, _white, 0.05f, 0.88f, 0.59f, 0.97f, true);
+            RuntimeUI.Button(dialog.transform,"감독과 상담하기",_session.ClubColor,_white,new Vector2(.61f,.885f),
+                new Vector2(.95f,.97f),Vector2.zero,Vector2.zero,OpenManagerConsultation);
             TradeLabel(dialog.transform, "감독: " + (manager == null ? "공석 / 대행 체제" : manager.Name + "  평가 " + manager.GetGrade(manager.PlayerEvaluation)) +
                 "  ·  육성팀장: " + (development == null ? "공석" : development.Name + "  육성 " + development.GetGrade(development.Development)),
                 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);

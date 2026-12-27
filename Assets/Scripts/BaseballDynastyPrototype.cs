@@ -1520,11 +1520,13 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
 
             RuntimeUI.Label(main.transform, "프런트 / 직원", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.035f, 0.88f), new Vector2(0.38f, 0.97f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.88f), new Vector2(0.32f, 0.97f), Vector2.zero, Vector2.zero);
             RuntimeUI.Button(main.transform, "스카우팅 · 전력분석", _panel2, _white,
-                new Vector2(0.45f, 0.885f), new Vector2(0.705f, 0.96f), Vector2.zero, Vector2.zero, OpenScoutingCenter);
+                new Vector2(.33f,.885f),new Vector2(.54f,.96f),Vector2.zero,Vector2.zero,OpenScoutingCenter);
             RuntimeUI.Button(main.transform, "감독 전술 / 운용", _panel2, _white,
-                new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenManagerCenter);
+                new Vector2(.55f,.885f),new Vector2(.745f,.96f),Vector2.zero,Vector2.zero,OpenManagerCenter);
+            RuntimeUI.Button(main.transform, "감독과 상담하기", _session.ClubColor, _white,
+                new Vector2(.755f,.885f),new Vector2(.965f,.96f),Vector2.zero,Vector2.zero,OpenManagerConsultation);
             RuntimeUI.Label(main.transform,
                 "단장과 감독, 코칭스태프 및 지원부서 책임자를 관리합니다. 직원을 누르면 상세 평가를 확인할 수 있습니다.",
                 20, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,

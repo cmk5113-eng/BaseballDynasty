@@ -14,9 +14,40 @@ public static class BaseballDynastyManagerSmokeTest
         if (!condition) throw new InvalidOperationException("Manager test: " + message);
     }
 
+    private static void VerifyConsultation()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var first=s.Roster.FirstTeam.First(p=>!p.Retired&&p.ContractYears>0);
+        first.Psychology=null;
+        byte[] before=GameSaveStore.Encode(s);
+        var meeting=new ManagerConsultation(s,date);
+        var topics=(ManagerConsultTopic[])Enum.GetValues(typeof(ManagerConsultTopic));
+        Check(topics.All(t=>!string.IsNullOrWhiteSpace(meeting.Answer(t))),"all manager consultation topics answer");
+        Check(meeting.Answer(ManagerConsultTopic.Results).Contains("기록이 없습니다"),"no fabricated pre-season record");
+        Check(meeting.PlayerAnswer(first).Contains(first.Name)&&meeting.PlayerAnswer(first).Contains("감독 추정"),"player-specific assessment");
+        Check(meeting.ReviewProblem(new PlayerData{Name="외부 선수"})!=null,"outside player rejected");
+        Check(first.Psychology==null&&before.SequenceEqual(GameSaveStore.Encode(s)),"meeting does not mutate state or RNG");
+
+        var available=s.Roster.FirstTeam.First(p=>meeting.ReviewProblem(p)==null);
+        available.TrainingFatigue=95f;
+        meeting=new ManagerConsultation(s,date);
+        Check(meeting.Answer(ManagerConsultTopic.Health).Contains(available.Name)&&
+            meeting.PlayerAnswer(available).Contains("피로가 높아"),"advice responds to fatigue");
+        available.DraftEntrySeason=date.Year+1;
+        meeting=new ManagerConsultation(s,date);
+        Check(meeting.ReviewProblem(available).Contains("입단 연도")&&meeting.PlayerAnswer(available).Contains("입단 연도"),
+            "future rookie cannot request registration");
+        foreach(var p in RosterManagement.Players(s.Roster).Where(p=>FieldingAptitude.CanCover(p,"C")))
+            p.ContractYears=0;
+        meeting=new ManagerConsultation(s,date);
+        Check(meeting.Answer(ManagerConsultTopic.Depth).Contains("C · 적합한 주전 확보 필요"),"consultation detects catcher shortage");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Manager Tactics")]
     public static void Run()
     {
+        VerifyConsultation();
         var s = new GameSession();
         var small = ManagerTactics.ForStaff(new StaffMember { Name = "기동력 감독", Role = StaffRole.Manager, Style = "기동력과 스몰볼", Tactics = 75, PlayerEvaluation = 75 });
         var power = ManagerTactics.ForStaff(new StaffMember { Name = "장타 감독", Role = StaffRole.Manager, Style = "장타와 빅이닝", Tactics = 75, PlayerEvaluation = 75 });

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace BaseballDynasty
 {
@@ -28,8 +29,133 @@ namespace BaseballDynasty
                     ManagerTactics.Rate(m.BenchUse), ManagerTactics.Rate(m.Platoon), ManagerTactics.Rate(m.Steal),
                     ManagerTactics.Rate(m.Bunt), ManagerTactics.Rate(m.Power) }, bounds);
             }
-            TradeLabel(dialog.transform, "구단 선택 → 최근 경기와 감독의 실제 결정을 확인", 20, _muted, .035f, .025f, .75f, .095f);
+            TradeLabel(dialog.transform, "구단 선택 → 실제 전술 기록", 20, _muted, .035f, .025f, .47f, .095f);
+            RuntimeUI.Button(dialog.transform, "감독과 상담하기", _session.ClubColor, _white,
+                new Vector2(.49f,.025f),new Vector2(.77f,.095f),Vector2.zero,Vector2.zero,OpenManagerConsultation);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .095f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+
+        private void OpenManagerConsultation() => ShowManagerConsultation(ManagerConsultTopic.Overview);
+
+        private void ShowManagerConsultation(ManagerConsultTopic topic, string notice = "")
+        {
+            var meeting=new ManagerConsultation(_session,_session.Calendar.CurrentDate);
+            var dialog=RosterDialog("ManagerConsultation",.075f,.055f);
+            TradeLabel(dialog.transform,"감독과 상담하기",38,_white,.035f,.91f,.58f,.985f,true);
+            TradeLabel(dialog.transform,FormatDate(_session.Calendar.CurrentDate),22,_muted,.68f,.91f,.965f,.985f);
+            TradeLabel(dialog.transform,meeting.Plan.ManagerName+" · "+meeting.Plan.StyleLabel,25,_green,.035f,.84f,.965f,.905f,true);
+            var menu=RuntimeUI.Panel(dialog.transform,"ConsultTopics",_bg,new Vector2(.035f,.14f),new Vector2(.34f,.82f),
+                Vector2.zero,Vector2.zero);
+            var questions=(ManagerConsultTopic[])Enum.GetValues(typeof(ManagerConsultTopic));
+            for(int i=0;i<questions.Length;i++)
+            {
+                var choice=questions[i];
+                float top=.975f-i*.115f;
+                var q=RuntimeUI.Button(menu.transform,ManagerConsultation.Question(choice),
+                    topic==choice?_session.ClubColor:_panel2,_white,new Vector2(.035f,top-.101f),new Vector2(.965f,top),
+                    Vector2.zero,Vector2.zero,()=>ShowManagerConsultation(choice));
+                var label=q.GetComponentInChildren<Text>();
+                label.fontSize=22;label.resizeTextForBestFit=true;label.resizeTextMinSize=15;label.resizeTextMaxSize=22;
+            }
+            var playerButton=RuntimeUI.Button(menu.transform,"개별 선수 기용 상담",_panel2,_white,new Vector2(.035f,.055f),
+                new Vector2(.965f,.155f),Vector2.zero,Vector2.zero,()=>ShowManagerConsultPlayers(0));
+            playerButton.GetComponentInChildren<Text>().fontSize=22;
+
+            var reply=RuntimeUI.Panel(dialog.transform,"ConsultReply",_bg,new Vector2(.36f,.14f),new Vector2(.965f,.82f),
+                Vector2.zero,Vector2.zero);
+            TradeLabel(reply.transform,"구단주  ·  "+ManagerConsultation.Question(topic),24,_white,.04f,.86f,.96f,.98f,true);
+            TradeLabel(reply.transform,meeting.Plan.ManagerName+"의 답변",22,_green,.04f,.755f,.96f,.855f,true);
+            string body=(string.IsNullOrEmpty(notice)?"":"[감독 검토 결과]\n"+notice+"\n\n")+meeting.Answer(topic);
+            DrawManagerConsultBody(reply.transform,body,.04f,.04f,.96f,.745f);
+            RuntimeUI.Button(dialog.transform,"선수단 재편 검토 요청",_session.ClubColor,_white,
+                new Vector2(.035f,.035f),new Vector2(.32f,.115f),Vector2.zero,Vector2.zero,()=>
+                ShowConfirmModal("감독에게 선수단 재편 요청","감독이 현재 선수단을 다시 평가합니다. 1·2군 편성이 달라질 수 있으며 감독이 최종 결정합니다.",
+                    "요청",()=>
+                    {
+                        string result=_session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
+                        string saved=AutoSaveReport();
+                        ShowRoster();ShowManagerConsultation(topic,result+saved);
+                    }));
+            RuntimeUI.Button(dialog.transform,"감독 전술",_panel2,_white,new Vector2(.34f,.035f),new Vector2(.51f,.115f),
+                Vector2.zero,Vector2.zero,OpenManagerCenter);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.79f,.035f),new Vector2(.965f,.115f),
+                Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void DrawManagerConsultBody(Transform parent,string body,float left,float bottom,float right,float top)
+        {
+            float lines=body.Split('\n').Sum(l=>Mathf.Max(1,Mathf.CeilToInt(l.Length/35f)));
+            var content=RuntimeUI.ScrollArea(parent,"ConsultBody",new Vector2(left,bottom),new Vector2(right,top),
+                Vector2.zero,Vector2.zero,Mathf.Max(400f,lines*34f+40f));
+            var text=RuntimeUI.Label(content,body,24,_white,TextAnchor.UpperLeft,FontStyle.Normal,
+                new Vector2(.01f,0),new Vector2(.985f,1),new Vector2(0,5),new Vector2(0,-8));
+            text.raycastTarget=false;
+        }
+
+        private void ShowManagerConsultPlayers(int filter)
+        {
+            var meeting=new ManagerConsultation(_session,_session.Calendar.CurrentDate);
+            var dialog=RosterDialog("ManagerConsultPlayers",.11f,.07f);
+            TradeLabel(dialog.transform,"개별 선수 기용 상담",36,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,meeting.Plan.ManagerName+" · 선수 선택 시 현재 등록·기용 구상과 최근 기록을 확인합니다.",21,_muted,.035f,.84f,.965f,.905f);
+            string[] filters={"전체","1군","2군"};
+            for(int i=0;i<filters.Length;i++)
+            {
+                int pick=i;float x=.035f+i*.19f;
+                RuntimeUI.Button(dialog.transform,filters[i],filter==i?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.76f),new Vector2(x+.18f,.825f),Vector2.zero,Vector2.zero,()=>ShowManagerConsultPlayers(pick));
+            }
+            var first=_session.Roster.FirstTeam;
+            var players=RosterManagement.Players(_session.Roster).Where(p=>!p.Retired&&
+                (filter==0||(filter==1?first.Contains(p):!first.Contains(p))))
+                .Distinct().OrderBy(p=>first.Contains(p)?0:1).ThenBy(p=>p.PrimaryPosition).ThenBy(p=>p.Name).ToList();
+            float[] bounds={0,.10f,.36f,.48f,.62f,1f};
+            var content=CareerTable(dialog.transform,new[]{"소속","선수","POS","감독 평가","상태"},bounds,players.Count,.735f);
+            for(int i=0;i<players.Count;i++)
+            {
+                var p=players[i];
+                var issue=meeting.ReviewProblem(p);
+                var row=LeagueRow(content,i,first.Contains(p),()=>ShowManagerPlayerConsultation(p,filter));
+                LeagueColumns(row.transform,new[]{first.Contains(p)?"1군":"2군",p.Name,p.PrimaryPosition,
+                    meeting.Grade(p),issue??RosterManagement.ConditionLabel(p)},bounds);
+            }
+            if(players.Count==0)TradeLabel(content,"해당 선수단에 소속된 선수가 없습니다.",22,_muted,.03f,.84f,.97f,.98f);
+            RuntimeUI.Button(dialog.transform,"상담 목록",_panel2,_white,new Vector2(.035f,.035f),new Vector2(.25f,.105f),
+                Vector2.zero,Vector2.zero,OpenManagerConsultation);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.79f,.035f),new Vector2(.965f,.105f),
+                Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ShowManagerPlayerConsultation(PlayerData player,int filter=0,string notice="")
+        {
+            if(!_session.RosterManagement.Owns(player)||player.Retired){ShowManagerConsultPlayers(filter);return;}
+            var meeting=new ManagerConsultation(_session,_session.Calendar.CurrentDate);
+            var dialog=RosterDialog("ManagerPlayerConsult",.16f,.08f);
+            TradeLabel(dialog.transform,player.Name+" 기용 상담",36,_white,.045f,.91f,.955f,.985f,true);
+            TradeLabel(dialog.transform,meeting.Plan.ManagerName+" · "+meeting.Plan.StyleLabel,23,_green,.045f,.84f,.955f,.91f,true);
+            string body=(string.IsNullOrEmpty(notice)?"":"[감독 결정]\n"+notice+"\n\n")+meeting.PlayerAnswer(player);
+            DrawManagerConsultBody(dialog.transform,body,.045f,.19f,.955f,.82f);
+            var problem=meeting.ReviewProblem(player);
+            bool promote=!_session.Roster.FirstTeam.Contains(player);
+            string action=promote?"1군 승격 검토":"2군 강등 검토";
+            var move=RuntimeUI.Button(dialog.transform,action+" 요청",_session.ClubColor,_white,new Vector2(.045f,.045f),
+                new Vector2(.35f,.135f),Vector2.zero,Vector2.zero,()=>
+                ShowConfirmModal(action,player.Name+" 선수의 "+action+"을 감독에게 요청하시겠습니까?\n전체 선수단을 함께 재평가하며 감독이 최종 결정합니다.",
+                    "요청",()=>
+                    {
+                        var currentMeeting=new ManagerConsultation(_session,_session.Calendar.CurrentDate);
+                        var issue=currentMeeting.ReviewProblem(player);
+                        if(issue!=null){ShowManagerPlayerConsultation(player,filter,issue);return;}
+                        string result=_session.RosterManagement.RequestPlayerMove(player,_session.Calendar.CurrentDate);
+                        string saved=AutoSaveReport();
+                        ShowRoster();ShowManagerPlayerConsultation(player,filter,result+saved);
+                    }));
+            move.interactable=problem==null;
+            RuntimeUI.Button(dialog.transform,"선수 프로필",_panel2,_white,new Vector2(.37f,.045f),new Vector2(.59f,.135f),
+                Vector2.zero,Vector2.zero,()=>ShowPlayerDetail(player,()=>ShowManagerPlayerConsultation(player,filter)));
+            RuntimeUI.Button(dialog.transform,"선수 목록",_panel2,_white,new Vector2(.61f,.045f),new Vector2(.955f,.135f),
+                Vector2.zero,Vector2.zero,()=>ShowManagerConsultPlayers(filter));
         }
 
         private void ShowManagerTeam(LeagueClub team)
