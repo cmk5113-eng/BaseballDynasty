@@ -11,6 +11,47 @@ public static class BaseballDynastyCareerSmokeTest
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private static void VerifyHallReview()
+    {
+        var star=new PlayerData{Name="Short career star",Type=PlayerType.Batter,IsForeignPlayer=true,Age=32,Retired=true};
+        var victor=new CareerTotals{Player=star,Seasons=7,BattingGames=969};
+        victor.Batting.H=1703;victor.Batting.HR=215;victor.Batting.PA=4819;
+        var review=HallReviewContext.Assess(victor,new[]{3f,3f,3f,3f,3f,3f,3f},7,0,0,0);
+        Check(review.Qualified&&review.Achievement.Contains("단기 커리어 특례"),"7-season exceptional foreign hitter");
+        Check(!HallReviewContext.Assess(victor,new[]{8f,8f,8f,8f},4,0,0,0).Qualified,"insufficient meaningful seasons");
+
+        var peak=new CareerTotals{Player=star,Seasons=6,BattingGames=750};
+        peak.Batting.H=950;peak.Batting.PA=3200;peak.Batting.HR=120;
+        var dominant=HallReviewContext.Assess(peak,new[]{8f,8f,8f,8f,8f,5f},6,0,0,0);
+        Check(dominant.Qualified&&dominant.Achievement.Contains("종합 심사")&&dominant.Score>=75&&dominant.PeakWar==40,
+            "WAR-based peak path without career milestones");
+        Check(!HallReviewContext.Assess(peak,new[]{1f,1f,1f,1f,1f,1f},6,0,0,0).Qualified,"ordinary player rejected");
+        var closer=new CareerTotals{Player=new PlayerData{Name="Reliever",Type=PlayerType.Pitcher},Seasons=6,PitchingGames=300};
+        closer.Pitching.Saves=150;closer.Pitching.Holds=120;closer.Pitching.Outs=1200;closer.MvpAwards=1;
+        var relief=HallReviewContext.Assess(closer,new[]{4f,4f,4f,4f,4f,3f},6,2,0,3);
+        Check(relief.Reliever&&relief.Qualified&&relief.Score<=100,"relief pitcher role-adjusted review");
+        var trophy=HallReviewContext.Assess(peak,new[]{1f},6,20,20,20);
+        Check(trophy.AwardPoints==10f,"awards cannot exceed ten points");
+
+        // Real career records (not a synthetic award) feed the annual induction path.
+        var s=new GameSession();var league=s.League;int firstYear=league.Seasons[0].Year;
+        for(int i=0;i<7;i++)
+        {
+            var season=i==0?league.Seasons[0]:new LeagueSeason(firstYear+i,league.Clubs);
+            if(i>0)league.Seasons.Add(season);
+            var record=new SeasonPlayerRecord{Player=star,BattingGames=140,LastClubId=0};
+            record.Batting.Player=star;record.Batting.PA=650;record.Batting.AB=600;record.Batting.H=244;
+            record.Batting.HR=30;record.Batting.BB=50;season.Players.Add(star,record);
+        }
+        var date=new DateTime(firstYear+6,12,20);
+        var r=new RetirementRecord{Player=star,Date=date,Age=32,LastClubId=0};
+        s.Career.Retirements.Add(r);
+        Check(s.Career.ReviewHallOfFame(league,date.AddYears(3).AddDays(-1))==0,"exact three-year retirement wait");
+        Check(s.Career.ReviewHallOfFame(league,date.AddYears(3))==1&&s.Career.Induction(star)!=null,
+            "real previously unqualified seven-season career inducted");
+        Check(s.Career.ReviewHallOfFame(league,date.AddYears(4))==0&&s.Career.HallOfFame.Count==1,"no duplicated or revoked induction");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {
@@ -90,6 +131,7 @@ public static class BaseballDynastyCareerSmokeTest
         Check(CareerData.HallAchievement(milestone) != null, "헌액 기준 오류");
         Check(session.Career.HallStatus(player, league, date.AddYears(2)) == "은퇴 후 3년 대기", "헌액 대기 기간 오류");
 
-        Debug.Log("Baseball Dynasty career, retirement, number reservation and v1/v2 save smoke tests passed.");
+        VerifyHallReview();
+        Debug.Log("Baseball Dynasty career, retirement, number reservation, Hall review and v1/v2 save smoke tests passed.");
     }
 }

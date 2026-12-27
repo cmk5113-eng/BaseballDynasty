@@ -66,6 +66,104 @@ namespace BaseballDynasty
         public DateTime Date;
     }
 
+    // Derived from recorded first-team regular-season statistics. Not serialized:
+    // old saves and existing inductions keep their original layout and history.
+    public sealed class HallReview
+    {
+        public CareerTotals Total;
+        public int MeaningfulSeasons, GoldGloves, DefenseAwards, StatTitles;
+        public bool Reliever, WarComputed=true;
+        public float CareerWar, PeakWar, CareerPoints, PeakPoints, VolumePoints, AwardPoints, Score;
+        public string Achievement;
+        public bool Qualified => Achievement != null;
+        public string Role => !Total.Player.IsPitcher ? "타자" : Reliever ? "불펜투수" : "선발투수";
+        public string Verdict => Qualified ? "헌액 기준 충족" : MeaningfulSeasons < 5 ? "활동 표본 부족" : "종합 기준 미달";
+    }
+
+    // A single review context reuses each league/year WAR model across all candidates.
+    public sealed class HallReviewContext
+    {
+        public const float PassingScore = 75f;
+        public const int MinimumSeasons = 5;
+        private readonly LeagueSimulation _league;
+        private readonly Dictionary<LeagueSeason, LeagueWarModel> _models = new();
+        private static readonly HashSet<string> StatCategories = new()
+        {
+            "타율","출루율","장타율","안타","홈런","타점","득점","도루",
+            "평균자책점","다승","승률","탈삼진","세이브","홀드"
+        };
+        public HallReviewContext(LeagueSimulation league) { _league=league; }
+        private static float Fraction(float value, float target) => Math.Max(0f,Math.Min(1f,value/target));
+        public static bool Meaningful(SeasonPlayerRecord r) => r!=null &&
+            (r.Batting.PA>=150 || r.Pitching.Outs>=120 || r.PitchingGames>=25);
+
+        // A calibrated, deterministic evaluation, not an invented BBWAA vote.
+        public static HallReview Assess(CareerTotals t, IEnumerable<float> seasonWars, int meaningfulSeasons,
+            int goldGloves, int defenseAwards, int statTitles)
+        {
+            var wars=seasonWars.ToList();
+            var p=t.Pitching; var b=t.Batting;
+            var h=new HallReview { Total=t, MeaningfulSeasons=meaningfulSeasons, GoldGloves=goldGloves,
+                DefenseAwards=defenseAwards, StatTitles=statTitles,
+                Reliever=t.Player.IsPitcher && t.PitchingGames>0 && p.Starts*2<t.PitchingGames,
+                CareerWar=wars.Sum(), PeakWar=wars.OrderByDescending(w=>w).Take(5).Sum() };
+            h.CareerPoints=40f*Fraction(h.CareerWar,h.Reliever?25f:45f);
+            h.PeakPoints=30f*Fraction(h.PeakWar,h.Reliever?15f:27f);
+            float volume=!t.Player.IsPitcher
+                ? Math.Max(Fraction(b.H,1800),Math.Max(Fraction(b.HR,300),Fraction(b.PA,6500)))
+                : h.Reliever
+                    ? Math.Max(Fraction(p.Saves,220),Math.Max(Fraction(p.Holds,250),Math.Max(Fraction(p.Saves+p.Holds,300),Fraction(t.PitchingGames,550))))
+                    : Math.Max(Fraction(p.W,150),Math.Max(Fraction(p.K,1500),Fraction(p.Outs,4500)));
+            h.VolumePoints=20f*volume;
+            h.AwardPoints=Math.Min(10f,4f*t.MvpAwards+goldGloves+defenseAwards*.75f+statTitles*.75f);
+            h.Score=(float)Math.Round(h.CareerPoints+h.PeakPoints+h.VolumePoints+h.AwardPoints,1,MidpointRounding.AwayFromZero);
+
+            // Preserve previous qualifying paths, even for players already retired under those rules.
+            string milestone=CareerData.HallAchievement(t);
+            if(milestone!=null) h.Achievement="통산 기록 · "+milestone;
+            else if(meaningfulSeasons>=MinimumSeasons)
+            {
+                // Outstanding accumulated production can qualify even with 5-7 significant seasons.
+                milestone=CareerData.HallMajorMilestone(t);
+                if(milestone!=null) h.Achievement="단기 커리어 특례 · "+milestone;
+                else if(h.Score>=PassingScore) h.Achievement="종합 심사 "+h.Score.ToString("0.0")+"점 · 통산 WAR "+h.CareerWar.ToString("0.0")+" / 전성기 WAR "+h.PeakWar.ToString("0.0");
+            }
+            return h;
+        }
+        public HallReview Evaluate(PlayerData player, bool includeShortCareers=true)
+        {
+            var total=CareerData.Totals(_league,player);
+            var records=_league.Seasons.Select(s=>(Season:s,Record:s.Record(player))).Where(x=>x.Record!=null).ToList();
+            int meaningful=records.Count(x=>Meaningful(x.Record));
+            // Short careers cannot pass any route. Avoid building WAR models for thousands
+            // of low-sample historical players during year-end review or the candidate list.
+            if(!includeShortCareers && meaningful<MinimumSeasons && CareerData.HallAchievement(total)==null)
+            {
+                var shortReview=Assess(total,Array.Empty<float>(),meaningful,0,0,0);
+                shortReview.WarComputed=false;
+                return shortReview;
+            }
+            var wars=new List<float>();
+            int gold=0,defense=0,titles=0;
+            foreach(var item in records)
+            {
+                if(!_models.TryGetValue(item.Season,out var model))
+                    _models.Add(item.Season,model=new LeagueWarModel(item.Season));
+                wars.Add(model.War(item.Record));
+                var awards=item.Season.Awards;
+                if(awards==null)continue;
+                foreach(var award in awards.Awards)
+                {
+                    if(award.Category==null || !award.Winners.Any(w=>w.Player==player))continue;
+                    if(award.Category.StartsWith("골든글러브",StringComparison.Ordinal))gold++;
+                    else if(award.Category.StartsWith("수비상",StringComparison.Ordinal))defense++;
+                    else if(StatCategories.Contains(award.Category))titles++;
+                }
+            }
+            return Assess(total,wars,meaningful,gold,defense,titles);
+        }
+    }
+
     public sealed class CareerData
     {
         public readonly List<RetirementRecord> Retirements = new();
@@ -178,31 +276,60 @@ namespace BaseballDynasty
                 PlayerAging.Burden(p, league.Injuries, date) >= 1.5f ? "미계약 · 부상 누적" : "미계약 · 선수 은퇴");
         }
 
-        public static string HallAchievement(CareerTotals total)
+        public static string HallMajorMilestone(CareerTotals total)
         {
-            if (total.Seasons < 8) return null;
-            if (total.Player.IsPitcher)
+            if(total.Player.IsPitcher)
             {
-                if (total.Pitching.W >= 120) return total.Pitching.W + "승";
-                if (total.Pitching.Saves >= 200) return total.Pitching.Saves + "세이브";
-                if (total.Pitching.K >= 1200 && total.Pitching.Outs > 0 && total.Pitching.ERA <= 3.50f) return total.Pitching.K + "탈삼진 / ERA " + total.Pitching.ERA.ToString("0.00");
-                if (total.MvpAwards >= 2 && total.Pitching.Outs >= 2100) return "MVP " + total.MvpAwards + "회";
+                if(total.Pitching.W>=120)return total.Pitching.W+"승";
+                if(total.Pitching.Saves>=200)return total.Pitching.Saves+"세이브";
+                if(total.Pitching.K>=1200&&total.Pitching.Outs>0&&total.Pitching.ERA<=3.50f)
+                    return total.Pitching.K+"탈삼진 / ERA "+total.Pitching.ERA.ToString("0.00");
             }
             else
             {
-                if (total.Batting.H >= 1500) return total.Batting.H + "안타";
-                if (total.Batting.HR >= 250) return total.Batting.HR + "홈런";
-                if (total.Batting.H >= 1000 && total.MvpAwards >= 2) return "MVP " + total.MvpAwards + "회 / " + total.Batting.H + "안타";
+                if(total.Batting.H>=1500)return total.Batting.H+"안타";
+                if(total.Batting.HR>=250)return total.Batting.HR+"홈런";
             }
             return null;
         }
-        public string HallStatus(PlayerData p, LeagueSimulation league, DateTime date)
+        // Compatibility route for the original 8-season rules.
+        public static string HallAchievement(CareerTotals total)
+        {
+            if(total.Seasons<8)return null;
+            string milestone=HallMajorMilestone(total);
+            if(milestone!=null)return milestone;
+            if(total.Player.IsPitcher&&total.MvpAwards>=2&&total.Pitching.Outs>=2100)
+                return "MVP "+total.MvpAwards+"회";
+            if(!total.Player.IsPitcher&&total.Batting.H>=1000&&total.MvpAwards>=2)
+                return "MVP "+total.MvpAwards+"회 / "+total.Batting.H+"안타";
+            return null;
+        }
+        public static bool HallWaitComplete(RetirementRecord retired, DateTime date) =>
+            retired!=null && date.Date>=retired.Date.Date.AddYears(3);
+        public string HallStatus(PlayerData p, LeagueSimulation league, DateTime date, HallReviewContext context=null)
         {
             if (Induction(p) != null) return "헌액";
             var retired = Retirement(p);
             if (retired == null) return p.Retired ? "은퇴" : "현역";
-            if (date.Year - retired.Date.Year < 3) return "은퇴 후 3년 대기";
-            return HallAchievement(Totals(league, p)) != null ? "헌액 심사 대상" : "기준 미달";
+            if (!HallWaitComplete(retired,date)) return "은퇴 후 3년 대기";
+            return (context??new HallReviewContext(league)).Evaluate(p,false).Qualified ? "헌액 심사 대상" : "기준 미달";
+        }
+        // Only called at the annual career settlement. Past inductions are never removed,
+        // while previously rejected candidates are considered under the current rules.
+        public int ReviewHallOfFame(LeagueSimulation league,DateTime date)
+        {
+            var context=new HallReviewContext(league);
+            var inducted=new HashSet<PlayerData>(HallOfFame.Select(h=>h.Player));
+            int count=0;
+            foreach(var entry in Retirements)
+            {
+                if(entry.Player==null||!entry.Player.Retired||!HallWaitComplete(entry,date)||inducted.Contains(entry.Player))continue;
+                var review=context.Evaluate(entry.Player,false);
+                if(!review.Qualified)continue;
+                HallOfFame.Add(new HallInduction{Player=entry.Player,Date=date,Achievement=review.Achievement});
+                inducted.Add(entry.Player);count++;
+            }
+            return count;
         }
         private static bool JerseyMerit(CareerTotals t)
         {
@@ -262,17 +389,9 @@ namespace BaseballDynasty
             }
             // Resolve actual year-end retirees before AI clubs may retire their jersey numbers.
             LegendSuccession.ResolveRetirements(session,date);
-            int inducted = 0, jersey = 0;
+            int inducted = ReviewHallOfFame(league,date), jersey = 0;
             foreach (var entry in Retirements)
             {
-                if (date.Year - entry.Date.Year >= 3 && Induction(entry.Player) == null)
-                {
-                    string achievement = HallAchievement(Totals(league, entry.Player));
-                    if (achievement != null)
-                    {
-                        HallOfFame.Add(new HallInduction { Player = entry.Player, Date = date, Achievement = achievement }); inducted++;
-                    }
-                }
                 // 상대 구단은 구단 성적 기준을 충족하는 선수의 번호를 자동으로 영구결번한다.
                 for (int id = 1; id < league.Clubs.Count; id++)
                     if (HonorJersey(entry.Player, id, league, date) == null) jersey++;
