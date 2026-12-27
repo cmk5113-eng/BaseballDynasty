@@ -956,16 +956,63 @@ namespace BaseballDynasty
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
                 new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
             int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
-            float capPayroll = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear);
+            var capSummary = _session.Finance.GetDomesticCapSummary(_session.Roster, capYear);
+            float capPayroll = capSummary.TotalEok;
             float capMax = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear, true);
             float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
             RuntimeUI.Label(capCard.transform, "국내 샐러리캡", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
+            var exemptionLabel = capSummary.ExemptName == null ? "예외 선수 없음" :
+                "예외 선수 " + capSummary.ExemptName + " · " + FormatMoney(capSummary.ExemptEok) + " 제외" + (capSummary.Manual ? " (지정)" : " (자동)");
             RuntimeUI.Label(capCard.transform,
                 "상위 40명 " + FormatMoney(capPayroll) + " / 상한 " + FormatMoney(LeagueEconomy.PayrollThreshold(capYear)) +
-                " / " + capRate.ToString("0.0") + "%\n외국인·신인 제외 · 연평균 계약금 포함 · 옵션 전액 지급 시 " + FormatMoney(capMax),
-                23, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.28f, 0.20f), new Vector2(0.96f, 0.88f), Vector2.zero, Vector2.zero);
+                " / " + capRate.ToString("0.0") + "%\n외국인·신인 제외 · 옵션 전액 지급 시 " + FormatMoney(capMax) +
+                "\n" + exemptionLabel,
+                21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                new Vector2(0.28f, 0.08f), new Vector2(0.96f, 0.93f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Button(capCard.transform, "예외 선수 지정", _panel2, _white,
+                new Vector2(.035f,.12f), new Vector2(.25f,.54f), Vector2.zero, Vector2.zero,
+                () => ShowFranchiseCapSelection(capYear));
+        }
+
+        private void ShowFranchiseCapSelection(int year)
+        {
+            var roster = _session.Roster;
+            var candidates = FinanceData.FranchiseCapCandidates(roster, year);
+            var result = _session.Finance.GetDomesticCapSummary(roster, year);
+            var dialog = RosterDialog("FranchiseCap", .12f, .07f);
+            TradeLabel(dialog.transform, year + "년 프랜차이즈 예외 선수", 36, _white, .035f,.89f,.965f,.98f,true);
+            TradeLabel(dialog.transform, "동일 구단 등록 7시즌 이상 · 1명 · 연봉·연평균 계약금·실지급 옵션의 50% 제외", 21,_muted,.035f,.82f,.965f,.89f);
+            TradeLabel(dialog.transform, "상위 40명 보수 " + FormatMoney(result.GrossEok) + " → " + FormatMoney(result.TotalEok) +
+                "  /  " + (result.ExemptName ?? "지정 가능 선수 없음") + " · 제외 " + FormatMoney(result.ExemptEok),
+                23, _white, .035f,.74f,.965f,.82f,true);
+            var content = RuntimeUI.ScrollArea(dialog.transform,"FranchiseCapRows",new Vector2(.035f,.14f),new Vector2(.965f,.73f),
+                Vector2.zero,Vector2.zero,Mathf.Max(420f,candidates.Count*56f));
+            for (int i=0;i<candidates.Count;i++)
+            {
+                var p=candidates[i];
+                var row=LeagueRow(content,i,result.ExemptPlayer==p,()=>ChooseFranchiseCap(p,year));
+                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,
+                    FinanceData.FranchiseRegisteredSeasons(p,roster.FranchiseCapClubId,year,true)+"시즌",
+                    "보수 "+FormatMoney(FinanceData.DomesticCapAmount(p,year)),
+                    p == result.ExemptPlayer ? "적용 중" : "지정"},new[]{0f,.25f,.36f,.53f,.80f,1f});
+            }
+            if(candidates.Count==0) TradeLabel(content,"등록 7시즌 이상인 계약 선수가 없습니다.",23,_muted,.02f,.82f,.98f,.98f);
+            // The year-end ledger cannot be retroactively changed.
+            RuntimeUI.Button(dialog.transform,"자동 지정",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.29f,.105f),
+                Vector2.zero,Vector2.zero,()=>ChooseFranchiseCap(null,year));
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.72f,.025f),new Vector2(.965f,.105f),
+                Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ChooseFranchiseCap(PlayerData player,int year)
+        {
+            var roster=_session.Roster;
+            if(roster.DomesticCapSettledSeason==year) return;
+            if(player!=null&&!FinanceData.FranchiseCapCandidates(roster,year).Contains(player)) return;
+            roster.FranchiseCapChoiceSeason=year; roster.FranchiseCapChoice=player;
+            QueueRecruitmentAutoSave();
+            CloseModal(); ShowFinance(); ShowFranchiseCapSelection(year);
         }
 
         private void AddMetricCard(Transform parent, string title, string value, string note,
@@ -2330,7 +2377,18 @@ namespace BaseballDynasty
                         Add("선수 야망",ContractRules.AmbitionLabel(p)+" · 만족도 "+ContractRules.AmbitionStatus(p));
                         if(p.ContractDetails?.Terms!=null) Add("계약 세부 조건",ContractRules.TermsText(p.ContractDetails.Terms));
                     }
-                    if(!p.IsForeignPlayer) Add("해외 진출",_session.Overseas.PlayerSummary(p,date));
+                    if(!p.IsForeignPlayer)
+                    {
+                        var capClub=_session.League.Clubs.FirstOrDefault(c=>RosterManagement.Players(c.Roster).Contains(p));
+                        if (capClub != null)
+                        {
+                            int capYear=ForeignPlayerMarket.ContractSeason(date);
+                            int years=FinanceData.FranchiseRegisteredSeasons(p,capClub.Id,capYear,p.ContractYears>0);
+                            Add("프랜차이즈 예외 자격", "해당 구단 등록 "+years+" / 7시즌"+(years>=7?" · 지정 가능":" · "+(7-years)+"시즌 남음")+
+                                "\n구단당 1명 · 보수 50% 샐러리캡 제외 (실제 지급액 유지)");
+                        }
+                        Add("해외 진출",_session.Overseas.PlayerSummary(p,date));
+                    }
                     break;
                 case 4:
                     if(own)

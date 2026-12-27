@@ -220,8 +220,9 @@ namespace BaseballDynasty
             if(termsProblem!=null){_faFeedback.text=termsProblem;return;}
             var comp = _session.FreeAgents.Compensation(_faCandidate, null, _faProtected);
             int year = _session.FreeAgents.WindowYear;
-            float max = _session.Finance.GetDomesticCapPayroll(_session.Roster, year, true, comp.Player,
-                _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.AnnualOptions);
+            var capProjection = _session.Finance.GetDomesticCapSummary(_session.Roster, year, true, comp.Player,
+                _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.AnnualOptions, _faCandidate.Player);
+            float max = capProjection.TotalEok;
             float limit = LeagueEconomy.PayrollThreshold(year);
             float expectedOptions = SalaryNegotiationData.ExpectedAnnualOptions(_faCandidate.Player, _session.League, year, _faDraft.Terms, _faDraft.OptionEok);
             _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) + "  /  연간 예상 옵션 " + ExactEok(expectedOptions) +
@@ -229,7 +230,8 @@ namespace BaseballDynasty
                 "  (계약금 " + FormatMoney(_faDraft.BonusEok) + " + 예상 보상금 " + FormatMoney(comp.CashEok) + ")" +
                 "\n예상 보상선수: " + (comp.Player == null ? "없음" : comp.Player.Name + " / " + comp.Player.PrimaryPosition) +
                 "  ·  보상 방식은 원소속 단장이 결정" + "\n영입 후 샐러리캡(옵션 전액) " + FormatMoney(max) + " / " + FormatMoney(limit) +
-                (max > limit ? " · 초과 " + FormatMoney(max - limit) : " · 잔여 " + FormatMoney(limit - max));
+                (max > limit ? " · 초과 " + FormatMoney(max - limit) : " · 잔여 " + FormatMoney(limit - max)) +
+                (capProjection.ExemptEok > 0f ? "\n예외 선수 " + capProjection.ExemptName + " · " + FormatMoney(capProjection.ExemptEok) + " 제외" : "");
         }
 
         private void ReviewFAOffer()

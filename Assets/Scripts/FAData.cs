@@ -853,10 +853,8 @@ namespace BaseballDynasty
                     int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
                     var paidOptions = Players(roster).Distinct().ToDictionary(p=>p,p=>!p.IsForeignPlayer && !MilitaryRules.IsServing(p,date) && p.ContractYears>0 && p.SalaryEffectiveSeason<=date.Year ? PaidOption(p,date.Year,season,clubId) : 0f);
                     // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
-                    roster.DomesticCapSettledSeason = date.Year;
-                    roster.DomesticCapSettledEok = Players(roster).Where(p => FinanceData.DomesticCapEligible(p, date.Year))
-                        .Select(p => FinanceData.DomesticCapAmount(p, date.Year) + paidOptions[p])
-                        .OrderByDescending(amount => amount).Take(40).Sum();
+                    FinanceData.CaptureFranchiseRegistration(roster, clubId, date);
+                    _finance.SettleDomesticCap(roster, date.Year, paidOptions);
                     // First, second and subsequent consecutive foreign soft-cap violations.
                     int excess = Math.Max(0, ForeignPlayerMarket.UsedUsd(roster, date.Year, false) -
                         ForeignPlayerMarket.LimitUsd(roster, date.Year, false));
@@ -941,6 +939,9 @@ namespace BaseballDynasty
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억" +
+                    "\n국내 경쟁균형세 결산 " + _own.DomesticCapSettledEok.ToString("0.00") + "억" +
+                    (_own.FranchiseCapSettledExemptionEok > 0f ? " · 예외 선수 " + _own.FranchiseCapSettledName +
+                        " / " + _own.FranchiseCapSettledExemptionEok.ToString("0.00") + "억 제외" : "") +
                     "\n외국인 재계약 대기 " + Players(_own).Count(p => p.IsForeignPlayer && p.RenewalPendingSeason == WindowYear) +
                     "명 · 3월 24일까지 계약 또는 포기 (외국인 시장)";
             }

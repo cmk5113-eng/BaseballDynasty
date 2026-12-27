@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BaseballDynasty
 {
@@ -33,6 +34,16 @@ namespace BaseballDynasty
         public float CashAfterEok;
 
         public string MonthLabel => Year + "년 " + Month + "월";
+    }
+
+    // Calculation snapshot; not part of the serialized game graph.
+    public sealed class DomesticCapSummary
+    {
+        public float GrossEok, ExemptEok;
+        public float TotalEok => GrossEok - ExemptEok;
+        public PlayerData ExemptPlayer;
+        public string ExemptName;
+        public bool Manual;
     }
 
     [Serializable]
@@ -82,20 +93,141 @@ namespace BaseballDynasty
             Math.Max(0f, p.AnnualSigningBonusEok) +
             (includePotentialOptions ? Math.Max(0f, p.FAAnnualOptionEok) : 0f);
 
-        public float GetDomesticCapPayroll(RosterData roster, int year, bool includePotentialOptions = false,
-            PlayerData outgoing = null, float incomingAnnualCost = 0f)
+        public const int FranchiseRegistrationMinimum = 7;
+        public const float FranchiseExemptionRate = .50f;
+
+        public static void RegisterClubSeason(PlayerData p, int clubId, int year)
+        {
+            if (p == null || p.IsForeignPlayer || clubId < 0 || year <= 0 ||
+                (p.DraftEntrySeason > 0 && p.DraftEntrySeason > year)) return;
+            p.CapRegistrationSeasons ??= new Dictionary<int, List<int>>();
+            if (!p.CapRegistrationSeasons.TryGetValue(clubId, out var years))
+                p.CapRegistrationSeasons.Add(clubId, years = new List<int>());
+            if (!years.Contains(year)) years.Add(year);
+        }
+
+        public static int FranchiseRegisteredSeasons(PlayerData p, int clubId, int year, bool projectedRegistration = false)
+        {
+            if (p == null || p.IsForeignPlayer || clubId < 0) return 0;
+            List<int> years = null;
+            p.CapRegistrationSeasons?.TryGetValue(clubId, out years);
+            int count = years == null ? 0 : years.Count(y => y <= year);
+            // A contracted player (or proposed FA signing) is assumed registered
+            // for the projected season. Never carry another club's service.
+            if (projectedRegistration && (years == null || !years.Contains(year)) &&
+                (p.DraftEntrySeason == 0 || p.DraftEntrySeason <= year)) count++;
+            return count;
+        }
+
+        public static void CaptureFranchiseRegistration(RosterData roster, int clubId, DateTime date)
+        {
+            if (clubId < 0) return;
+            roster.FranchiseCapClubId = clubId;
+            foreach (var p in RosterManagement.Players(roster).Distinct())
+            {
+                if (p.Retired || p.IsForeignPlayer || p.ContractYears <= 0 || p.DraftEntrySeason > date.Year ||
+                    p.SalaryEffectiveSeason > date.Year) continue;
+                // Opening fictional rosters use the existing conservative estimate
+                // of previous tenure, not total FA service from other clubs.
+                if (p.CapRegistrationSeasons == null && p.ClubIdentity?.ClubId == clubId &&
+                    p.ClubIdentity.Joined != default && p.ClubIdentity.Joined.Year < DynastyEnding.StartYear)
+                    for (int y = p.ClubIdentity.Joined.Year; y < DynastyEnding.StartYear; y++)
+                        RegisterClubSeason(p, clubId, y);
+                // January is the pre-registration period; contract forecasts still
+                // include the prospective season. A December signing is for next year.
+                if (date.Month == 1) continue;
+                if (date.Month == 12 && p.ClubIdentity?.ClubId == clubId &&
+                    p.ClubIdentity.Joined.Year == date.Year && p.ClubIdentity.Joined.Month == 12) continue;
+                // Ordinary contract and military reserve both retain club-registration history.
+                RegisterClubSeason(p, clubId, date.Year);
+            }
+        }
+
+        public static void BackfillFranchiseRegistration(GameSession session)
+        {
+            // Legacy saves have no registration ledger. Recover evidenced club
+            // splits (including ordinary 2군) and the current uninterrupted tenure.
+            var league = session.League;
+            foreach (var season in league.Seasons.Concat(league.Futures.Seasons))
+                foreach (var r in season.Players.Values)
+                {
+                    if (r.ClubSplits != null && r.ClubSplits.Count > 0)
+                    {
+                        foreach (var id in r.ClubSplits.Keys)
+                            if (id >= 0 && id < league.Clubs.Count) RegisterClubSeason(r.Player, id, season.Year);
+                    }
+                    else if (r.LastClubId >= 0 && r.LastClubId < league.Clubs.Count)
+                        RegisterClubSeason(r.Player, r.LastClubId, season.Year);
+                }
+            var date = session.Calendar.CurrentDate;
+            foreach (var club in league.Clubs)
+            {
+                foreach (var p in RosterManagement.Players(club.Roster).Distinct())
+                {
+                    var identity = p.ClubIdentity;
+                    if (p.IsForeignPlayer || identity?.ClubId != club.Id || identity.Joined == default) continue;
+                    int first = identity.Joined.Year + (identity.Joined.Month == 12 ? 1 : 0);
+                    for (int y = first; y < date.Year; y++) RegisterClubSeason(p, club.Id, y);
+                }
+                CaptureFranchiseRegistration(club.Roster, club.Id, date);
+            }
+        }
+
+        private static bool FranchiseEligible(RosterData roster, PlayerData p, int year) =>
+            p != null && !p.Retired && !p.IsForeignPlayer &&
+            (p.DraftEntrySeason == 0 || p.DraftEntrySeason < year) &&
+            FranchiseRegisteredSeasons(p, roster.FranchiseCapClubId, year, true) >= FranchiseRegistrationMinimum;
+
+        public static List<PlayerData> FranchiseCapCandidates(RosterData roster, int year) =>
+            RosterManagement.Players(roster).Distinct().Where(p => DomesticCapEligible(p, year) && FranchiseEligible(roster, p, year))
+                .OrderByDescending(p => DomesticCapAmount(p, year, true)).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+
+        private static DomesticCapSummary CalculateDomesticCap(RosterData roster, int year,
+            Func<PlayerData, float> amount, PlayerData outgoing = null, float incomingAnnualCost = 0f, PlayerData incomingPlayer = null)
+        {
+            var costs = new List<(PlayerData Player, float Cost)>();
+            foreach (var player in RosterManagement.Players(roster).Distinct())
+                if (player != outgoing && player != incomingPlayer && DomesticCapEligible(player, year))
+                    costs.Add((player, Math.Max(0f, amount(player))));
+            if (incomingAnnualCost > 0f) costs.Add((incomingPlayer, incomingAnnualCost));
+            // The highest-paid 40 are selected by gross compensation first.
+            var top = costs.OrderByDescending(x => x.Cost).Take(40).ToList();
+            var result = new DomesticCapSummary { GrossEok = top.Sum(x => x.Cost) };
+            var preferred = roster.FranchiseCapChoiceSeason == year ? roster.FranchiseCapChoice : null;
+            // A chosen player must still belong to this projected roster. If he
+            // leaves, auto-designate an eligible replacement for the year-end calculation.
+            bool manual = preferred != null && costs.Any(x => x.Player == preferred) && FranchiseEligible(roster, preferred, year);
+            var chosen = manual ? top.FirstOrDefault(x => x.Player == preferred) :
+                top.FirstOrDefault(x => FranchiseEligible(roster, x.Player, year));
+            result.Manual = manual;
+            result.ExemptPlayer = manual ? preferred : chosen.Player;
+            result.ExemptName = result.ExemptPlayer?.Name;
+            result.ExemptEok = chosen.Cost * FranchiseExemptionRate;
+            return result;
+        }
+
+        public DomesticCapSummary GetDomesticCapSummary(RosterData roster, int year, bool includePotentialOptions = false,
+            PlayerData outgoing = null, float incomingAnnualCost = 0f, PlayerData incomingPlayer = null)
         {
             if (!includePotentialOptions && outgoing == null && incomingAnnualCost == 0f && roster.DomesticCapSettledSeason == year)
-                return roster.DomesticCapSettledEok;
-            var costs = new List<float>();
-            foreach (var player in RosterManagement.Players(roster))
-                if (player != outgoing && DomesticCapEligible(player, year))
-                    costs.Add(DomesticCapAmount(player, year, includePotentialOptions));
-            if (incomingAnnualCost > 0f) costs.Add(incomingAnnualCost);
-            costs.Sort((a, b) => b.CompareTo(a));
-            float total = 0f;
-            for (int i = 0; i < Math.Min(40, costs.Count); i++) total += costs[i];
-            return total;
+                return new DomesticCapSummary { GrossEok = roster.DomesticCapSettledEok + roster.FranchiseCapSettledExemptionEok,
+                    ExemptEok = roster.FranchiseCapSettledExemptionEok, ExemptName = roster.FranchiseCapSettledName };
+            return CalculateDomesticCap(roster, year, p => DomesticCapAmount(p, year, includePotentialOptions), outgoing, incomingAnnualCost, incomingPlayer);
+        }
+
+        public float GetDomesticCapPayroll(RosterData roster, int year, bool includePotentialOptions = false,
+            PlayerData outgoing = null, float incomingAnnualCost = 0f, PlayerData incomingPlayer = null) =>
+            GetDomesticCapSummary(roster, year, includePotentialOptions, outgoing, incomingAnnualCost, incomingPlayer).TotalEok;
+
+        public DomesticCapSummary SettleDomesticCap(RosterData roster, int year, IReadOnlyDictionary<PlayerData, float> paidOptions)
+        {
+            var result = CalculateDomesticCap(roster, year, p => DomesticCapAmount(p, year) +
+                (paidOptions != null && paidOptions.TryGetValue(p, out float paid) ? Math.Max(0f, paid) : 0f));
+            roster.DomesticCapSettledSeason = year;
+            roster.DomesticCapSettledEok = result.TotalEok;
+            roster.FranchiseCapSettledName = result.ExemptName;
+            roster.FranchiseCapSettledExemptionEok = result.ExemptEok;
+            return result;
         }
 
         public static float SalaryForSeason(PlayerData p, int year)

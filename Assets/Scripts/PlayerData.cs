@@ -619,6 +619,8 @@ namespace BaseballDynasty
         public PlayerLifeData Life; // persistent reputation, conduct and life-event history
         public PlayerPopularityData Popularity;
         public PlayerClubIdentity ClubIdentity;
+        // Cumulative club-specific registered seasons; retained across transfers and FA.
+        public Dictionary<int, List<int>> CapRegistrationSeasons;
         public PlayerAmbitionState Ambition;
         public PlayerContractDetails ContractDetails;
         public List<PlayerTitleRecord> Titles = new();
@@ -997,6 +999,10 @@ namespace BaseballDynasty
         public int ForeignCapViolationStreak;
         public int DomesticCapSettledSeason;
         public float DomesticCapSettledEok;
+        public int FranchiseCapClubId = -1, FranchiseCapChoiceSeason;
+        public PlayerData FranchiseCapChoice;
+        public string FranchiseCapSettledName;
+        public float FranchiseCapSettledExemptionEok;
 
         public IReadOnlyList<PlayerData> GetPlayers(RosterLevel level)
         {

@@ -303,6 +303,7 @@ namespace BaseballDynasty
                         p.ClubIdentity.ClubId = club.Id; p.ClubIdentity.Joined = date.Date; p.ClubIdentity.EstimatedTenure = false;
                     }
                 }
+                FinanceData.CaptureFranchiseRegistration(roster, club.Id, date);
                 c.Relationships.RemoveAll(r => !members.Contains(r.A) || !members.Contains(r.B));
                 c.Mentors.RemoveAll(m => !PairValid(roster,m,date));
                 SeedRelations(roster,members,added,date);
