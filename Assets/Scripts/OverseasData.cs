@@ -204,13 +204,17 @@ namespace BaseballDynasty
         }
         private static bool Owned(GameSession s,int club,PlayerData p)=>club>=0&&club<s.League.Clubs.Count&&RosterManagement.Players(s.League.Clubs[club].Roster).Contains(p);
         private static string Name(GameSession s,int club)=>club>=0&&club<s.League.Clubs.Count?s.League.Clubs[club].Name(s.ClubName):"리그";
-        private bool SlotUsed(int club,int offseason)=>Cases.Any(x=>x.OriginClubId==club&&x.Offseason==offseason&&x.Route!=OverseasRoute.FreeAgency&&x.Accepted!=null);
-        private bool SlotBusy(int club,int offseason,OverseasCase except=null)=>Cases.Any(x=>x!=except&&x.OriginClubId==club&&x.Offseason==offseason&&x.Route!=OverseasRoute.FreeAgency&&x.Status==OverseasStatus.Negotiating);
+        // MLB posting is negotiated independently per player; one agreement or
+        // failure never consumes another player's opportunity. Keep the Japanese
+        // transfer limit independent of MLB and overseas free agency.
+        private bool JapanSlotUsed(int club,int offseason)=>Cases.Any(x=>x.OriginClubId==club&&x.Offseason==offseason&&x.Route==OverseasRoute.JapanTransfer&&x.Accepted!=null);
+        private bool JapanSlotBusy(int club,int offseason,OverseasCase except=null)=>Cases.Any(x=>x!=except&&x.OriginClubId==club&&x.Offseason==offseason&&x.Route==OverseasRoute.JapanTransfer&&x.Status==OverseasStatus.Negotiating);
         private void News(GameSession s,OverseasCase c,DateTime date,string headline,string detail)
             =>s.Newsroom.Publish(date,NewsCategory.Market,headline,detail,c.OriginClubId,c.OriginClubId==0,player:c.Player);
 
-        public string RequestProblem(GameSession s,PlayerData p,int club,DateTime date)
+        public string RequestProblem(GameSession s,PlayerData p,int club,DateTime date,OverseasRoute route=OverseasRoute.Posting)
         {
+            if(route!=OverseasRoute.Posting&&route!=OverseasRoute.JapanTransfer)return "FA 해외 오퍼는 FA 시장에서 별도로 발생합니다.";
             if(p==null||p.Retired||p.IsForeignPlayer||!Owned(s,club,p))return "국내 구단 소속 내국인 선수만 신청할 수 있습니다.";
             if(!OverseasRules.PostingOpen(date))return "구단 양도/포스팅 신청 기간은 11월 1일~12월 5일입니다.";
             if(p.DraftEntrySeason>date.Year||p.ContractYears<=0&&p.RenewalPendingSeason<=0||p.FACompensationReserved||!OverseasRules.MilitaryAvailable(p))
@@ -218,7 +222,8 @@ namespace BaseballDynasty
             if(OverseasRules.Projected(p,date)<OverseasRules.RequiredSeasons)return "해외 진출 인정연수 7시즌 미충족.";
             if(Active(p)!=null||Cases.Any(x=>x.Player==p&&(x.Offseason==date.Year&&x.Route!=OverseasRoute.FreeAgency||x.Status==OverseasStatus.Returned&&x.ContractEnd.Year==date.Year)))
                 return "해당 선수의 이번 오프시즌 신청 내역이 있습니다.";
-            if(SlotUsed(club,date.Year)||SlotBusy(club,date.Year))return "구단당 1명 양도 한도 또는 협상 중인 선수가 있습니다.";
+            if(route==OverseasRoute.JapanTransfer&&(JapanSlotUsed(club,date.Year)||JapanSlotBusy(club,date.Year)))
+                return "일본 구단 양도는 구단당 연 1명까지이며, 이미 양도 또는 협상 중인 선수가 있습니다.";
             var season=s.League.Seasons.LastOrDefault(x=>x.Year==date.Year);
             if(season?.Postseason!=null&&!season.Postseason.Complete)return "포스트시즌 종료 후 신청할 수 있습니다.";
             return null;
@@ -227,7 +232,7 @@ namespace BaseballDynasty
         {
             request=null;
             if(route==OverseasRoute.FreeAgency)return "FA 해외 오퍼는 FA 시장에서 별도로 발생합니다.";
-            string problem=RequestProblem(s,p,club,date);
+            string problem=RequestProblem(s,p,club,date,route);
             if(problem!=null)return problem;
             request=new OverseasCase { Player=p, OriginClubId=club, Offseason=date.Year, Route=route, Status=OverseasStatus.Requested,
                 Requested=date.Date, Deadline=OverseasRules.Closing(date.Year), Merit=OverseasRules.Merit(s,p,date.Year), PreviousSalaryEok=p.SalaryEok,
@@ -244,7 +249,8 @@ namespace BaseballDynasty
                 return "선수의 원소속·계약 또는 병역 상태가 바뀌었습니다.";
             if(c.Player.ContractYears<=0&&c.Player.RenewalPendingSeason<=0)return "보류권이 있는 선수만 승인할 수 있습니다.";
             if(OverseasRules.Projected(c.Player,date)<7)return "인정연수 부족.";
-            if(SlotUsed(c.OriginClubId,c.Offseason)||SlotBusy(c.OriginClubId,c.Offseason,c))return "구단당 1명 양도 한도 또는 진행 중인 협상.";
+            if(c.Route==OverseasRoute.JapanTransfer&&(JapanSlotUsed(c.OriginClubId,c.Offseason)||JapanSlotBusy(c.OriginClubId,c.Offseason,c)))
+                return "일본 구단 양도 한도 또는 진행 중인 일본 진출 협상.";
             return null;
         }
         public string Approve(GameSession s,OverseasCase c,DateTime date)
@@ -336,8 +342,8 @@ namespace BaseballDynasty
             bool free=c.Route==OverseasRoute.FreeAgency;
             if(p.Retired||!OverseasRules.MilitaryAvailable(p)||p.FACompensationReserved||
                 (free?fa==null:!Owned(s,c.OriginClubId,p)||fa!=null||p.ContractYears<=0&&p.RenewalPendingSeason<=0)||
-                (!free&&SlotUsed(c.OriginClubId,c.Offseason)))
-            { Fail(s,c,date,OverseasStatus.Cancelled,"국내 소속·FA 자격·병역 또는 구단 양도 한도가 변경되어 종료");return; }
+                (c.Route==OverseasRoute.JapanTransfer&&JapanSlotUsed(c.OriginClubId,c.Offseason)))
+            { Fail(s,c,date,OverseasStatus.Cancelled,"국내 소속·FA 자격·병역 또는 일본 구단 양도 한도가 변경되어 종료");return; }
             if(date<c.Deadline)return;
             var best=c.Offers.OrderByDescending(x=>x.Acceptance).ThenByDescending(x=>x.GuaranteedUsd).ThenBy(x=>x.Club,StringComparer.Ordinal).FirstOrDefault();
             if(best==null||RandomFor(c,91283).Next(0,100)>=best.Acceptance)

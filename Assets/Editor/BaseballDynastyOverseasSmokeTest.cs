@@ -42,7 +42,7 @@ public static class BaseballDynastyOverseasSmokeTest
         Check(title.Name==PlayerTitles.MajorLeaguerName&&title.Date==c.Resolved,"new MLB title name and date");
         Check(s.Scouting.ToggleWatch(p)&&s.Scouting.Targets(s,6).Single(t=>t.Player==p).Overseas==c,"overseas watchlist");
         Check(Math.Abs(s.Finance.CashEok-cash-c.FeeEok)<.001f,"fee paid once");
-        Check(s.Overseas.RequestProblem(s,s.Roster.FirstTeam.First(x=>!x.IsForeignPlayer),0,c.Deadline)!=null,"annual cap");
+        Check(s.Overseas.RequestProblem(s,p,0,c.Deadline)!=null,"departed player cannot apply again");
         cash=s.Finance.CashEok;
         s.Overseas.Advance(s,c.Deadline.AddDays(-1),c.Deadline);
         Check(Math.Abs(s.Finance.CashEok-cash)<.001f,"no double fee");
@@ -82,9 +82,59 @@ public static class BaseballDynastyOverseasSmokeTest
         var previous=new GameSession();var old=GameSaveStore.Decode(GameSaveStore.EncodeV34ForTest(previous));
         Check(old.Overseas!=null&&old.Overseas.Cases.Count==0&&old.Roster.FirstTeam.All(x=>x.PostingServiceSeasons==-1),"v34 migration");
         VerifyFA();
+        VerifyConcurrentPostings();
         VerifyNonMajorTitle();
         VerifyDepthTuning();
         Debug.Log("Baseball Dynasty overseas posting smoke test passed.");
+    }
+
+    private static void VerifyConcurrentPostings()
+    {
+        var s=new GameSession();
+        var date=new DateTime(s.Calendar.CurrentDate.Year,11,1);
+        var players=RosterManagement.Players(s.Roster).Where(p=>!p.IsForeignPlayer).Take(5).ToArray();
+        Check(players.Length==5,"concurrent posting fixture has five players");
+        foreach(var p in players)
+        {
+            p.Age=28;p.PostingServiceSeasons=7;p.ContractYears=2;
+            p.MilitaryState=MilitaryDuty.Completed;p.FACompensationReserved=false;
+        }
+        OverseasCase Start(int index,OverseasRoute route,int acceptance,DateTime opened)
+        {
+            Check(s.Overseas.Request(s,players[index],0,opened,route,out var c)==null,"request "+index);
+            c.Merit=95;
+            Check(s.Overseas.Approve(s,c,opened)==null&&c.Offers.Count>0,"approve "+index);
+            foreach(var offer in c.Offers)offer.Acceptance=acceptance;
+            return c;
+        }
+        var failed=Start(0,OverseasRoute.Posting,0,date);
+        var first=Start(1,OverseasRoute.Posting,100,date);
+        var second=Start(2,OverseasRoute.Posting,100,date);
+        var japan=Start(3,OverseasRoute.JapanTransfer,100,date);
+        Check(s.Overseas.RequestProblem(s,players[4],0,date,OverseasRoute.JapanTransfer)!=null&&
+            s.Overseas.RequestProblem(s,players[4],0,date,OverseasRoute.Posting)==null,
+            "Japan-only active slot does not block MLB posting");
+        Check(s.Overseas.Request(s,players[1],0,date,OverseasRoute.Posting,out _)!=null,"same player cannot be posted twice");
+        Check(s.Overseas.Valid(s),"multiple pending postings are valid");
+        var saved=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(saved.Overseas.Valid(saved)&&saved.Overseas.Cases.Count(c=>c.OriginClubId==0&&c.Status==OverseasStatus.Negotiating)==4,
+            "save/load preserves concurrent posting and Japan negotiations");
+        float cash=s.Finance.CashEok;
+        var deadline=first.Deadline;
+        s.Overseas.Advance(s,date,deadline,false);
+        Check(failed.Status==OverseasStatus.Failed&&!failed.Player.PostingNegotiation&&s.RosterManagement.Owns(failed.Player),
+            "failed negotiation preserves player and releases individual flag");
+        Check(first.Status==OverseasStatus.Abroad&&second.Status==OverseasStatus.Abroad&&japan.Status==OverseasStatus.Abroad,
+            "multiple MLB transfers and independent Japan transfer resolve on the same day");
+        Check(!s.RosterManagement.Owns(first.Player)&&!s.RosterManagement.Owns(second.Player)&&
+            Math.Abs(s.Finance.CashEok-cash-first.FeeEok-second.FeeEok-japan.FeeEok)<.01f,
+            "each completed transfer pays its own fee once");
+        Check(s.Overseas.RequestProblem(s,players[4],0,deadline,OverseasRoute.JapanTransfer)!=null&&
+            s.Overseas.RequestProblem(s,players[4],0,deadline,OverseasRoute.Posting)==null,
+            "completed Japan and MLB transfers do not consume new MLB opportunities");
+        var later=Start(4,OverseasRoute.Posting,100,deadline);
+        s.Overseas.Advance(s,deadline,later.Deadline,false);
+        Check(later.Status==OverseasStatus.Abroad&&s.Overseas.Valid(s),"subsequent posting remains valid after prior success");
     }
 
     private static void FinishOverseasContract(GameSession s,OverseasCase c,DateTime from)

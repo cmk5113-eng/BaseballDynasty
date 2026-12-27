@@ -14,8 +14,9 @@ namespace BaseballDynasty
             data.Prepare(_session,date);
             var dialog=RosterDialog("OverseasCenter",.09f,.06f);
             TradeLabel(dialog.transform,"해외 진출 / 포스팅",37,_white,.035f,.91f,.55f,.99f,true);
-            TradeLabel(dialog.transform,date.ToString("yyyy.MM.dd")+" · 승인 대기 "+data.OwnPending+"건",20,_green,.57f,.91f,.965f,.99f,true);
-            TradeLabel(dialog.transform,"7 인정시즌 · 11/1~12/5 신청 · 30일 협상 · 구단당 연 1명 양도   |   이번 해 이적료 "+
+            TradeLabel(dialog.transform,date.ToString("yyyy.MM.dd")+" · 승인 대기 "+data.OwnPending+" / 협상 "+
+                data.Cases.Count(c=>c.OriginClubId==0&&c.Status==OverseasStatus.Negotiating)+"건",20,_green,.57f,.91f,.965f,.99f,true);
+            TradeLabel(dialog.transform,"7 인정시즌 · 11/1~12/5 신청 · 30일 협상 · MLB 인원 제한 없음 / 일본 연 1명   |   올해 이적료 "+
                 data.Income(0,date.Year).ToString("N2")+"억 / 누적 "+data.TotalIncome(0).ToString("N2")+"억",20,_muted,.035f,.835f,.965f,.91f);
             string[] tabs={"신청 · 협상","진출 가능 선수","해외 활동 · 복귀","전체 이력"};
             for(int i=0;i<tabs.Length;i++)
@@ -101,9 +102,10 @@ namespace BaseballDynasty
             }
             else
             {
-                string problem=data.RequestProblem(_session,p,0,date);
-                body+="\n\n"+(problem??"현재 포스팅 또는 일본 구단 양도 신청 가능")+
-                    "\n\n미국 포스팅은 승인 후 30일간 선수와 해외 구단이 계약을 협상합니다. 일본 구단 양도는 별도 게임 내 이적료 협의. FA 자격 취득 및 승인 시 자유 해외 계약으로 전환되며 구단 이적료는 없을 수 있습니다.";
+                string mlbProblem=data.RequestProblem(_session,p,0,date,OverseasRoute.Posting);
+                string japanProblem=data.RequestProblem(_session,p,0,date,OverseasRoute.JapanTransfer);
+                body+="\n\nMLB 포스팅: "+(mlbProblem??"신청 가능")+"\n일본 구단 양도: "+(japanProblem??"신청 가능")+
+                    "\n\n미국 포스팅은 인원 제한 없이 복수 선수 동시 협상이 가능합니다. 선수별 승인 후 30일간 계약을 협상하며 성사 여부는 독립적으로 결정됩니다. 일본 양도는 구단당 연 1명입니다. FA 자격 취득 및 승인 시 자유 해외 계약으로 전환되며 구단 이적료는 없을 수 있습니다.";
             }
             var scroll=RuntimeUI.ScrollArea(dialog.transform,"OverseasDetailBody",new Vector2(.04f,.22f),new Vector2(.96f,.86f),Vector2.zero,Vector2.zero,
                 Mathf.Max(375f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/43f)))*29f));
@@ -123,7 +125,8 @@ namespace BaseballDynasty
                     ()=>Result(()=>data.Request(_session,p,0,date,OverseasRoute.Posting,out _)));
                 var japan=RuntimeUI.Button(dialog.transform,"일본 진출 협의",_panel2,_white,new Vector2(.27f,.05f),new Vector2(.49f,.15f),Vector2.zero,Vector2.zero,
                     ()=>Result(()=>data.Request(_session,p,0,date,OverseasRoute.JapanTransfer,out _)));
-                mlb.interactable=japan.interactable=data.RequestProblem(_session,p,0,date)==null;
+                mlb.interactable=data.RequestProblem(_session,p,0,date,OverseasRoute.Posting)==null;
+                japan.interactable=data.RequestProblem(_session,p,0,date,OverseasRoute.JapanTransfer)==null;
             }
             if(entry!=null&&entry.OriginClubId==0&&entry.Status==OverseasStatus.Requested)
             {
