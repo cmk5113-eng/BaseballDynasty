@@ -51,6 +51,8 @@ public static class BaseballDynastyProgressSmokeTest
         var forfeit = new MatchReplay(new BallGame { Played = true, Forfeit = true, AwayRuns = 9, HomeRuns = 0 });
         Check(forfeit.Finished && forfeit.TotalInnings == 0 && forfeit.Score(false) == 9, "forfeit no fictional innings");
 
+        VerifyQualifiedLineup();
+
         // Run the actual calendar and league together through opening and one
         // normal game. Date-boundary and finance/medical/business cursors
         // must stay aligned; rendering the replay must not replay the match.
@@ -93,6 +95,58 @@ public static class BaseballDynastyProgressSmokeTest
             "progress save round trip preserves the computed score");
         VerifyNormalProgressCheckpoint(s, restored, target);
         Debug.Log("Calendar boundaries, recorded game replay and normal autosave checkpoint checks passed.");
+    }
+
+    private static void VerifyQualifiedLineup()
+    {
+        var session = new GameSession();
+        var club = session.League.Clubs[0];
+        var roster = club.Roster;
+        roster.FirstTeam.RemoveAll(p => !p.IsPitcher);
+        roster.SecondTeam.RemoveAll(p => !p.IsPitcher);
+        PlayerData Hitter(string position, int ability)
+        {
+            var p = new PlayerData { Name = "Lineup test " + position, Type = PlayerType.Batter,
+                PrimaryPosition = position, Age = 27, ContractYears = 2, Contact = ability,
+                Power = ability, Discipline = ability, Athleticism = ability, ThrowHand = "우", BatSide = "우" };
+            if (position != "DH") p.PositionSkills.Add(position + " A");
+            return p;
+        }
+        var catcher = Hitter("C", 30);
+        var shortstop = Hitter("SS", 35);
+        var second = Hitter("2B", 100);
+        second.PositionSkills.Add("SS S");
+        var dh = Hitter("DH", 98);
+        roster.FirstTeam.AddRange(new[] { catcher, shortstop, second, Hitter("CF", 90),
+            Hitter("3B", 90), Hitter("RF", 95), Hitter("LF", 95), Hitter("1B", 99), dh });
+        var date = session.Calendar.CurrentDate;
+        var lineup = session.League.PreviewLineup(club, date);
+        Check(lineup.Batters.Count == 9 && lineup.Batters.Select(b => b.Player).Distinct().Count() == 9 &&
+            lineup.Batters.All(b => FieldingAptitude.CanCover(b.Player,b.Position)),
+            "Select nine unique qualified starters even when much stronger hitters are available at the wrong position");
+        Check(lineup.At("C")?.Player == catcher && lineup.At("SS")?.Player == shortstop &&
+            lineup.At("2B")?.Player == second, "Avoid greedy assignment of the only qualified second baseman to shortstop");
+
+        // Eight defenders without a DH: do not invent a hitter or leave a
+        // defensive position empty just to fill the DH slot.
+        roster.FirstTeam.Remove(dh);
+        lineup = session.League.PreviewLineup(club, date);
+        Check(lineup.Batters.Count == 8 && lineup.At("DH") == null, "Eight eligible batters leave DH vacant");
+        roster.FirstTeam.Add(dh);
+
+        // Only farm catcher is a necessary reinforcement; an unrelated star
+        // from 2군 must not become an extra bench player or displace a healthy starter.
+        roster.FirstTeam.Remove(catcher);
+        roster.SecondTeam.Add(catcher);
+        var farmStar = Hitter("1B", 100);
+        roster.SecondTeam.Add(farmStar);
+        lineup = session.League.PreviewLineup(club, date);
+        Check(lineup.Batters.Count == 9 && lineup.At("C")?.Player == catcher &&
+            lineup.Batters.All(b => FieldingAptitude.CanCover(b.Player,b.Position)) &&
+            !lineup.Batters.Any(b => b.Player == farmStar) && !lineup.Bench.Contains(farmStar),
+            "Necessary farm reinforcement preserves first-team preference and does not open the entire farm bench");
+        Check(roster.SecondTeam.Contains(catcher) && !roster.FirstTeam.Contains(catcher),
+            "Read-only projection does not mutate roster registration");
     }
 
     private static byte[] Uncompressed(byte[] payload)

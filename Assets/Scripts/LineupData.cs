@@ -90,8 +90,7 @@ namespace BaseballDynasty
             var plan = LineupPlan(club, date);
             var otherStarter = opponent == null ? null : Starter(opponent, date, false, LineupPlan(opponent, date), true);
             var pitcher = Starter(club, date, false, plan, true);
-            var available = Available(club, false, date, false);
-            var order = SelectStartingOrder(available, otherStarter, date, false, plan, true);
+            var available = SelectBattingRoster(club, otherStarter, date, false, plan, true, out var order);
             var starters = new HashSet<PlayerData>(order.Select(b => b.Player));
             var bench = available.Where(p => !starters.Contains(p))
                 .OrderByDescending(p => HitChoice(p, plan, date, false, true)).ToList();
@@ -100,7 +99,8 @@ namespace BaseballDynasty
             {
                 // A utility player can cover multiple positions but is counted just once on the bench.
                 var candidates = bench.Where(p => CanCover(p, position))
-                    .OrderByDescending(p => HitChoice(p, plan, date, false, true) + FieldFit(p, position)
+                    .OrderByDescending(p => HitChoice(p, plan, date, false, true) + 2f * FieldFit(p, position)
+                        + (position != "DH" && p.PrimaryPosition == position ? 10f : 0f)
                         + PlayerSkillRules.FieldingBonus(p, position) * .25f + ManagerTactics.PlatoonFit(plan, p, otherStarter));
                 int rank = 1;
                 foreach (var candidate in candidates) backups.Add(new LineupSlotView(candidate, position, rank++));

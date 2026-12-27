@@ -215,9 +215,12 @@ namespace BaseballDynasty
                 player == null ? null : (Action)(() => ShowLineupPlayer(lineup, player, pos)));
             button.interactable = player != null;
             string label = pos + " " + korean + (entry != null && entry.Order > 0 ? " · " + entry.Order + "번" : "");
-            var role = RuntimeUI.Label(button.transform, label, 17, new Color(.69f, .83f, .75f), TextAnchor.MiddleCenter, FontStyle.Bold,
+            bool emergency = !lineup.Actual && player != null && pos != "P" && pos != "DH" && !FieldingAptitude.CanCover(player, pos);
+            if (!lineup.Actual && player != null && pos != "P" && pos != "DH")
+                label += emergency ? " · 임시 수비" : " · 수비 " + FieldingAptitude.Label(FieldingAptitude.Grade(player, pos));
+            var role = RuntimeUI.Label(button.transform, label, 17, emergency ? new Color(.98f, .72f, .35f) : new Color(.69f, .83f, .75f), TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.02f, .70f), new Vector2(.98f, .98f), Vector2.zero, Vector2.zero);
-            role.raycastTarget = false;
+            role.resizeTextForBestFit = true; role.resizeTextMinSize = 11; role.resizeTextMaxSize = 17; role.raycastTarget = false;
             string grade = player != null && !lineup.Actual ? " · " + ScoutingStars.GradeLabel(ScoutingStars.Get(_session,player).Current) : "";
             var name = RuntimeUI.Label(button.transform, player == null ? "미정" : player.Name+grade, 25, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.02f, .33f), new Vector2(.98f, .71f), Vector2.zero, Vector2.zero);

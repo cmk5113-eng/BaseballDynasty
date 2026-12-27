@@ -500,15 +500,22 @@ namespace BaseballDynasty
             => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + PlayerForm.Modifier(p, date) * .45f +
                 (p.Power - 65f) * (plan.Power - 1f) * .34f + (p.Athleticism - 65f) * (plan.Steal - 1f) * .22f +
                 (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
-        private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
+        private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures, bool allReserveBatters = false)
         {
             bool Eligible(PlayerData p) => !p.Retired && !MilitaryRules.IsServing(p, date) && !PlayerLifeEvents.IsSuspended(p,date) && p.IsPitcher == pitchers && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 &&
                 (Injuries == null || !Injuries.IsUnavailable(p, date)) &&
                 (!_lastGame.TryGetValue(p, out var last) || last != date);
             var available = (futures ? club.Roster.SecondTeam : club.Roster.FirstTeam).Where(Eligible).Distinct().ToList();
             if (futures) return available; // 2군 전용, 1군 선수 임시 차출 금지.
-            int minimum = pitchers ? 5 : 9;
-            if (available.Count < minimum) available.AddRange(club.Roster.SecondTeam.Where(Eligible).Take(minimum - available.Count));
+            // Batters are reinforced only if the first-team lineup has a vacancy
+            // or an uncovered defensive position. SelectBattingRoster chooses
+            // the necessary reserves rather than taking the first names in the farm.
+            if (!pitchers)
+            {
+                if (allReserveBatters) available.AddRange(club.Roster.SecondTeam.Where(Eligible));
+            }
+            else if (available.Count < 5)
+                available.AddRange(club.Roster.SecondTeam.Where(Eligible).Take(5 - available.Count));
             return available.Distinct().ToList();
         }
         private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
@@ -538,19 +545,116 @@ namespace BaseballDynasty
         private float FieldFit(PlayerData p, string position) => FieldingAptitude.Fit(p,position);
         private bool CanCover(PlayerData p, string position) => FieldingAptitude.CanCover(p,position);
 
+        private static readonly string[] StartingPositions = { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" };
+
+        // Maximum-weight rectangular assignment (9 positions, N unique players).
+        // The bounded Hungarian solver avoids a greedy selection stealing a player
+        // required at a later position, without enumerating every possible lineup.
+        private static int[] AssignStartingPositions(double[,] scores)
+        {
+            int rows = scores.GetLength(0), columns = scores.GetLength(1);
+            var u = new double[rows + 1];
+            var v = new double[columns + 1];
+            var matched = new int[columns + 1];
+            var way = new int[columns + 1];
+            var min = new double[columns + 1];
+            var used = new bool[columns + 1];
+            for (int row = 1; row <= rows; row++)
+            {
+                matched[0] = row;
+                int column = 0;
+                for (int j = 0; j <= columns; j++) { min[j] = double.PositiveInfinity; used[j] = false; }
+                do
+                {
+                    used[column] = true;
+                    int current = matched[column], next = 0;
+                    double delta = double.PositiveInfinity;
+                    for (int j = 1; j <= columns; j++)
+                    {
+                        if (used[j]) continue;
+                        double cost = -scores[current - 1, j - 1] - u[current] - v[j];
+                        if (cost < min[j]) { min[j] = cost; way[j] = column; }
+                        if (min[j] < delta) { delta = min[j]; next = j; }
+                    }
+                    for (int j = 0; j <= columns; j++)
+                        if (used[j]) { u[matched[j]] += delta; v[j] -= delta; }
+                        else min[j] -= delta;
+                    column = next;
+                }
+                while (matched[column] != 0);
+                do
+                {
+                    int previous = way[column];
+                    matched[column] = matched[previous];
+                    column = previous;
+                }
+                while (column != 0);
+            }
+            var result = new int[rows];
+            for (int j = 1; j <= columns; j++)
+                if (matched[j] != 0) result[matched[j] - 1] = j - 1;
+            return result;
+        }
+
+        // Only use an eligible reserve from the farm if the starting nine cannot
+        // be filled with qualified first-team players. No unrestricted farm bench.
+        // Futures games still use their own roster exclusively.
+        private List<PlayerData> SelectBattingRoster(LeagueClub club, PlayerData opposingStarter,
+            DateTime date, bool futures, ManagerPlan plan, bool readOnly, out List<BattingLine> lineup)
+        {
+            var available = Available(club, false, date, futures);
+            lineup = SelectStartingOrder(available, opposingStarter, date, futures, plan, readOnly);
+            if (futures || (lineup.Count == StartingPositions.Length && lineup.All(b => CanCover(b.Player, b.Position))))
+                return available;
+            var all = Available(club, false, date, false, true);
+            if (all.Count == available.Count) return available;
+            var firstTeam = new HashSet<PlayerData>(available);
+            lineup = SelectStartingOrder(all, opposingStarter, date, false, plan, readOnly, firstTeam);
+            foreach (var b in lineup)
+                if (firstTeam.Add(b.Player)) available.Add(b.Player);
+            return available;
+        }
+
         // Shared by the live match engine and read-only lineup projections.
         private List<BattingLine> SelectStartingOrder(List<PlayerData> available, PlayerData opposingStarter,
-            DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
+            DateTime date, bool futures, ManagerPlan plan, bool readOnly = false, HashSet<PlayerData> firstTeam = null)
         {
             var selected = new List<BattingLine>();
-            foreach (string position in new[] { "C", "SS", "2B", "CF", "3B", "RF", "LF", "1B", "DH" })
+            if (available.Count == 0) return selected;
+            int columns = Math.Max(StartingPositions.Length, available.Count);
+            var scores = new double[StartingPositions.Length, columns];
+            var offense = available.Select(p => (double)HitChoice(p, plan, date, futures, readOnly) +
+                ManagerTactics.PlatoonFit(plan, p, opposingStarter) +
+                (futures ? Math.Min(8f, Rest(_lastGame, p, date) * 2f) : Math.Min(4f, Rest(_lastGame, p, date) * .7f * plan.Rest)) -
+                (firstTeam != null && !firstTeam.Contains(p) ? 500d : 0d)).ToArray();
+            for (int row = 0; row < StartingPositions.Length; row++)
             {
-                var pick = available.Where(p => selected.All(b => b.Player != p))
-                    .OrderByDescending(p => HitChoice(p, plan, date, futures, readOnly) + FieldFit(p, position) + PlayerSkillRules.FieldingBonus(p, position) * .25f +
-                        ManagerTactics.PlatoonFit(plan, p, opposingStarter) +
-                        (futures ? Math.Min(8f, Rest(_lastGame, p, date) * 2f) : Math.Min(4f, Rest(_lastGame, p, date) * .7f * plan.Rest)))
-                    .FirstOrDefault();
-                if (pick != null) selected.Add(new BattingLine { Player = pick, Position = position, EntryInning = 1, EntryRole = "선발" });
+                string position = StartingPositions[row];
+                for (int col = 0; col < columns; col++)
+                {
+                    // When fewer than nine eligible players exist, report a vacancy
+                    // rather than inventing a hitter; keep the defensive slots first.
+                    if (col >= available.Count)
+                    {
+                        scores[row, col] = position == "DH" ? -100000d : -200000d;
+                        continue;
+                    }
+                    var p = available[col];
+                    double defense = 2d * FieldFit(p, position) + PlayerSkillRules.FieldingBonus(p, position) * .25d;
+                    if (position != "DH" && p.PrimaryPosition == position) defense += 10d;
+                    // Coverage dominates batting quality, platoon and reserve preference.
+                    // Emergency defense remains possible only where a legal assignment
+                    // is impossible; prioritize a qualified catcher in a shortage.
+                    double penalty = CanCover(p, position) ? 0d : position == "C" ? 12000d : 10000d;
+                    scores[row, col] = offense[col] + defense - penalty;
+                }
+            }
+            var assignment = AssignStartingPositions(scores);
+            for (int row = 0; row < assignment.Length; row++)
+            {
+                int col = assignment[row];
+                if (col < available.Count)
+                    selected.Add(new BattingLine { Player = available[col], Position = StartingPositions[row], EntryInning = 1, EntryRole = "선발" });
             }
             var lineup = new List<BattingLine>();
             var remaining = new List<BattingLine>(selected);
@@ -574,9 +678,8 @@ namespace BaseballDynasty
 
         private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching, ManagerPlan plan)
         {
-            var available = Available(club, false, game.Date, game.IsFutures);
+            var available = SelectBattingRoster(club, opposingStarter, game.Date, game.IsFutures, plan, false, out var lineup);
             float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
-            var lineup = SelectStartingOrder(available, opposingStarter, game.Date, game.IsFutures, plan);
             batting.AddRange(lineup);
             var team = new TeamGame { Club = club, Batters = batting, Order = lineup, Pitchers = pitching,
                 Arms = Available(club, true, game.Date, game.IsFutures),
