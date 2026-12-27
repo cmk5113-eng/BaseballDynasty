@@ -191,7 +191,7 @@ namespace BaseballDynasty
             public new bool Equals(object a, object b) => ReferenceEquals(a, b);
             public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
         }
-        public static void Write(BinaryWriter writer, GameSession session, int version) => new GraphWriter(writer, version).Value(typeof(GameSession), session, 0);
+        public static void Write(BinaryWriter writer, GameSession session, int version, bool directFields = true) => new GraphWriter(writer, version, directFields).Value(typeof(GameSession), session, 0);
         public static GameSession Read(BinaryReader reader, int version) => (GameSession)new GraphReader(reader, version).Value(typeof(GameSession), 0);
 
         private sealed class GraphWriter
@@ -200,7 +200,23 @@ namespace BaseballDynasty
             private readonly Dictionary<object, int> _objects = new(new ReferenceComparer());
             private int _visits;
             private readonly int _version;
-            public GraphWriter(BinaryWriter writer, int version) { _writer = writer; _version = version; }
+            private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
+            public GraphWriter(BinaryWriter writer, int version, bool directFields)
+            {
+                _writer = writer; _version = version;
+                // Verify name, type and ordinal serialization order once per save.
+                // A legacy or changed schema automatically uses the reflection writer.
+                _directBattingLine = directFields && ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
+                _directPitchingLine = directFields && ExactFields(typeof(PitchingLine), "BB:Int32|BlownLead:Boolean|ER:Int32|ExitLead:Int32|H:Int32|HBP:Int32|HR:Int32|Holds:Int32|K:Int32|L:Int32|Outs:Int32|ParkHrOutDelta:Single|ParkRunOutDelta:Single|ParkWalkOutDelta:Single|Pitches:Int32|Player:PlayerData|R:Int32|SaveOpportunity:Boolean|Saves:Int32|Starts:Int32|W:Int32");
+                _directFieldingLine = directFields && ExactFields(typeof(FieldingLine), "Chances:Int32|Converted:Int32|ExpectedOuts:Single|RangeRuns:Single|SecondaryChances:Int32|SecondaryRuns:Single|SecondarySuccesses:Int32");
+            }
+            private bool ExactFields(Type type, string signature) =>
+                string.Join("|", Fields(type, _version).Select(f => f.Name + ":" + f.FieldType.Name)) == signature;
+            private void CountDirectFields(int count, int depth)
+            {
+                if (depth > MaxDepth || (_visits += count) > MaxValues)
+                    throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
+            }
             public void Value(Type declared, object value, int depth)
             {
                 if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
@@ -267,8 +283,81 @@ namespace BaseballDynasty
             private void ObjectFields(Type type, object value, int depth)
             {
                 _writer.Write(Layout(type, _version));
+                // Historical box scores dominate large saves. Avoid per-field
+                // reflection and boxing without changing the wire data or reference IDs.
+                if (_directBattingLine && type == typeof(BattingLine)) { WriteBattingLine((BattingLine)value, depth + 1); return; }
+                if (_directPitchingLine && type == typeof(PitchingLine)) { WritePitchingLine((PitchingLine)value, depth + 1); return; }
+                if (_directFieldingLine && type == typeof(FieldingLine)) { WriteFieldingLine((FieldingLine)value, depth + 1); return; }
                 foreach (var field in Fields(type, _version)) Value(field.FieldType, field.GetValue(value), depth + 1);
             }
+
+            private void WriteBattingLine(BattingLine line, int depth)
+            {
+                CountDirectFields(22, depth);
+                _writer.Write(line.AB);
+                _writer.Write(line.BB);
+                _writer.Write(line.CS);
+                Value(typeof(FieldingLine), line.Defense, depth);
+                _writer.Write(line.Doubles);
+                _writer.Write(line.EntryInning);
+                WriteText(_writer, line.EntryRole);
+                _writer.Write(line.FieldingOuts);
+                _writer.Write(line.GIDP);
+                _writer.Write(line.H);
+                _writer.Write(line.HBP);
+                _writer.Write(line.HR);
+                _writer.Write(line.K);
+                _writer.Write(line.LineupSlot);
+                _writer.Write(line.PA);
+                _writer.Write(line.ParkRunDelta);
+                Value(typeof(PlayerData), line.Player, depth);
+                WriteText(_writer, line.Position);
+                _writer.Write(line.R);
+                _writer.Write(line.RBI);
+                _writer.Write(line.SB);
+                _writer.Write(line.SF);
+                _writer.Write(line.SH);
+                _writer.Write(line.Triples);
+            }
+
+            private void WritePitchingLine(PitchingLine line, int depth)
+            {
+                CountDirectFields(20, depth);
+                _writer.Write(line.BB);
+                _writer.Write(line.BlownLead);
+                _writer.Write(line.ER);
+                _writer.Write(line.ExitLead);
+                _writer.Write(line.H);
+                _writer.Write(line.HBP);
+                _writer.Write(line.HR);
+                _writer.Write(line.Holds);
+                _writer.Write(line.K);
+                _writer.Write(line.L);
+                _writer.Write(line.Outs);
+                _writer.Write(line.ParkHrOutDelta);
+                _writer.Write(line.ParkRunOutDelta);
+                _writer.Write(line.ParkWalkOutDelta);
+                _writer.Write(line.Pitches);
+                Value(typeof(PlayerData), line.Player, depth);
+                _writer.Write(line.R);
+                _writer.Write(line.SaveOpportunity);
+                _writer.Write(line.Saves);
+                _writer.Write(line.Starts);
+                _writer.Write(line.W);
+            }
+
+            private void WriteFieldingLine(FieldingLine line, int depth)
+            {
+                CountDirectFields(7, depth);
+                _writer.Write(line.Chances);
+                _writer.Write(line.Converted);
+                _writer.Write(line.ExpectedOuts);
+                _writer.Write(line.RangeRuns);
+                _writer.Write(line.SecondaryChances);
+                _writer.Write(line.SecondaryRuns);
+                _writer.Write(line.SecondarySuccesses);
+            }
+
             private void Scalar(Type type, object value, int depth)
             {
                 if (type.IsEnum)

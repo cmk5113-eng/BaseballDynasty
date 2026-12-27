@@ -268,12 +268,19 @@ namespace BaseballDynasty
         // trades between clubs never lose the previous club's identity or fan reaction.
         public static void Capture(GameSession s, DateTime date)
         {
-            foreach (var club in s.League.Clubs)
+            // The roster itself is not mutated by capture. Keep the original
+            // member order while indexing membership once for both passes.
+            var snapshots = s.League.Clubs.Select(club =>
             {
+                var members = RosterManagement.Players(club.Roster).Where(p => Member(p,date)).Distinct().ToList();
+                return (Club: club, Members: members, Set: new HashSet<PlayerData>(members));
+            }).ToList();
+            foreach (var snapshot in snapshots)
+            {
+                var club = snapshot.Club;
                 var roster = club.Roster;
                 var c = Ensure(roster);
-                var members = RosterManagement.Players(roster).Where(p => Member(p,date)).Distinct().ToList();
-                var departed = c.Members.Where(p => !members.Contains(p)).ToList();
+                var departed = c.Members.Where(p => !snapshot.Set.Contains(p)).ToList();
                 foreach (var p in departed)
                 {
                     int level = FranchiseLevel(p,date);
@@ -286,11 +293,13 @@ namespace BaseballDynasty
                     if (p.ClubIdentity != null && p.ClubIdentity.ClubId == club.Id) p.ClubIdentity.ClubId = -1;
                 }
             }
-            foreach (var club in s.League.Clubs)
+            foreach (var snapshot in snapshots)
             {
+                var club = snapshot.Club;
                 var roster = club.Roster; var c = Ensure(roster);
-                var members = RosterManagement.Players(roster).Where(p => Member(p,date)).Distinct().ToList();
-                var added = members.Where(p => !c.Members.Contains(p)).ToList();
+                var members = snapshot.Members;
+                var prior = new HashSet<PlayerData>(c.Members);
+                var added = members.Where(p => !prior.Contains(p)).ToList();
                 foreach (var p in members)
                 {
                     if (p.ClubIdentity == null)
@@ -304,8 +313,10 @@ namespace BaseballDynasty
                     }
                 }
                 FinanceData.CaptureFranchiseRegistration(roster, club.Id, date);
-                c.Relationships.RemoveAll(r => !members.Contains(r.A) || !members.Contains(r.B));
-                c.Mentors.RemoveAll(m => !PairValid(roster,m,date));
+                c.Relationships.RemoveAll(r => !snapshot.Set.Contains(r.A) || !snapshot.Set.Contains(r.B));
+                c.Mentors.RemoveAll(m => !snapshot.Set.Contains(m.Mentor) || !snapshot.Set.Contains(m.Pupil) ||
+                    m.Mentor == m.Pupil || !MentorEligible(m.Mentor,date) || !PupilEligible(m.Pupil,date) ||
+                    m.Mentor.IsPitcher != m.Pupil.IsPitcher);
                 SeedRelations(roster,members,added,date);
                 c.Members.Clear(); c.Members.AddRange(members);
                 if (!CaptainEligible(roster,c.Captain,date))

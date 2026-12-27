@@ -171,8 +171,9 @@ namespace BaseballDynasty
         public static byte[] EncodeV45ForTest(GameSession session) => EncodeVersion(session, 45);
         public static byte[] EncodeV46ForTest(GameSession session) => EncodeVersion(session, 46);
         public static byte[] EncodeV47ForTest(GameSession session) => EncodeVersion(session, 47);
+        public static byte[] EncodeReflectionForTest(GameSession session) => EncodeVersion(session, FormatVersion, directFields: false);
 #endif
-        private static byte[] EncodeVersion(GameSession session, int version, bool fast = false)
+        private static byte[] EncodeVersion(GameSession session, int version, bool fast = false, bool directFields = true)
         {
             ValidateSession(session);
             using var memory = new MemoryStream();
@@ -182,11 +183,11 @@ namespace BaseballDynasty
             using (var writer = new BinaryWriter(buffer, Encoding, true))
             {
                 writer.Write(version);
-                SessionGraph.Write(writer, session, version);
+                SessionGraph.Write(writer, session, version, directFields);
                 writer.Write(EndMarker);
             }
             // Fast autosaves may be larger; preserve the original size limit and retry with optimal compression.
-            if (memory.Length > MaxPayload && fast) return EncodeVersion(session, version);
+            if (memory.Length > MaxPayload && fast) return EncodeVersion(session, version, directFields: directFields);
             if (memory.Length <= 0 || memory.Length > MaxPayload) throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
             return memory.ToArray();
         }

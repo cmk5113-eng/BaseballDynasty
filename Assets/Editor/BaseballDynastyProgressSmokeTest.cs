@@ -81,13 +81,27 @@ public static class BaseballDynastyProgressSmokeTest
         var actual = new MatchReplay(game); actual.Next(); actual.Finish();
         Check(s.League.Current.GamesPlayed == total && actual.Score(false) == game.AwayRuns && actual.Score(true) == game.HomeRuns, "replay never changes league results");
         Check(s.Injuries.Cursor == target && s.Business.Cursor == target && s.Facilities.CurrentDate == target, "game progress remains saveable");
-        var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        // Compare the decompressed representation, not gzip metadata. The new
+        // direct box-score writer must be byte-for-byte compatible with reflection.
+        var optimized = GameSaveStore.Encode(s);
+        Check(Uncompressed(optimized).SequenceEqual(Uncompressed(GameSaveStore.EncodeReflectionForTest(s))),
+            "Direct save writer preserves every serialized field and object reference");
+        var restored = GameSaveStore.Decode(optimized);
         var restoredGame = restored.League.Current.OwnGames.Single(x => x.Date == game.Date);
         Check(restored.Calendar.CurrentDate == target && restoredGame.Played && restoredGame.AwayRuns == game.AwayRuns &&
             restoredGame.HomeRuns == game.HomeRuns && restoredGame.AwayInnings.SequenceEqual(game.AwayInnings),
             "progress save round trip preserves the computed score");
         VerifyNormalProgressCheckpoint(s, restored, target);
         Debug.Log("Calendar boundaries, recorded game replay and normal autosave checkpoint checks passed.");
+    }
+
+    private static byte[] Uncompressed(byte[] payload)
+    {
+        using var input = new System.IO.MemoryStream(payload);
+        using var gzip = new System.IO.Compression.GZipStream(input, System.IO.Compression.CompressionMode.Decompress);
+        using var output = new System.IO.MemoryStream();
+        gzip.CopyTo(output);
+        return output.ToArray();
     }
 
     private static void VerifyNormalProgressCheckpoint(GameSession session, GameSession other, DateTime date)

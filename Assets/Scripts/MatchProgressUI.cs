@@ -324,7 +324,8 @@ namespace BaseballDynasty
         {
             target = DynastyEnding.ClampTarget(target);
             var start = _session.Calendar.CurrentDate;
-            var before = new HashSet<BallGame>(CompletedOwnGames());
+            int firstSeasonIndex = Math.Max(0, _session.League.Seasons.Count - 1);
+            var before = new HashSet<BallGame>(CompletedOwnGames(firstSeasonIndex));
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget = true;
             _modalLayer.GetComponent<Image>().color = _bg;
@@ -348,9 +349,11 @@ namespace BaseballDynasty
                 RuntimeUI.Rect(fill).anchorMax = new Vector2(Mathf.Clamp01((date - start).Days / (float)Math.Max(1, (target - start).Days)), 1);
             }
             UpdateProgress();
-            // Run one bounded turn per frame. Keep the scene responsive and
-            // allow stopping after the last fully committed game/event boundary.
+            // A quick turn still uses the exact normal game/event boundary.
+            // Batch cheap turns within a small frame budget instead of always
+            // waiting one rendered frame per simulated date.
             yield return null;
+            var frameBudget = System.Diagnostics.Stopwatch.StartNew();
             while (!_cancelQuick && !_session.Draft.InProgress && !DynastyEnding.IsComplete(_session) && _session.Calendar.CurrentDate < target)
             {
                 try
@@ -360,9 +363,14 @@ namespace BaseballDynasty
                     timing.Add(turn.Timing);
                 }
                 catch (Exception ex) { error = ex; Debug.LogException(ex); break; }
-                UpdateProgress();
-                yield return null;
+                if (frameBudget.ElapsedMilliseconds >= 12)
+                {
+                    UpdateProgress();
+                    yield return null;
+                    frameBudget.Restart();
+                }
             }
+            UpdateProgress();
             _progressBusy = false;
             stop.interactable = false;
             if (error != null)
@@ -377,7 +385,7 @@ namespace BaseballDynasty
             saveClock.Stop();
             saveMessage += "\n\n" + timing.Describe(saveClock.ElapsedMilliseconds);
             if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(saveMessage); yield break; }
-            var played = CompletedOwnGames().Where(g => !before.Contains(g)).ToList();
+            var played = CompletedOwnGames(firstSeasonIndex).Where(g => !before.Contains(g)).ToList();
             int wins = played.Count(g => g.ResultFor(0) > 0), losses = played.Count(g => g.ResultFor(0) < 0);
             string reason = _session.Draft.InProgress ? "드래프트 지명이 필요해 여기서 중단했습니다." :
                 _cancelQuick && end < target ? "사용자 요청으로 중단했습니다." : "선택한 날짜에 도착했습니다.";

@@ -62,7 +62,18 @@ namespace BaseballDynasty
             foreach(var group in regular.SelectMany(GameDeltas).GroupBy(d=>d.Player))
             {
                 var entries=group.ToList();var first=entries[0];var player=first.Player;
-                if(CareerData.Totals(s.League,player).Games!=entries.Select(d=>d.Game).Distinct().Count())continue;
+                // Debut detection needs only appearance counts, not a complete
+                // batting/pitching/defense career rollup for every player each game.
+                int played = 0;
+                int newGames = entries.Select(d=>d.Game).Distinct().Count();
+                foreach (var season in s.League.Seasons)
+                {
+                    var record = season.Record(player);
+                    if (record == null) continue;
+                    played += player.IsPitcher ? record.PitchingGames : record.BattingGames;
+                    if (played > newGames) break;
+                }
+                if (played != newGames) continue;
                 // Confirm 2nd-team experience BEFORE the game, not from a later quick-progress result.
                 int futuresGames=0;
                 foreach(var y in s.League.Futures.Seasons.Where(y=>y.Year<=first.Game.Date.Year))
