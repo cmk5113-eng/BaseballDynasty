@@ -286,7 +286,7 @@ namespace BaseballDynasty
             }
             foreach (var h in NewRows("hall", s.Career.HallOfFame))
             {
-                Publish(h.Date, NewsCategory.League, h.Player.Name + " 명예의 전당 헌액", h.Achievement, -1,
+                Publish(h.Date, NewsCategory.League, h.Player.Name + (h.WhileActive ? " 현역 명예의 전당 헌액" : " 명예의 전당 헌액"), h.Achievement, -1,
                     CareerData.Totals(s.League, h.Player, 0).Played, player: h.Player);
                 TitleArticle(s,h.Player,PlayerTitles.Evaluate(s,h.Player,date),date);
             }
@@ -570,3 +570,4 @@ namespace BaseballDynasty
         }
     }
 }
+

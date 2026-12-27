@@ -52,6 +52,48 @@ public static class BaseballDynastyCareerSmokeTest
         Check(s.Career.ReviewHallOfFame(league,date.AddYears(4))==0&&s.Career.HallOfFame.Count==1,"no duplicated or revoked induction");
     }
 
+    private static void VerifyActiveHall()
+    {
+        var s=new GameSession();var league=s.League;
+        var active=s.Roster.FirstTeam.First(p=>!p.IsPitcher);
+        var late=new PlayerData{Name="Late retiree",Type=PlayerType.Batter,Retired=true};
+        var weak=new PlayerData{Name="Ordinary active",Type=PlayerType.Batter};
+        var shortCareer=new PlayerData{Name="Four season star",Type=PlayerType.Batter};
+        int year=league.Seasons[0].Year;
+        for(int i=0;i<7;i++)
+        {
+            var season=i==0?league.Seasons[0]:new LeagueSeason(year+i,league.Clubs);
+            if(i>0)league.Seasons.Add(season);
+            void AddRecord(PlayerData p,int hits)
+            {
+                var record=new SeasonPlayerRecord{Player=p,BattingGames=140,LastClubId=0};
+                record.Batting.Player=p;record.Batting.PA=650;record.Batting.AB=600;
+                record.Batting.H=hits;record.Batting.HR=hits>200?30:0;record.Batting.BB=50;
+                record.ClubSplit(0).Batting.Add(record.Batting);
+                season.Players.Add(p,record);
+            }
+            AddRecord(active,244);AddRecord(late,244);AddRecord(weak,20);
+            if(i<4)AddRecord(shortCareer,244);
+        }
+        var date=new DateTime(year+6,12,20);
+        var lateDate=DynastyEnding.EndDate.AddYears(-1);
+        s.Career.Retirements.Add(new RetirementRecord{Player=late,Date=lateDate,LastClubId=0});
+        Check(s.Career.HallStatus(active,league,date)=="현역 헌액 대상","active eligibility is visible");
+        Check(s.Career.ReviewHallOfFame(league,date)==1,"same qualifying standards apply to active players");
+        var honor=s.Career.Induction(active);
+        Check(honor!=null&&honor.WhileActive&&honor.Date==date&&!active.Retired&&s.Roster.FirstTeam.Contains(active),
+            "induction does not end a playing career");
+        Check(s.Career.Induction(weak)==null&&s.Career.Induction(shortCareer)==null,"unqualified and short active careers rejected");
+        active.Retired=true;
+        s.Career.Retirements.Add(new RetirementRecord{Player=active,Date=date.AddYears(1),LastClubId=0});
+        Check(s.Career.ReviewHallOfFame(league,date.AddYears(4))==0&&s.Career.Induction(active)==honor,"retirement never duplicates active induction");
+        Check(s.Career.ReviewHallOfFame(league,DynastyEnding.EndDate.AddDays(-1))==0,"late retiree still waits before ending");
+        Check(s.Career.ReviewHallOfFame(league,DynastyEnding.EndDate)==1&&s.Career.Induction(late)!=null,
+            "ending grants final review to waiting retirees");
+        Check(DynastyEnding.Summarize(s).HallOfFamers==2,"ending credits both active and late retired honorees");
+        Check(s.Career.ReviewHallOfFame(league,DynastyEnding.EndDate)==0,"final review is idempotent");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {
@@ -132,6 +174,15 @@ public static class BaseballDynastyCareerSmokeTest
         Check(session.Career.HallStatus(player, league, date.AddYears(2)) == "은퇴 후 3년 대기", "헌액 대기 기간 오류");
 
         VerifyHallReview();
+        VerifyActiveHall();
+        // The historical active induction marker uses the existing achievement field.
+        var active=session.Roster.FirstTeam.First(p=>!p.Retired);
+        session.Career.HallOfFame.Add(new HallInduction{Player=active,Date=session.Calendar.CurrentDate,Achievement=HallInduction.ActivePrefix+"테스트 업적"});
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(session),GameSaveStore.FormatVersion);
+        var activeHonor=restored.Career.HallOfFame.Single();
+        Check(activeHonor.WhileActive&&!activeHonor.Player.Retired&&restored.Roster.FirstTeam.Contains(activeHonor.Player),
+            "active induction survives save and load with roster reference");
         Debug.Log("Baseball Dynasty career, retirement, number reservation, Hall review and v1/v2 save smoke tests passed.");
     }
 }
+

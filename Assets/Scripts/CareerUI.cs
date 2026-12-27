@@ -262,18 +262,22 @@ namespace BaseballDynasty
                 DrawHallReviewCandidates(parent);
                 return;
             }
-            TradeLabel(parent,"은퇴 3년 후 정규시즌 기록 심사 · 누적/종합 평가",20,_muted,.52f,.70f,.965f,.755f);
+            TradeLabel(parent,"현역·은퇴 선수 정규시즌 기록 심사",20,_muted,.52f,.70f,.965f,.755f);
             var list = _session.Career.HallOfFame.OrderByDescending(h => h.Date).ThenBy(h => h.Player.Name).ToList();
-            float[] bounds = { 0,.15f,.36f,.64f,.82f,1f };
-            var content = CareerTable(parent, new[] { "헌액일", "선수", "헌액 업적", "통산 시즌", "최종 구단" }, bounds, list.Count);
+            float[] bounds = { 0,.14f,.31f,.42f,.77f,.87f,1f };
+            var content = CareerTable(parent, new[] { "헌액일", "선수", "헌액 구분", "헌액 업적", "시즌", "최근 구단" }, bounds, list.Count);
             for (int i = 0; i < list.Count; i++)
             {
                 var h = list[i]; var r = _session.Career.Retirement(h.Player);
-                var row = LeagueRow(content, i, r?.LastClubId == 0, () => ShowHallReviewDetail(h.Player, RememberModalScroll(ShowCareerCenter)));
+                var totals=CareerData.Totals(_session.League,h.Player);
+                int clubId=r?.LastClubId??totals.LastClubId;
+                var row = LeagueRow(content, i, clubId==0, () => ShowHallReviewDetail(h.Player, RememberModalScroll(ShowCareerCenter)));
                 LeagueColumns(row.transform, new[] { h.Date.ToString("yyyy.MM.dd"), h.Player.Name + " " + h.Player.PrimaryPosition,
-                    h.Achievement, CareerData.Totals(_session.League, h.Player).Seasons + "시즌", CareerClub(r?.LastClubId ?? -1) }, bounds, false, _green);
+                    h.WhileActive?"현역 헌액":"은퇴 헌액",
+                    h.WhileActive?h.Achievement.Substring(HallInduction.ActivePrefix.Length):h.Achievement,
+                    totals.Seasons + "시즌", CareerClub(clubId) }, bounds, false, _green);
             }
-            if (list.Count == 0) TradeLabel(content,"헌액된 선수가 없습니다. 심사 현황에서 은퇴 선수의 평가를 확인하세요.",23,_muted,.02f,.77f,.98f,.99f);
+            if (list.Count == 0) TradeLabel(content,"헌액된 선수가 없습니다. 심사 현황에서 현역·은퇴 선수의 평가를 확인하세요.",23,_muted,.02f,.77f,.98f,.99f);
         }
 
         private void DrawHallReviewCandidates(Transform parent)
@@ -284,31 +288,33 @@ namespace BaseballDynasty
                 ()=>{_hallOwnOnly=!_hallOwnOnly;_hallReviewPage=0;ShowCareerCenter();});
             var inducted=new HashSet<PlayerData>(c.HallOfFame.Select(x=>x.Player));
             var context=new HallReviewContext(league);
-            var candidates=c.Retirements.Where(x=>!inducted.Contains(x.Player)&&
-                (!_hallOwnOnly||x.LastClubId==0||CareerData.Totals(league,x.Player,0).Played))
-                .Select(x=>(Retired:x,Review:context.Evaluate(x.Player,false)))
-                .OrderByDescending(x=>x.Review.Qualified&&CareerData.HallWaitComplete(x.Retired,date))
+            var candidates=c.Retirements.Where(x=>x.Player!=null&&!inducted.Contains(x.Player))
+                .Select(x=>(Player:x.Player,Retired:x))
+                .Concat(CareerData.ActiveHallCandidates(league,inducted).Select(p=>(Player:p,Retired:(RetirementRecord)null)))
+                .Where(x=>!_hallOwnOnly||x.Retired?.LastClubId==0||CareerData.Totals(league,x.Player,0).Played)
+                .Select(x=>(x.Player,x.Retired,Review:context.Evaluate(x.Player,false)))
+                .OrderByDescending(x=>x.Review.Qualified&&CareerData.HallReviewReady(x.Player,x.Retired,date))
                 .ThenByDescending(x=>x.Review.Qualified).ThenByDescending(x=>x.Review.WarComputed)
-                .ThenByDescending(x=>x.Review.Score).ThenByDescending(x=>x.Retired.Date).ThenBy(x=>x.Retired.Player.Name).ToList();
+                .ThenByDescending(x=>x.Review.Score).ThenByDescending(x=>x.Retired?.Date??date).ThenBy(x=>x.Player.Name).ToList();
             const int pageSize=40;
             int pages=Math.Max(1,(candidates.Count+pageSize-1)/pageSize);
             _hallReviewPage=Math.Max(0,Math.Min(_hallReviewPage,pages-1));
             var rows=candidates.Skip(_hallReviewPage*pageSize).Take(pageSize).ToList();
             TradeLabel(parent,candidates.Count+"명 · "+(_hallReviewPage+1)+"/"+pages+"쪽",20,_muted,.68f,.70f,.965f,.755f);
             float[] bounds={0,.18f,.33f,.43f,.54f,.65f,.76f,1f};
-            var content=CareerTable(parent,new[]{"선수","은퇴일","활동 시즌","통산 WAR","전성기 WAR","평가 점수","심사 상태"},bounds,rows.Count);
+            var content=CareerTable(parent,new[]{"선수","현역 / 은퇴일","활동 시즌","통산 WAR","전성기 WAR","평가 점수","심사 상태"},bounds,rows.Count);
             for(int i=0;i<rows.Count;i++)
             {
-                var x=rows[i];var h=x.Review;var p=x.Retired.Player;
-                bool ready=CareerData.HallWaitComplete(x.Retired,date);
-                string status=!ready?"대기 · "+x.Retired.Date.AddYears(3).ToString("yyyy.MM"):h.Qualified?"헌액 기준 충족":h.Verdict;
+                var x=rows[i];var h=x.Review;var p=x.Player;
+                bool ready=CareerData.HallReviewReady(p,x.Retired,date);
+                string status=!ready&&x.Retired!=null?"대기 · "+x.Retired.Date.AddYears(3).ToString("yyyy.MM"):h.Qualified?"헌액 기준 충족":h.Verdict;
                 var row=LeagueRow(content,i,h.Qualified,()=>ShowHallReviewDetail(p,RememberModalScroll(ShowCareerCenter)));
-                LeagueColumns(row.transform,new[]{p.Name+" "+p.PrimaryPosition,x.Retired.Date.ToString("yyyy.MM.dd"),
+                LeagueColumns(row.transform,new[]{p.Name+" "+p.PrimaryPosition,x.Retired==null?"현역":x.Retired.Date.ToString("yyyy.MM.dd"),
                     h.Total.Seasons+" / "+h.MeaningfulSeasons,
                     h.WarComputed?h.CareerWar.ToString("0.0"):"-",h.WarComputed?h.PeakWar.ToString("0.0"):"-",
                     h.WarComputed?h.Score.ToString("0.0"):"-",status},bounds,false,ready&&h.Qualified?_green:_white);
             }
-            if(rows.Count==0)TradeLabel(content,"심사할 은퇴 선수가 없습니다.",23,_muted,.02f,.77f,.98f,.99f);
+            if(rows.Count==0)TradeLabel(content,"심사할 현역·은퇴 선수가 없습니다.",23,_muted,.02f,.77f,.98f,.99f);
             var prev=RuntimeUI.Button(parent,"이전",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.175f,.09f),Vector2.zero,Vector2.zero,
                 ()=>{_hallReviewPage--;ShowCareerCenter();});
             var next=RuntimeUI.Button(parent,"다음",_panel2,_white,new Vector2(.185f,.025f),new Vector2(.325f,.09f),Vector2.zero,Vector2.zero,
@@ -318,7 +324,7 @@ namespace BaseballDynasty
         }
 
         private const string HallRulesText =
-            "은퇴일로부터 3년 이상 경과한 선수만 시즌 결산에서 헌액합니다. 국적 제한은 없습니다.\n\n"+
+            "현역 선수도 매년 시즌 결산에서 동일한 기록 기준으로 헌액합니다. 미헌액 은퇴 선수는 은퇴 3년 후 심사하며, 100년 엔딩 직전에는 대기 기간 없이 마지막 심사를 실시합니다. 국적 제한은 없습니다.\n\n"+
             "[종합 평가 / 100점]\n통산 WAR 40점: 타자·선발 45 WAR / 불펜 25 WAR 만점\n"+
             "전성기 WAR 30점: 최고 5시즌 WAR 합계, 타자·선발 27 / 불펜 15 만점\n"+
             "누적 기록 20점: 각 역할의 다음 목표 중 가장 높은 달성률. 타자 1,800안타 / 300HR / 6,500PA. 선발 150승 / 1,500K / 1,500이닝. 불펜 220SV / 250HLD / SV+HLD 300 / 550등판.\n"+
@@ -331,7 +337,7 @@ namespace BaseballDynasty
         {
             var dialog=RosterDialog("HallRules",.12f,.065f);
             TradeLabel(dialog.transform,"명예의 전당 심사 기준",36,_white,.04f,.88f,.96f,.98f,true);
-            var scroll=RuntimeUI.ScrollArea(dialog.transform,"HallRuleScroll",new Vector2(.04f,.14f),new Vector2(.96f,.86f),Vector2.zero,Vector2.zero,860f);
+            var scroll=RuntimeUI.ScrollArea(dialog.transform,"HallRuleScroll",new Vector2(.04f,.14f),new Vector2(.96f,.86f),Vector2.zero,Vector2.zero,980f);
             RuntimeUI.Label(scroll,HallRulesText,23,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
             RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.77f,.025f),new Vector2(.96f,.10f),
                 Vector2.zero,Vector2.zero,back??(Action)CloseModal);
@@ -342,9 +348,10 @@ namespace BaseballDynasty
             var c=_session.Career;var date=_session.Calendar.CurrentDate;
             var retired=c.Retirement(player);var inducted=c.Induction(player);
             var h=new HallReviewContext(_session.League).Evaluate(player);
-            string status=inducted!=null?"헌액 완료":retired==null?"현역·미계약 / 은퇴 전 예상 평가":
-                !CareerData.HallWaitComplete(retired,date)?"은퇴 후 대기 · "+retired.Date.AddYears(3).ToString("yyyy.MM.dd")+"부터 심사":
-                h.Qualified?"헌액 기준 충족 · 다음 시즌 결산 심사":"현재 기준 미달";
+            bool ready=CareerData.HallReviewReady(player,retired,date);
+            string status=inducted!=null?(inducted.WhileActive?"현역 헌액 완료":"헌액 완료"):
+                !ready&&retired!=null?"은퇴 후 대기 · "+retired.Date.AddYears(3).ToString("yyyy.MM.dd")+"부터 심사":
+                !ready?"심사 대상 아님":h.Qualified?"헌액 기준 충족 · 시즌 결산 심사":"현재 기준 미달";
             var dialog=RosterDialog("HallReview",.10f,.07f);
             TradeLabel(dialog.transform,player.Name+" · 명예의 전당 심사",36,_white,.035f,.91f,.965f,.98f,true);
             TradeLabel(dialog.transform,h.Role+" · "+status,23,inducted!=null||h.Qualified?_green:_muted,.035f,.84f,.965f,.91f);
@@ -356,7 +363,7 @@ namespace BaseballDynasty
                 "\nMVP "+h.Total.MvpAwards+"회 · 골든글러브 "+h.GoldGloves+"회 · 수비상 "+h.DefenseAwards+"회 · 개인 타이틀 "+h.StatTitles+"회"+
                 "\n\n성적 평가: "+h.Verdict+(h.Achievement==null?"":"\n충족 경로: "+h.Achievement)+
                 (inducted==null?"":"\n역사적 헌액 기록: "+inducted.Date.ToString("yyyy.MM.dd")+" · "+inducted.Achievement)+
-                "\n\n"+(retired==null?"정식 은퇴 및 3년 대기 후 심사합니다.":"은퇴일 "+retired.Date.ToString("yyyy.MM.dd")+" · 심사 가능일 "+retired.Date.AddYears(3).ToString("yyyy.MM.dd"))+
+                "\n\n"+(retired==null?"현역도 기록 기준 충족 시 시즌 결산에서 헌액됩니다.":"은퇴일 "+retired.Date.ToString("yyyy.MM.dd")+" · 심사 가능일 "+(retired.Date.AddYears(3)>DynastyEnding.EndDate?DynastyEnding.EndDate:retired.Date.AddYears(3)).ToString("yyyy.MM.dd"))+
                 "\n점수는 정규시즌 기록으로 계산한 게임 내 평가이며 실제 투표율이 아닙니다.";
             var scroll=RuntimeUI.ScrollArea(dialog.transform,"HallReviewBody",new Vector2(.035f,.14f),new Vector2(.965f,.67f),Vector2.zero,Vector2.zero,Mathf.Max(380f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/45f)))*31f));
             RuntimeUI.Label(scroll,body,23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
@@ -476,4 +483,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

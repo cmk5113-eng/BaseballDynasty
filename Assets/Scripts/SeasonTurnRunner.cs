@@ -138,6 +138,11 @@ namespace BaseballDynasty
             if (completedSeason != null && completedSeason.Year == s.Draft.ClassYear - 2)
                 s.Draft.ApplyLeagueOrder(completedSeason.FinalSeasonOrder().AsEnumerable().Reverse().Select(t => t.Club.Rival));
             string careerSummary = s.Career.ProcessSeasonEnd(s, milestone.Date);
+            if(finalTurn)
+            {
+                int finalInducted=s.Career.ReviewHallOfFame(s.League,milestone.Date);
+                if(finalInducted>0)careerSummary+="\n100년 최종 명예의 전당 심사 · "+finalInducted+"명 추가 헌액";
+            }
             string rivalSummary = finalTurn ? "" : s.Rivals.Advance(s, milestone.Date);
             s.RosterManagement.ReviewAll(milestone.Date);
             s.Clubhouse.CaptureRosters(s, milestone.Date);
@@ -179,3 +184,4 @@ namespace BaseballDynasty
         }
     }
 }
+
