@@ -62,7 +62,17 @@ public static class BaseballDynastyOverseasSmokeTest
         PlayerTitles.GrantMajorLeaguer(p,c.Resolved,c.OriginClubId);
         VerifySearch(clone,saved.Player,saved);
         Check(clone.Scouting.Targets(clone,6).Any(t=>t.Player==saved.Player&&t.Overseas==saved),"saved watchlist overseas identity");
-        s.Overseas.Advance(s,c.Deadline,c.ContractEnd);
+        var firstYear=new DateTime(c.Offseason+1,12,1);
+        s.Overseas.Advance(s,c.Deadline,firstYear,false);
+        Check(c.MajorSeasons.Count==1&&c.MajorSeasons[0].Season==firstYear.Year,"annual major league outcome");
+        s.Overseas.Advance(s,firstYear.AddDays(-1),firstYear,false);
+        Check(c.MajorSeasons.Count==1,"annual outcome is idempotent");
+        var annualSave=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var annualCase=annualSave.Overseas.Cases.Single(x=>x.Player.Name==p.Name&&x.OriginClubId==0);
+        Check(annualCase.MajorSeasons.Single().Summary==c.MajorSeasons[0].Summary,"overseas season save roundtrip");
+        var old45=GameSaveStore.Decode(GameSaveStore.EncodeV45ForTest(s),45);
+        Check(old45.Overseas.Cases.All(x=>x.MajorSeasons!=null&&x.MajorSeasons.Count==0),"v45 overseas history migration");
+        FinishOverseasContract(s,c,firstYear);
         Check(c.Status==OverseasStatus.AwaitingReturn&&!s.RosterManagement.Owns(p),"return rights");
         VerifySearch(s,p,c);
         Check(s.Overseas.ReturnToClub(s,c,c.ContractEnd)==null&&s.RosterManagement.Owns(p)&&p.ContractYears==1,"reserved return");
@@ -73,7 +83,45 @@ public static class BaseballDynastyOverseasSmokeTest
         Check(old.Overseas!=null&&old.Overseas.Cases.Count==0&&old.Roster.FirstTeam.All(x=>x.PostingServiceSeasons==-1),"v34 migration");
         VerifyFA();
         VerifyNonMajorTitle();
+        VerifyDepthTuning();
         Debug.Log("Baseball Dynasty overseas posting smoke test passed.");
+    }
+
+    private static void FinishOverseasContract(GameSession s,OverseasCase c,DateTime from)
+    {
+        for(int i=0;i<18&&c.Status==OverseasStatus.Abroad;i++)
+        {
+            var due=c.ContractEnd;
+            s.Overseas.Advance(s,from,due,false);
+            from=due;
+        }
+        Check(c.Status!=OverseasStatus.Abroad,"overseas contract eventually ends");
+        Check(c.MajorSeasons.Select(x=>x.Season).Distinct().Count()==c.MajorSeasons.Count,"no duplicate US seasons");
+    }
+
+    private static void VerifyDepthTuning()
+    {
+        var p=new PlayerData { Name="테스트",Age=27,Contact=90,Power=90,Discipline=90,Athleticism=90,
+            Stuff=90,Control=90,Velocity=90,Stamina=75,Durability=75,Consistency=65,Adaptability=75,Professionalism=75,
+            PrimaryPosition="SP",TrainingFatigue=10 };
+        float major=OverseasRules.MajorSuccessChance(p,90,false);
+        Check(major>.25f&&major<.8f,"elite US success not guaranteed");
+        Check(OverseasRules.MajorSuccessChance(p,90,true)<major,"minor entry pathway is harder");
+        Check(OverseasRules.MajorSuccessChance(p,90,false,2f,90)<major,"injuries affect US performance");
+        p.Age=35;
+        Check(OverseasRules.MajorSuccessChance(p,90,false)<major,"age affects US performance");
+        p.Age=27;
+        float healthy=InjuryData.PhysicalRiskMultiplier(p);
+        p.TrainingFatigue=90;
+        Check(InjuryData.PhysicalRiskMultiplier(p)>healthy*1.5f,"fatigue increases injury hazard");
+        Check(InjuryData.PitcherExposure(p,110,80)>InjuryData.PitcherExposure(p,65,0),"pitch load raises hazard");
+        Check(InjuryData.BatterExposure(4,27,false)>InjuryData.BatterExposure(1,0,false),"full game raises exposure");
+        var d=new DateTime(2028,3,25);
+        var annual=Enumerable.Range(0,730).Select(n=>PlayerForm.Modifier(p,d.AddDays(n))).ToArray();
+        var forms=Enumerable.Range(0,8).SelectMany(i=>Enumerable.Range(0,365).Select(n=>PlayerForm.Modifier(new PlayerData { Name="폼 테스트"+i,Age=27,Consistency=65,Professionalism=65 },d.AddDays(n)))).ToArray();
+        Check(forms.Any(x=>x< -2f)&&forms.Any(x=>x>1f),"form varies over seasons");
+        Check(annual.SequenceEqual(Enumerable.Range(0,730).Select(n=>PlayerForm.Modifier(p,d.AddDays(n)))),"stable form across repeated evaluations");
+        Check(annual.Zip(annual.Skip(1),(x,y)=>Math.Abs(x-y)).Count(x=>x<.001f)>365,"form is sustained rather than rolled daily");
     }
 
     private static void VerifySearch(GameSession s,PlayerData p,OverseasCase c)
@@ -120,7 +168,7 @@ public static class BaseballDynastyOverseasSmokeTest
         Check(c.Status==OverseasStatus.Abroad&&!s.FreeAgents.Candidates.Contains(fa)&&Math.Abs(s.Finance.CashEok-cash)<.001f,"FA departure");
         VerifySearch(s,p,c);
         Check(PlayerTitles.HasMajorLeaguer(p)==(c.Accepted.League==OverseasLeague.Major),"FA path honors only MLB contracts");
-        s.Overseas.Advance(s,c.Deadline,c.ContractEnd);
+        FinishOverseasContract(s,c,c.Deadline);
         Check(c.Status==OverseasStatus.Returned&&s.FreeAgents.Candidates.Contains(fa)&&fa.Grade=="A","FA market return");
         Check(s.Scouting.Targets(s,7).Single(t=>t.Player==p).Market==3,"FA return search");
     }

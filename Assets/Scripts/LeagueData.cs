@@ -441,12 +441,18 @@ namespace BaseballDynasty
             public ManagerPlan Plan;
             public ManagerGameReport Report;
             public float Preparation, Chemistry;
+            public readonly Dictionary<PlayerData, float> Form = new();
             public bool AceStarter, HigherRankOpponent, RivalryMatch, ClosingAssignment, Postseason;
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
-        private static float HitterValue(PlayerData p, bool readOnly = false) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
-        private static float PitcherValue(PlayerData p, bool readOnly = false) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
+        private static float GameForm(TeamGame team, PlayerData p, DateTime date)
+        {
+            if (!team.Form.TryGetValue(p, out var form)) team.Form[p] = form = PlayerForm.Modifier(p, date);
+            return form;
+        }
+        private static float HitterValue(PlayerData p, bool readOnly = false) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f - Math.Max(0f,p.TrainingFatigue-65f)*.15f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
+        private static float PitcherValue(PlayerData p, bool readOnly = false) => p.Stuff * 0.38f + p.Control * 0.35f + p.Velocity * 0.27f - p.TrainingFatigue * 0.08f - Math.Max(0f,p.TrainingFatigue-65f)*.13f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
         private int Rest(Dictionary<PlayerData, DateTime> map, PlayerData p, DateTime date) =>
             map.TryGetValue(p, out var last) ? Math.Max(0, (date - last).Days) : 99;
         // Weighted rolling workload includes consecutive-day reliever usage.
@@ -484,10 +490,10 @@ namespace BaseballDynasty
                 (r.Batting.PA >= 50 ? Clamp((r.Batting.OPS - .71f) * 13f, -5f, 5f) : 0f);
         }
         private float PitchChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
-            => PitcherValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+            => PitcherValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + PlayerForm.Modifier(p, date) * .45f +
                 (plan.Youth > 0f && p.Age <= 25 ? 2.8f : 0f);
         private float HitChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
-            => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight +
+            => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + PlayerForm.Modifier(p, date) * .45f +
                 (p.Power - 65f) * (plan.Power - 1f) * .34f + (p.Athleticism - 65f) * (plan.Steal - 1f) * .22f +
                 (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures)
@@ -581,7 +587,8 @@ namespace BaseballDynasty
             if (active == null || active.Pitches <= 0) return;
             bool starter = active.Starts > 0;
             var plan = defense.Plan;
-            float baseLimit = starter ? 63 + active.Player.Stamina * .51f - Wear(active.Player, date) * .24f : 16 + active.Player.Stamina * .22f;
+            float chronicLoad = Math.Max(0f, active.Player.TrainingFatigue - 45f);
+            float baseLimit = starter ? 63 + active.Player.Stamina * .51f - Wear(active.Player, date) * .24f - chronicLoad*.24f : 16 + active.Player.Stamina * .22f - chronicLoad*.10f;
             int pitchLimit = (int)Clamp(baseLimit * (starter ? plan.StarterPatience : 1f / (.82f + plan.BullpenAggression * .18f)), starter ? 55 : 18, starter ? 128 : 43);
             int hook = Math.Max(2, (int)Math.Round((5.0f - (plan.Tactics - 50) / 22f) * plan.StarterPatience));
             bool lateClose = inning >= 7 && Math.Abs(lead) <= 3;
@@ -690,7 +697,7 @@ namespace BaseballDynasty
             if (!game.IsFutures) Business?.RecordGame(game);
             PlayerPopularity.ApplyGame(game);
             ClubhouseData.RecordGame(game, Injuries);
-            Injuries?.RecordGame(game);
+            Injuries?.RecordGame(game, this);
         }
 
         private void Simulate(BallGame game, int maxInnings)
@@ -905,18 +912,19 @@ namespace BaseballDynasty
                     continue;
                 }
                 float fatigue = (Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f * PlayerSkillRules.PitchFatigueMultiplier(pitcher) + Wear(pitcher, date) * 0.025f)*environment.FatigueFactor;
-                float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry;
-                float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry;
+                float pitchForm = GameForm(defense, pitcher, date), batForm = GameForm(offense, batter, date);
+                float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry + pitchForm;
+                float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry + batForm;
                 bool scoringPosition = bases[1] != null || bases[2] != null;
                 var battingBoost = PlayerSkillRules.Batting(batter, pitcher, inning, battingLead, offense.HigherRankOpponent,
                     offense.RivalryMatch, defense.AceStarter && p.Starts > 0, scoringPosition, b.EntryRole == "대타" && b.PA == 1, offense.Postseason);
                 var pitchingBoost = PlayerSkillRules.Pitching(pitcher, batter, inning, -battingLead, defense.HigherRankOpponent,
                     defense.RivalryMatch, defense.ClosingAssignment && p.Starts == 0, scoringPosition, p.Starts == 0 && !defense.ClosingAssignment, defense.Postseason);
-                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue + pitchMood + pitchingBoost.Stuff;
+                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue - pitcher.TrainingFatigue*.045f + pitchMood + pitchingBoost.Stuff;
                 float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood + battingBoost.Contact;
                 float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f + battingBoost.Discipline;
-                float command = pitcher.Control + defense.Preparation + pitchMood * .6f + pitchingBoost.Command;
-                int power = batter.Power + battingBoost.Power;
+                float command = pitcher.Control - pitcher.TrainingFatigue*.025f + defense.Preparation + pitchMood * .6f + pitchingBoost.Command;
+                int power = batter.Power + battingBoost.Power + (int)Math.Round(batForm * .55f);
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
                 float k = PlateAppearanceModel.StrikeoutChance(stuff, contact, discipline, batter, pitcher);
                 float bb = PlateAppearanceModel.WalkChance(discipline, command - fatigue, environment.WalkFactor, batter, pitcher);

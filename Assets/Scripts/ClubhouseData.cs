@@ -444,6 +444,47 @@ namespace BaseballDynasty
         }
     }
 
+    // Stable, temporary form periods. No random stream is consumed by UI previews,
+    // and form cannot be rerolled by save/load. Permanent ratings never change.
+    public static class PlayerForm
+    {
+        private static float Clip(float x,float lo,float hi) => Math.Max(lo,Math.Min(hi,x));
+        private static uint Mix(uint x)
+        {
+            unchecked { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; return x ^ (x >> 16); }
+        }
+        private static float Unit(uint x) => (Mix(x) >> 8) / 16777216f;
+
+        public static float Modifier(PlayerData p, DateTime date)
+        {
+            if (p == null || p.Retired) return 0f;
+            uint key = Mix(unchecked((uint)GameRandom.StableHash((p.Name??"")+"|"+p.Nationality+"|"+p.BatSide+"|"+p.ThrowHand+"|"+p.Type+"|"+p.DraftEntrySeason)));
+            int length = 18 + (int)(key % 15);
+            long shifted = date.Date.Ticks / TimeSpan.TicksPerDay + key % 31;
+            int phase = (int)(shifted % length);
+            uint block = Mix(unchecked(key + (uint)(shifted / length) * 7919U));
+            float roll = Unit(block);
+            float consistency = Clip(p.Consistency, 0f, 100f);
+            float slump = Clip(.13f + (65f - consistency) * .0022f + (p.Age <= 22 ? .025f : 0f), .055f, .26f);
+            float hot = Clip(.14f + (65f - consistency) * .0007f, .09f, .20f);
+            // Gradual transitions instead of switching every plate appearance.
+            float envelope = Clip(Math.Min(phase + 1, length - phase) / 4f, .25f, 1f);
+            float intensity = Unit(unchecked(block + 937U));
+            if (roll < slump)
+            {
+                float stress = p.Psychology?.Unrest ?? 0f;
+                float drag = 2.8f + intensity * 4.6f + Math.Max(0f,p.TrainingFatigue - 55f) * .037f + stress * .012f;
+                drag *= Clip(1f + (65f - p.Professionalism) * .003f, .83f, 1.18f);
+                return -Clip(drag, 2.5f, 9.5f) * envelope;
+            }
+            if (roll < slump + hot) return (1.8f + intensity * 3f) * envelope;
+            return 0f;
+        }
+
+        public static string Label(float value) => value <= -6f ? "심한 슬럼프" :
+            value <= -2.5f ? "슬럼프" : value >= 2f ? "타격·투구 감각 좋음" : "보통";
+    }
+
     public sealed class ClubhouseData
     {
         public readonly List<ClubhouseEvent> History = new();

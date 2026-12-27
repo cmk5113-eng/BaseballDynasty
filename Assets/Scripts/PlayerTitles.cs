@@ -30,23 +30,31 @@ namespace BaseballDynasty
             return false;
         }
 
-        public static PlayerTitleRecord GrantMajorLeaguer(PlayerData p, DateTime date, int clubId)
+        public static PlayerTitleRecord GrantMajorLeaguer(PlayerData p, DateTime date, int clubId, bool debutedFromMinor = false)
         {
             if(p==null)return null;
             var existing=p.Titles?.FirstOrDefault(t=>t.Id==MajorLeaguerId);
-            if(existing==null)return Grant(p,MajorLeaguerId,MajorLeaguerName,MajorLeaguerReason,date,83,clubId);
+            string reason=debutedFromMinor?"마이너리그에서 MLB 콜업 · "+MajorLeaguerEffect:MajorLeaguerReason;
+            if(existing==null)return Grant(p,MajorLeaguerId,MajorLeaguerName,reason,date,83,clubId);
             // Preserve original recognition date and origin when renaming older titles.
             existing.Name=MajorLeaguerName;
-            existing.Reason=MajorLeaguerReason;
+            existing.Reason=reason;
             return existing;
         }
 
         // Cheap, idempotent migration on load. No old news is replayed.
         public static void BackfillMajorLeaguers(GameSession s)
         {
-            foreach(var c in s.Overseas.Cases.Where(c=>c.Player!=null&&c.Accepted?.League==OverseasLeague.Major&&
+            foreach(var c in s.Overseas.Cases.Where(c=>c.Player!=null&&c.Accepted!=null&&
                 (c.Away||c.Status==OverseasStatus.Returned||c.Status==OverseasStatus.Retired)).OrderBy(c=>c.Resolved))
-                GrantMajorLeaguer(c.Player,c.Resolved,c.OriginClubId);
+            {
+                if(c.Accepted.League==OverseasLeague.Major)GrantMajorLeaguer(c.Player,c.Resolved,c.OriginClubId);
+                else if(c.Accepted.League==OverseasLeague.Minor)
+                {
+                    var debut=c.MajorSeasons?.FirstOrDefault(y=>y.PlayedMajor);
+                    if(debut!=null)GrantMajorLeaguer(c.Player,new DateTime(debut.Season,12,1),c.OriginClubId,true);
+                }
+            }
         }
 
         public static IReadOnlyList<PlayerTitleRecord> Earned(PlayerData player)

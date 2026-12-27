@@ -89,7 +89,15 @@ namespace BaseballDynasty
                     "\n"+entry.Detail;
                 if(entry.Offers.Count>0)body+="\n\n[해외 구단 오퍼]\n"+string.Join("\n\n",entry.Offers.Select((o,i)=>(i+1)+". "+o.Summary+(o==entry.Accepted?" · 계약 확정":"")));
                 if(entry.Status==OverseasStatus.AwaitingReturn)body+="\n\n복귀 제안: 1년 / 연봉 "+data.ReturnSalary(entry).ToString("0.00")+"억";
-                if(entry.Status==OverseasStatus.Abroad)body+="\n\n해외 경기 자체는 시뮬레이션하지 않습니다. 계약 종료 후 진출 경로에 맞춰 국내 복귀 절차가 열립니다.";
+                var usOffer=entry.Accepted??entry.Offers.FirstOrDefault(o=>o.League!=OverseasLeague.Japan);
+                if(usOffer!=null&&usOffer.League!=OverseasLeague.Japan&&(entry.Pending||entry.Status==OverseasStatus.Abroad))
+                {
+                    float chance=OverseasRules.MajorSuccessChance(p,entry.Merit,usOffer.League==OverseasLeague.Minor,
+                        PlayerAging.Burden(p,_session.Injuries,date),0,entry.MajorSeasons.LastOrDefault());
+                    body+="\n건강 기준 MLB 주전·핵심 보직 정착 전망: 약 "+Mathf.RoundToInt(chance*20f)*5+"%";
+                }
+                if(entry.MajorSeasons.Count>0)body+="\n\n[미국 리그 시즌 이력]\n"+string.Join("\n",entry.MajorSeasons.OrderByDescending(y=>y.Season).Select(y=>y.Summary));
+                if(entry.Status==OverseasStatus.Abroad)body+="\n\n해외 경기 자체는 생성하지 않습니다. 미국 리그는 시즌별 정착·부상·연장 여부를 따로 판정합니다. 계약 종료 후 국내 복귀 절차가 열립니다.";
             }
             else
             {

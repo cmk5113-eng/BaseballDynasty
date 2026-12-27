@@ -177,7 +177,7 @@ namespace BaseballDynasty
             }
             SetStats(p, stats);
             string fieldingChange=fielding?FieldingAptitude.Advance(p,months,coach,developmentMultiplier):null;
-            float load = (competitive && firstTeam ? 17f : 7f) + extraLoad + (fielding?3f:0f);
+            float load = (competitive && firstTeam ? 10f : 7f) + extraLoad + (fielding?3f:0f);
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) load += 5f;
             if (policy == DevelopmentPolicy.Recovery) load -= 7f;
             float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f + recoveryBonus;

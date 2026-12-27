@@ -20,6 +20,27 @@ namespace BaseballDynasty
             " / 이적료 "+FeeEok.ToString("N2")+"억 / 선수 수락 전망 "+Acceptance+"%";
     }
 
+    // Annual outcome only: no extra foreign rosters, schedules or games.
+    public enum MajorSeasonOutcome { MinorOnly, BriefCallUp, Reserve, Regular, Star }
+    public sealed class OverseasSeasonResult
+    {
+        public int Season, InjuryDays, ExtendedYears;
+        public MajorSeasonOutcome Outcome;
+        public bool PlayedMajor => Outcome != MajorSeasonOutcome.MinorOnly;
+        public bool Established => Outcome == MajorSeasonOutcome.Regular || Outcome == MajorSeasonOutcome.Star;
+        public string Label => Outcome switch
+        {
+            MajorSeasonOutcome.Star => "MLB 올스타급 활약",
+            MajorSeasonOutcome.Regular => "MLB 주전·핵심 보직 정착",
+            MajorSeasonOutcome.Reserve => "MLB 백업·중간계투",
+            MajorSeasonOutcome.BriefCallUp => "MLB 단기 콜업",
+            _ => "마이너리그 활동 · 빅리그 정착 실패"
+        };
+        public string Summary => Season + "년 · " + Label +
+            (InjuryDays > 0 ? " · 부상 결장 약 " + InjuryDays + "일" : "") +
+            (ExtendedYears > 0 ? " · 해외 계약 " + ExtendedYears + "년 연장" : "");
+    }
+
     public sealed class OverseasCase
     {
         public PlayerData Player;
@@ -28,6 +49,7 @@ namespace BaseballDynasty
         public OverseasStatus Status;
         public DateTime Requested, Opened, Deadline, Resolved, ContractEnd;
         public readonly List<OverseasOffer> Offers=new();
+        public List<OverseasSeasonResult> MajorSeasons = new();
         public OverseasOffer Accepted;
         public FACandidate OriginalFA; // domestic FA rights/compensation restored upon return
         public float PreviousSalaryEok, FeeEok;
@@ -81,6 +103,57 @@ namespace BaseballDynasty
                 Math.Max(0d,g-50000000d)*.15d,MidpointRounding.AwayFromZero);
         }
         public static bool MilitaryAvailable(PlayerData p)=>p.MilitaryState==MilitaryDuty.Completed||p.MilitaryState==MilitaryDuty.Exempt;
+        private static float Clip(float x,float lo,float hi)=>Math.Max(lo,Math.Min(hi,x));
+        public static float Ability(PlayerData p) => p.IsPitcher ?
+            p.Stuff * .38f + p.Control * .35f + p.Velocity * .27f :
+            p.Contact * .34f + p.Power * .33f + p.Discipline * .23f + p.Athleticism * .10f;
+
+        // Tuning for the fictional league: success means a regular MLB role,
+        // not merely a contract or a brief debut. Even an elite KBO player can fail.
+        public static float MajorSuccessChance(PlayerData p, int merit, bool minorEntry,
+            float injuryBurden = 0f, int absenceDays = 0, OverseasSeasonResult prior = null)
+        {
+            float ability = Ability(p);
+            float chance = .23f + (ability - 80f) * .023f + (merit - 80f) * .006f +
+                (p.Adaptability - 65f) * .0035f + (p.Consistency - 65f) * .0018f +
+                (p.Professionalism - 65f) * .001f - Math.Max(0,p.Age - 29) * .027f -
+                Clip(injuryBurden,0f,4f) * .035f;
+            if (prior != null)
+            {
+                chance += prior.Established ? .09f : prior.Outcome == MajorSeasonOutcome.Reserve ? .025f : -.035f;
+                if (prior.InjuryDays >= 60) chance -= .035f;
+            }
+            chance = Clip(chance,.035f,.77f);
+            if (minorEntry && (prior == null || !prior.PlayedMajor)) chance *= .36f;
+            chance *= 1f - Clip(absenceDays / 175f,0f,.82f);
+            return Clip(chance,.008f,.77f);
+        }
+
+        public static OverseasSeasonResult MajorSeason(PlayerData p, int merit, bool minorEntry, int season,
+            float injuryBurden, OverseasSeasonResult prior, GameRandom rng)
+        {
+            float physical = InjuryData.PhysicalRiskMultiplier(p) * PlayerAging.InjuryRiskMultiplier(injuryBurden);
+            int days = 0;
+            if (rng.NextDouble() < Clip(.34f * physical,.13f,.72f))
+            {
+                double injury = rng.NextDouble();
+                days = injury < .64 ? rng.Next(5,22) : injury < .92 ? rng.Next(22,71) : rng.Next(75,166);
+            }
+            float regular = MajorSuccessChance(p,merit,minorEntry,injuryBurden,days,prior);
+            bool minor = minorEntry && (prior == null || !prior.PlayedMajor);
+            float ability = Ability(p);
+            float debut = minor ? Clip(.24f + (ability-78f)*.014f + (merit-78f)*.004f,.09f,.62f) :
+                Clip(.80f + (ability-80f)*.010f + (p.Adaptability-65f)*.002f,.46f,.97f);
+            debut = Math.Max(regular, debut * (1f - Clip(days / 230f,0f,.70f)));
+            float star = regular * Clip(.10f + (ability-84f)*.013f,.05f,.24f);
+            double roll = rng.NextDouble();
+            var outcome = roll < star ? MajorSeasonOutcome.Star :
+                roll < regular ? MajorSeasonOutcome.Regular :
+                roll < regular + (debut - regular) * .54f ? MajorSeasonOutcome.Reserve :
+                roll < debut ? MajorSeasonOutcome.BriefCallUp : MajorSeasonOutcome.MinorOnly;
+            return new OverseasSeasonResult { Season=season, InjuryDays=days, Outcome=outcome };
+        }
+
         public static int Merit(GameSession s,PlayerData p,int year)
         {
             var record=s.League.Seasons.Where(y=>y.Year<=year).OrderByDescending(y=>y.Year).Take(2)
@@ -124,7 +197,9 @@ namespace BaseballDynasty
         {
             // Requested expiry is the day after the inclusive posting deadline.
             return Cases.Where(x=>x.Pending||x.Status==OverseasStatus.Abroad)
-                .Select(x=>x.Status==OverseasStatus.Requested?OverseasRules.Closing(x.Offseason).AddDays(1):x.Status==OverseasStatus.Negotiating?x.Deadline:x.ContractEnd)
+                .Select(x=>x.Status==OverseasStatus.Requested?OverseasRules.Closing(x.Offseason).AddDays(1):x.Status==OverseasStatus.Negotiating?x.Deadline:
+                    x.Accepted!=null&&x.Accepted.League!=OverseasLeague.Japan&&x.LastAgedSeason<x.ContractEnd.Year ?
+                        new DateTime(Math.Max(x.Offseason+1,x.LastAgedSeason+1),12,1):x.ContractEnd)
                 .Where(d=>d>date).Select(d=>(DateTime?)d).Min();
         }
         private static bool Owned(GameSession s,int club,PlayerData p)=>club>=0&&club<s.League.Clubs.Count&&RosterManagement.Players(s.League.Clubs[club].Roster).Contains(p);
@@ -229,7 +304,7 @@ namespace BaseballDynasty
             {
                 OverseasLeague league=japan?OverseasLeague.Japan:
                     c.Route==OverseasRoute.FreeAgency&&i==count-1&&merit<86?OverseasLeague.Japan:
-                    (c.Player.Age<25||merit<75?OverseasLeague.Minor:OverseasLeague.Major);
+                    (merit<80||c.Player.Age<25&&merit<88?OverseasLeague.Minor:OverseasLeague.Major);
                 var clubs=league==OverseasLeague.Japan?JP:US;
                 string club=clubs[rng.Next(0,clubs.Length)];
                 while(!used.Add(club))club=clubs[rng.Next(0,clubs.Length)];
@@ -297,7 +372,14 @@ namespace BaseballDynasty
                 "\nKBO 등록에서 제외하고 해외 경력 이력에 보존합니다."+(best.League==OverseasLeague.Major?"\n칭호: "+PlayerTitles.MajorLeaguerName+" · "+PlayerTitles.MajorLeaguerEffect:""));
         }
 
-        public float ReturnSalary(OverseasCase c)=> (float)Math.Round(Math.Max(.33f,c.PreviousSalaryEok*Math.Max(.45f,1.12f-Math.Max(0,c.Player.Age-32)*.07f)),2);
+        public float ReturnSalary(OverseasCase c)
+        {
+            var result=c.MajorSeasons?.LastOrDefault();
+            float performance=result==null?1f:result.Outcome==MajorSeasonOutcome.Star?1.30f:
+                result.Established?1.15f:result.Outcome==MajorSeasonOutcome.MinorOnly? .85f:1f;
+            return (float)Math.Round(Math.Max(.33f,c.PreviousSalaryEok*
+                Math.Max(.45f,1.12f-Math.Max(0,c.Player.Age-32)*.07f)*performance),2);
+        }
         public string ReturnProblem(GameSession s,OverseasCase c,DateTime date)
         {
             if(c==null||!Cases.Contains(c)||c.Status!=OverseasStatus.AwaitingReturn||c.Route==OverseasRoute.FreeAgency)return "원소속 복귀 협상 대상이 아닙니다.";
@@ -320,13 +402,59 @@ namespace BaseballDynasty
             News(s,c,date,p.Name+", "+Name(s,c.OriginClubId)+" 복귀",c.Detail+" · 연봉 "+p.SalaryEok.ToString("0.00")+"억. 해외 활동 기간은 KBO FA 인정연수에 미포함.");
             return null;
         }
+        private void SettleMajorSeason(GameSession s, OverseasCase c, int season)
+        {
+            if (c.Accepted == null || c.Accepted.League == OverseasLeague.Japan || c.MajorSeasons.Any(x=>x.Season==season)) return;
+            var p=c.Player;
+            var date=new DateTime(season,12,1);
+            var prior=c.MajorSeasons.LastOrDefault();
+            var rng=RandomFor(c,unchecked(31097+season*65537));
+            float burden=PlayerAging.Burden(p,s.Injuries,date);
+            var result=OverseasRules.MajorSeason(p,c.Merit,c.Accepted.League==OverseasLeague.Minor,season,burden,prior,rng);
+            c.MajorSeasons.Add(result);
+            if (result.PlayedMajor)
+            {
+                // Minor-league signings can earn the existing title through an actual MLB call-up.
+                PlayerTitles.GrantMajorLeaguer(p,date,c.OriginClubId,c.Accepted.League==OverseasLeague.Minor);
+                var ambition=ContractRules.EnsureAmbition(p);
+                if(ambition.Kind==PlayerAmbitionKind.BigLeague&&!ambition.Achieved)
+                {ambition.Achieved=true;ambition.Satisfaction=100f;ambition.LastReport="MLB 데뷔";}
+            }
+            // A star or established regular may stay in America when the guaranteed
+            // contract expires; an extension never produces a new KBO posting fee.
+            if (season==c.ContractEnd.Year && p.Age<38)
+            {
+                float stay=result.Outcome==MajorSeasonOutcome.Star? .80f:result.Established? .56f:
+                    result.Outcome==MajorSeasonOutcome.Reserve? .22f:result.PlayedMajor? .08f:0f;
+                stay*=Math.Max(.35f,1f-result.InjuryDays/175f);
+                if(rng.NextDouble()<stay)
+                {
+                    result.ExtendedYears=result.Outcome==MajorSeasonOutcome.Star&&p.Age<34?2:1;
+                    c.ContractEnd=c.ContractEnd.AddYears(result.ExtendedYears);
+                }
+            }
+            if (result.Established) PlayerPopularity.Change(p,result.Outcome==MajorSeasonOutcome.Star?7f:3f,date,"MLB 시즌 활약");
+            else if (result.Outcome==MajorSeasonOutcome.MinorOnly) PlayerPopularity.Change(p,-1.5f,date,"MLB 정착 실패");
+            c.Detail=result.Summary;
+            News(s,c,date,p.Name+" 해외 시즌 결산",result.Summary+" · "+c.Accepted.Club+
+                (result.ExtendedYears>0?" · 구단 복귀 시점 연기":""));
+        }
+
         private void AdvanceReturns(GameSession s,DateTime date)
         {
             foreach(var c in Cases.Where(x=>x.Away).ToList())
             {
                 int lastSeason=date.Month==12?date.Year:date.Year-1;
-                if(lastSeason>c.LastAgedSeason)
-                { c.Player.Age+=lastSeason-c.LastAgedSeason;c.LastAgedSeason=lastSeason; }
+                // Settle only newly completed seasons. Old saves keep their unrecorded
+                // overseas years as unknown rather than inventing retroactive careers.
+                while(lastSeason>c.LastAgedSeason)
+                {
+                    int season=c.LastAgedSeason+1;
+                    if(c.Status==OverseasStatus.Abroad&&season<=c.ContractEnd.Year)
+                        SettleMajorSeason(s,c,season);
+                    c.Player.Age++;c.LastAgedSeason=season;
+                    if(c.Status==OverseasStatus.Abroad && season>=c.ContractEnd.Year) break;
+                }
                 if(c.Status==OverseasStatus.Abroad&&date>=c.ContractEnd)
                 {
                     if(c.Player.Age>=44&&s.Career.TryRetireUnattached(c.Player,c.OriginClubId,c.Player.JerseyNumber,s.League,date))
@@ -426,13 +554,17 @@ namespace BaseballDynasty
         {
             var c=Active(p)??Cases.LastOrDefault(x=>x.Player==p);
             return "해외 진출 인정연수 "+OverseasRules.Projected(p,date)+"/7시즌"+
-                (c==null?"":"\n"+c.RouteLabel+" · "+c.StatusLabel+(c.Accepted==null?"":" · "+c.Accepted.Club+" / 계약 종료 "+c.ContractEnd.ToString("yyyy.MM.dd")));
+                (c==null?"":"\n"+c.RouteLabel+" · "+c.StatusLabel+(c.Accepted==null?"":" · "+c.Accepted.Club+" / 계약 종료 "+c.ContractEnd.ToString("yyyy.MM.dd"))+
+                    (c.MajorSeasons==null||c.MajorSeasons.Count==0?"":"\n최근 해외 시즌: "+c.MajorSeasons.Last().Summary));
         }
         public bool Valid(GameSession s)
         {
             var away=Cases.Where(x=>x.Away).ToList();
             if(Cases.Any(c=>c.Player==null||c.OriginClubId<0||c.OriginClubId>=s.League.Clubs.Count||float.IsNaN(c.FeeEok)||float.IsInfinity(c.FeeEok)||c.FeeEok<0))return false;
             if(away.Select(c=>c.Player).Distinct().Count()!=away.Count)return false;
+            if(Cases.Any(c=>c.MajorSeasons==null||c.MajorSeasons.Any(y=>y==null||y.Season<=c.Offseason||y.Season>c.LastAgedSeason||
+                y.InjuryDays<0||y.InjuryDays>366||y.ExtendedYears<0||y.ExtendedYears>2||!Enum.IsDefined(typeof(MajorSeasonOutcome),y.Outcome))||
+                c.MajorSeasons.Select(y=>y.Season).Distinct().Count()!=c.MajorSeasons.Count))return false;
             var roster=new HashSet<PlayerData>(s.League.Clubs.SelectMany(c=>RosterManagement.Players(c.Roster)));
             var posted=Cases.Where(c=>c.Status==OverseasStatus.Negotiating&&c.Route!=OverseasRoute.FreeAgency).ToList();
             if(posted.Any(c=>!c.Player.PostingNegotiation||!roster.Contains(c.Player)))return false;

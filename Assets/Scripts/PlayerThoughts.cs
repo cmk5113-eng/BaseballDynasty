@@ -200,6 +200,14 @@ namespace BaseballDynasty
 
             if(!serving&&injury==null&&!PlayerLifeEvents.IsSuspended(p,date)&&p.ContractYears>0)
             {
+                if (date.Month >= 3 && date.Month <= 10)
+                {
+                    float temporaryForm = PlayerForm.Modifier(p, date);
+                    if (temporaryForm <= -2.5f)
+                        Add(ThoughtMood.Concern,temporaryForm <= -6f ? 78 : 64,"경기 감각","최근 경기 감각이 좋지 않아 반등을 기대함",PlayerForm.Label(temporaryForm)+" · 일시적인 기량 변화");
+                    else if (temporaryForm >= 2f)
+                        Add(ThoughtMood.Positive,55,"경기 감각","최근 경기 감각에 자신감이 있음",PlayerForm.Label(temporaryForm));
+                }
                 var support=s.RosterManagement.Development.Support;
                 if(support.HasTraining(p,date))Add(ThoughtMood.Positive,51,"특별 훈련","구단의 맞춤 훈련 지원을 기대하고 있음",support.Status(p,date,SupportService.Training));
                 if(support.HasCamp(p,date))Add(ThoughtMood.Positive,53,"전지훈련","전지훈련에 집중하고 있음","예약한 전지훈련 기간");

@@ -142,19 +142,38 @@ namespace BaseballDynasty
             return risk >= 1.35f ? "높음" : risk > 1.05f ? "주의" : "기본";
         }
 
+        // The base is per actual exposure (training day, PA/innings, or pitch workload).
+        // Fatigue adds a nonlinear penalty, so resting a tired starter/regular matters.
+        public static float PhysicalRiskMultiplier(PlayerData p)
+        {
+            float fatigue = Clamp(p.TrainingFatigue, 0f, 100f) / 100f;
+            float durability = Clamp(1.55f - p.Durability * .009f, .65f, 1.35f);
+            float age = 1f + Math.Max(0, p.Age - 29) * .028f + Math.Max(0, p.Age - 35) * .035f;
+            return durability * ( .86f + .32f * fatigue + 1.55f * fatigue * fatigue) * age;
+        }
+
+        public static float BatterExposure(int pa, int fieldingOuts, bool pinchRunner)
+            => .00265f * Clamp(pa * .145f + fieldingOuts * .018f + (pinchRunner ? .12f : 0f), .12f, 1.50f);
+
+        public static float PitcherExposure(PlayerData p, int pitches, float recentWear)
+        {
+            float comfortable = p.PrimaryPosition == "SP" ? 72f + p.Stamina * .36f : 15f + p.Stamina * .24f;
+            float overload = Math.Max(0f, (pitches - comfortable) / Math.Max(20f, comfortable));
+            return .00325f * Clamp(pitches / 55f, .10f, 2.25f) *
+                (1f + Clamp(overload * 1.45f, 0f, 1.35f) + Clamp(recentWear / 95f, 0f, 1.05f));
+        }
+
         private float Risk(PlayerData p, int clubId, DateTime day, float baseline)
         {
-            float durability = 1.50f - p.Durability * 0.008f;
-            float fatigue = 0.90f + p.TrainingFatigue * 0.014f;
-            float age = 1f + Math.Max(0, p.Age - 29) * 0.028f;
-            float medical = Clamp(1.04f - (MedicalRating(clubId) - 45f) * 0.003f - (MedicalLevel(clubId, day) - 1) * 0.055f, 0.55f, 1.1f);
-            return Clamp(baseline * durability * fatigue * age * medical * RecentReturnRisk(p, day) *
-                PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)) * PlayerSkillRules.InjuryMultiplier(p), 0f, 0.045f);
+            float medical = Clamp(1.04f - (MedicalRating(clubId) - 45f) * .003f - (MedicalLevel(clubId, day) - 1) * .045f, .65f, 1.1f);
+            return Clamp(baseline * PhysicalRiskMultiplier(p) * medical * RecentReturnRisk(p, day) *
+                PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)) * PlayerSkillRules.InjuryMultiplier(p), 0f, .055f);
         }
 
         private InjuryEpisode MaybeInjure(PlayerData player, LeagueClub club, DateTime day, InjuryOrigin origin, bool firstTeam, float baseline)
         {
-            if (player.Retired || IsUnavailable(player, day) || player.ContractYears <= 0 || player.DraftEntrySeason > day.Year) return null;
+            if (player.Retired || IsUnavailable(player, day) || player.ContractYears <= 0 || player.DraftEntrySeason > day.Year ||
+                MilitaryRules.IsServing(player, day) || PlayerLifeEvents.IsSuspended(player, day)) return null;
             if (_random.NextDouble() >= Risk(player, club.Id, day, baseline)) return null;
             var previous = LastAt(player, day);
             bool recent = previous != null && previous.ActualReturn.HasValue && (day - previous.ActualReturn.Value).Days < 60;
@@ -163,11 +182,22 @@ namespace BaseballDynasty
                 ? new[] { "어깨 부상", "팔꿈치 부상", "허리 부상", "손가락 부상", "허벅지 부상" }
                 : new[] { "허벅지 부상", "손목 부상", "발목 부상", "어깨 부상", "허리 부상", "무릎 부상" };
             string diagnosis = recurrence ? previous.Diagnosis : diagnoses[_random.Next(diagnoses.Length)];
-            double severityRoll = _random.NextDouble() + (recurrence ? 0.12 : 0) + player.TrainingFatigue * 0.0008;
-            InjurySeverity severity = severityRoll < 0.65 ? InjurySeverity.Mild : severityRoll < 0.93 ? InjurySeverity.Moderate : InjurySeverity.Major;
-            float work = severity == InjurySeverity.Mild ? _random.Next(4, 11) :
-                severity == InjurySeverity.Moderate ? _random.Next(12, 29) : _random.Next(35, 91);
-            if (recurrence) work *= 1.12f;
+            double severityRoll = _random.NextDouble() + (recurrence ? .065 : 0) +
+                Math.Max(0f, player.TrainingFatigue - 65f) * .0008 + (player.IsPitcher ? .015 : 0);
+            InjurySeverity severity = severityRoll < .70 ? InjurySeverity.Mild : severityRoll < .955 ? InjurySeverity.Moderate : InjurySeverity.Major;
+            float work;
+            if (severity == InjurySeverity.Mild) work = _random.Next(2, 10);
+            else if (severity == InjurySeverity.Moderate) work = _random.Next(12, 36);
+            else
+            {
+                // Rare season-ending injuries, rather than all major injuries having the same duration.
+                bool seasonEnding = _random.NextDouble() < (player.IsPitcher ? .14 : .08);
+                work = seasonEnding ? _random.Next(180, 331) : _random.Next(45, 151);
+                if (seasonEnding && !recurrence)
+                    diagnosis = player.IsPitcher ? (_random.Next(2) == 0 ? "팔꿈치 인대 중상" : "어깨 중상") :
+                        (_random.Next(2) == 0 ? "무릎 인대 중상" : "손목·손 골절");
+            }
+            if (recurrence) work *= 1.16f;
             var item = new InjuryEpisode { Player = player, ClubIdAtInjury = club.Id, Diagnosis = diagnosis,
                 Start = day, Origin = origin, Severity = severity, WasFirstTeam = firstTeam, Recurrence = recurrence,
                 OriginalWork = work, RemainingWork = work };
@@ -176,9 +206,13 @@ namespace BaseballDynasty
             // 정규시즌 1군 선수의 등록 인정 기간. 관리자 AI가 예상 치료 기간에 맞춰 자동 선택.
             if (firstTeam && RegularSeason(day))
             {
-                item.ILStart = rehabStart;
                 int days = (item.ExpectedMedicalReturn - rehabStart).Days;
-                item.ILEnd = rehabStart.AddDays(days <= 10 ? 10 : days <= 15 ? 15 : 30);
+                // Day-to-day injuries need not trigger a mandatory ten-day list stay.
+                if (days >= 6)
+                {
+                    item.ILStart = rehabStart;
+                    item.ILEnd = rehabStart.AddDays(days <= 10 ? 10 : days <= 15 ? 15 : 30);
+                }
             }
             History.Add(item);
             if (!_byPlayer.TryGetValue(player, out var items)) { items = new List<InjuryEpisode>(); _byPlayer[player] = items; }
@@ -218,11 +252,18 @@ namespace BaseballDynasty
                 float policyLoad = club.Id == 0 && _roster.Policy == DevelopmentPolicy.Recovery ? 0.75f :
                     club.Id == 0 && _roster.Policy == DevelopmentPolicy.Youth ? 1.08f : 1f;
                 bool rosterChanged = false;
+                float recoveryFacility=(MedicalLevel(club.Id,day)-1)*.025f;
                 foreach (var player in players)
                 {
                     if (MilitaryRules.IsServing(player, day)) continue;
+                    if (!IsUnavailable(player, day))
+                    {
+                        // Rest applies to actual players day by day, not just the roster's monthly label.
+                        float recovery = .33f + player.Recovery * .005f + recoveryFacility;
+                        player.TrainingFatigue = Math.Max(0f,player.TrainingFatigue-recovery);
+                    }
                     bool firstTeam = first.Contains(player);
-                    float baseline = (firstTeam ? 0.00052f : 0.00072f) * seasonLoad * policyLoad;
+                    float baseline = (firstTeam ? .00040f : .00056f) * seasonLoad * policyLoad;
                     var item = MaybeInjure(player, club, day, InjuryOrigin.Training, firstTeam, baseline);
                     rosterChanged |= item != null && firstTeam;
                 }
@@ -259,7 +300,7 @@ namespace BaseballDynasty
                 p.RegistrationDays++;
             }
         }
-        public void RecordGame(BallGame game)
+        public void RecordGame(BallGame game, LeagueSimulation league = null)
         {
             if (game.Forfeit) return;
             // 해당 경기의 기록은 보존한다. 경기 중 노출을 바탕으로 종료 시 부상을 확정하고 다음 경기에서 제외.
@@ -269,13 +310,17 @@ namespace BaseballDynasty
                 bool rosterChanged = false;
                 foreach (var bat in bats.Where(b => b.PA > 0 || b.FieldingOuts > 0 || b.EntryRole == "대주자"))
                 {
-                    float baseline = 0.0031f * Clamp(bat.PA / 4f, 0.45f, 1.5f);
+                    bool runner = bat.EntryRole == "대주자";
+                    bat.Player.TrainingFatigue = Clamp(bat.Player.TrainingFatigue + bat.PA*.18f + bat.FieldingOuts*.024f + (runner? .22f:0f),0f,100f);
+                    float baseline = BatterExposure(bat.PA, bat.FieldingOuts, runner);
                     var e = MaybeInjure(bat.Player, club, game.Date, game.IsFutures ? InjuryOrigin.FuturesGame : InjuryOrigin.Game, first.Contains(bat.Player), baseline);
                     if (e != null) { game.Injuries.Add(e); rosterChanged |= e.WasFirstTeam; }
                 }
                 foreach (var arm in arms.Where(p => p.Pitches > 0))
                 {
-                    float baseline = 0.0037f * Clamp(arm.Pitches / 55f, 0.35f, 2.1f);
+                    float wear = league?.Wear(arm.Player, game.Date) ?? 0f;
+                    arm.Player.TrainingFatigue = Clamp(arm.Player.TrainingFatigue + arm.Pitches*.035f*(1f+Math.Min(.35f,wear*.003f)),0f,100f);
+                    float baseline = PitcherExposure(arm.Player, arm.Pitches, wear);
                     var e = MaybeInjure(arm.Player, club, game.Date, game.IsFutures ? InjuryOrigin.FuturesGame : InjuryOrigin.Game, first.Contains(arm.Player), baseline);
                     if (e != null) { game.Injuries.Add(e); rosterChanged |= e.WasFirstTeam; }
                 }
