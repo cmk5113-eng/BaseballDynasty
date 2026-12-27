@@ -509,12 +509,17 @@ namespace BaseballDynasty
         }
         private PlayerData Starter(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, bool readOnly = false)
             => StarterWithRank(club, date, futures, plan, out _, readOnly);
-        private PlayerData StarterWithRank(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, out bool ace, bool readOnly = false)
+        private List<PlayerData> SelectRotation(List<PlayerData> arms, ManagerPlan plan, DateTime date, bool futures, bool readOnly)
         {
-            var arms = Available(club, true, date, futures);
             var rotation = arms.Where(p => p.PrimaryPosition == "SP").OrderByDescending(p => PitchChoice(p, plan, date, futures, readOnly)).Take(plan.RotationSize).ToList();
             if (rotation.Count < plan.RotationSize)
                 rotation.AddRange(arms.Where(p => !rotation.Contains(p)).OrderByDescending(p => PitchChoice(p, plan, date, futures, readOnly) + p.Stamina * .17f).Take(plan.RotationSize - rotation.Count));
+            return rotation;
+        }
+        private PlayerData StarterWithRank(LeagueClub club, DateTime date, bool futures, ManagerPlan plan, out bool ace, bool readOnly = false)
+        {
+            var arms = Available(club, true, date, futures);
+            var rotation = SelectRotation(arms, plan, date, futures, readOnly);
             // Prefer the regular rotation, but a sufficiently rested long reliever can make a spot start.
             var pool = rotation.Where(p => Rest(_lastStart, p, date) >= plan.RotationSize && Wear(p, date) <= 65f).ToList();
             if (pool.Count == 0) pool = rotation.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 65f).ToList();

@@ -641,23 +641,53 @@ namespace BaseballDynasty
                 }
                 var c = SelectAI(null, evaluation, true);
                 Record(c, null);
-                // 지명만 일임한다. 계약금 지출은 사용자가 개별 승인한다.
+                // 지명만 일임한다. 계약금 지출은 사용자가 개별 또는 일괄 승인한다.
                 AutoUntilOwnTurn();
             }
         }
 
         public string ReviewContract(DraftPick pick, float bonus, int negotiation, DateTime date)
+            => ReviewContractAt(pick, bonus, negotiation, date, DomesticCount(_own), _finance.CashEok);
+
+        private string ReviewContractAt(DraftPick pick, float bonus, int negotiation, DateTime date, int domesticCount, float cash)
         {
-            if (pick == null || !History.Contains(pick) || !pick.IsOwn || pick.Status != DraftPickStatus.Pending)
+            if (pick == null || pick.Prospect?.Player == null || !History.Contains(pick) || !pick.IsOwn || pick.Status != DraftPickStatus.Pending)
                 return "교섭 가능한 지명 선수가 아닙니다.";
             if (date.Date > pick.RightsDeadline) return "계약교섭권이 만료되었습니다.";
-            if (DomesticCount(_own) >= DomesticRosterLimit) return "국내 선수단 68명 정원에 도달했습니다.";
+            if (domesticCount >= DomesticRosterLimit) return "국내 선수단 68명 정원에 도달했습니다.";
             if (float.IsNaN(bonus) || float.IsInfinity(bonus) || bonus < 0f || bonus > 100f)
                 return "계약금은 0~100억 사이로 입력해야 합니다.";
-            if (_finance.CashEok + 0.0001f < bonus) return "계약금을 지불할 현금이 부족합니다.";
+            if (cash + 0.0001f < bonus) return "계약금을 지불할 현금이 부족합니다.";
             float minimum = pick.AskingBonusEok * (0.92f - Math.Max(0, negotiation - 50) * 0.002f);
             if (bonus + 0.0001f < minimum) return "선수가 계약금을 거절했습니다. 조건을 개선하세요.";
             return null;
+        }
+
+        // Preflight is read-only. Use the same validation as individual contracts,
+        // reserving the expected cash and domestic slots in draft order.
+        public List<(DraftPick Pick, string Problem)> PlanOwnBatch(int negotiation, DateTime date)
+        {
+            var plan = new List<(DraftPick Pick, string Problem)>();
+            int count = DomesticCount(_own);
+            float cash = _finance.CashEok;
+            foreach (var pick in History.Where(p => p.IsOwn && p.Status == DraftPickStatus.Pending)
+                .OrderBy(p => p.ClassYear).ThenBy(p => p.Overall))
+            {
+                string issue = ReviewContractAt(pick, pick.AskingBonusEok, negotiation, date, count, cash);
+                plan.Add((pick, issue));
+                if (issue == null) { count++; cash -= pick.AskingBonusEok; }
+            }
+            return plan;
+        }
+
+        // Only execute the explicitly confirmed preview rows; revalidate current state
+        // on each contract and keep unsuccessful players pending for individual negotiation.
+        public List<(DraftPick Pick, string Problem)> SignOwnBatch(IEnumerable<DraftPick> confirmed, int negotiation, DateTime date)
+        {
+            var results = new List<(DraftPick Pick, string Problem)>();
+            foreach(var pick in confirmed.Where(p=>p!=null).Distinct().OrderBy(p=>p.ClassYear).ThenBy(p=>p.Overall).ToList())
+                results.Add((pick, SignOwn(pick,pick.AskingBonusEok,negotiation,date)));
+            return results;
         }
 
         public string SignOwn(DraftPick pick, float bonus, int negotiation, DateTime date)

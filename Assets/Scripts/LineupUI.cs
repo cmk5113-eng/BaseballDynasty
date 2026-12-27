@@ -8,17 +8,17 @@ namespace BaseballDynasty
     public sealed partial class BaseballDynastyApp
     {
         private int _lineupClubId;
-        private bool _lineupActual, _analysisActual;
+        private bool _lineupActual, _analysisActual, _lineupDepth, _analysisDepth;
 
         private void OpenLineup()
         {
-            _lineupActual = false;
+            _lineupActual = false; _lineupDepth = false;
             ShowLineupPage(false);
         }
 
         private void OpenLineupAnalysis()
         {
-            _lineupClubId = 0; _analysisActual = false;
+            _lineupClubId = 0; _analysisActual = false; _analysisDepth = false;
             ShowLineupPage(true);
         }
 
@@ -29,6 +29,7 @@ namespace BaseballDynasty
             _lineupClubId = Mathf.Clamp(_lineupClubId, 0, league.Clubs.Count - 1);
             var club = league.Clubs[analysis ? _lineupClubId : 0];
             bool actual = analysis ? _analysisActual : _lineupActual;
+            bool depth = analysis ? _analysisDepth : _lineupDepth;
             var today = _session.Calendar.CurrentDate;
             var lineup = actual ? league.LatestActualLineup(club, today) : league.PreviewLineup(club, today);
             var page = CreateWorkspacePage(MainSection.Roster, analysis ? 6 : 5, "LineupPage", analysis ? "전력분석실" : "라인업");
@@ -109,9 +110,30 @@ namespace BaseballDynasty
 
             var order = RuntimeUI.Panel(parent, "BattingOrder", _panel,
                 new Vector2(.68f, .075f), new Vector2(.965f, fieldTop), Vector2.zero, Vector2.zero);
-            TradeLabel(order.transform, actual ? "실제 선발 타순" : "예상 선발 타순", 26, _white, .045f, .88f, .96f, .985f, true);
+            void SetDepth(bool value)
+            {
+                if (analysis) _analysisDepth = value; else _lineupDepth = value;
+                ShowLineupPage(analysis);
+            }
+            var orderTab = RuntimeUI.Button(order.transform, "선발 타순", !depth ? _session.ClubColor : _panel2, _white,
+                new Vector2(.04f, .89f), new Vector2(.47f, .98f), Vector2.zero, Vector2.zero, () => SetDepth(false));
+            orderTab.GetComponentInChildren<Text>().fontSize = 20;
+            var depthTab = RuntimeUI.Button(order.transform, actual ? "실제 교체" : "백업 · 투수진", depth ? _session.ClubColor : _panel2, _white,
+                new Vector2(.49f, .89f), new Vector2(.96f, .98f), Vector2.zero, Vector2.zero, () => SetDepth(true));
+            depthTab.GetComponentInChildren<Text>().fontSize = 20;
+            if (depth) DrawLineupDepth(order.transform, lineup);
+            else DrawLineupOrder(order.transform, lineup);
+            string footer = actual ? (!lineup.HasGame ? "아직 치른 경기가 없습니다." :
+                !lineup.KnownOrder ? "이전 저장 형식: 타순·야수 교체 미기록." : "최근 실제 경기 · 출전한 교체 선수만 표시 (미출전 백업 미기록).") :
+                "감독 AI 예상 · 포지션별 출전 가능한 백업 후보 · 동일 유틸리티 선수는 여러 포지션에 표시될 수 있습니다.";
+            if ((!lineup.Actual || lineup.HasGame) && !lineup.Complete) footer += "  /  일부 선발 정보 없음";
+            TradeLabel(parent, footer, 19, _muted, .035f, .012f, .965f, .065f);
+        }
+
+        private void DrawLineupOrder(Transform parent, LineupSnapshot lineup)
+        {
             float[] bounds = { 0, .15f, .35f, 1f };
-            var header = RuntimeUI.Panel(order.transform, "Columns", _panel2, new Vector2(.04f, .81f), new Vector2(.96f, .88f), Vector2.zero, Vector2.zero);
+            var header = RuntimeUI.Panel(parent, "Columns", _panel2, new Vector2(.04f, .81f), new Vector2(.96f, .88f), Vector2.zero, Vector2.zero);
             LeagueColumns(header.transform, new[] { "순", "POS", "선수" }, bounds, true);
             // Keep the nine order slots visible even if the team cannot field a full lineup.
             var hitters = lineup.Batters.ToList();
@@ -120,16 +142,62 @@ namespace BaseballDynasty
                 int slot = i + 1;
                 var entry = lineup.KnownOrder ? hitters.FirstOrDefault(x => x.Order == slot) : hitters.ElementAtOrDefault(i);
                 float top = .8f - i * .073f;
-                var row = RuntimeUI.Panel(order.transform, "Batter" + slot, i % 2 == 0 ? _panel2 : _bg,
+                var row = RuntimeUI.Panel(parent, "Batter" + slot, i % 2 == 0 ? _panel2 : _bg,
                     new Vector2(.04f, top - .068f), new Vector2(.96f, top), Vector2.zero, Vector2.zero);
                 LeagueColumns(row.transform, new[] { lineup.KnownOrder ? slot.ToString() : "-", entry?.Position ?? "-", entry?.Player?.Name ?? "미정" }, bounds);
             }
-            TradeLabel(order.transform, "선발투수  " + (lineup.StartingPitcher?.Name ?? "미정"), 23, _white, .045f, .035f, .955f, .13f, true);
-            string footer = actual ? (!lineup.HasGame ? "아직 치른 경기가 없습니다." :
-                !lineup.KnownOrder ? "이전 저장 형식: 확인 가능한 포지션만 표시하며 타순은 미기록입니다." : "최근 정상 종료 경기의 선발 기록 · 현재 선수단과 다를 수 있습니다.") :
-                "감독 AI 예상 · 현재 부상·피로·선수 등록 및 상대 선발 반영 · 경기 당일 달라질 수 있습니다.";
-            if ((!lineup.Actual || lineup.HasGame) && !lineup.Complete) footer += "  /  일부 선발 정보 없음";
-            TradeLabel(parent, footer, 19, _muted, .035f, .012f, .965f, .065f);
+            TradeLabel(parent, "선발투수  " + (lineup.StartingPitcher?.Name ?? "미정"), 23, _white, .045f, .035f, .955f, .13f, true);
+        }
+
+        private void DrawLineupDepth(Transform parent, LineupSnapshot lineup)
+        {
+            string summary = lineup.Actual ? "교체 야수 " + lineup.Bench.Count + "명 · 계투 " + lineup.Bullpen.Count + "명" :
+                "백업 야수 " + lineup.Bench.Count + "명 · 선발진 +" + lineup.Rotation.Count + " · 불펜 " + lineup.Bullpen.Count;
+            var summaryLabel = TradeLabel(parent, summary, 18, _muted, .045f, .81f, .955f, .885f);
+            summaryLabel.resizeTextForBestFit = true; summaryLabel.resizeTextMinSize = 13; summaryLabel.resizeTextMaxSize = 18;
+            float height = (lineup.Bench.Count + lineup.Rotation.Count + lineup.Bullpen.Count) * 56f + (lineup.Actual ? 2 : 3) * 85f;
+            var content = RuntimeUI.ScrollArea(parent, "LineupDepth", new Vector2(.04f,.04f), new Vector2(.96f,.805f),
+                Vector2.zero, Vector2.zero, Mathf.Max(420f,height));
+            float y = 0f;
+            void Group(string title, System.Collections.Generic.IReadOnlyList<PlayerData> players, bool hitter)
+            {
+                var heading = RuntimeUI.Panel(content, "DepthGroup", _panel2, new Vector2(0,1), new Vector2(1,1),
+                    new Vector2(0,y-34f), new Vector2(0,y));
+                TradeLabel(heading.transform, title + " (" + players.Count + ")", 19, _white, .035f,0,.97f,1,true);
+                y -= 36f;
+                if (players.Count == 0)
+                {
+                    var empty = RuntimeUI.Panel(content, "DepthEmpty", _bg, new Vector2(0,1), new Vector2(1,1),
+                        new Vector2(0,y-36f), new Vector2(0,y));
+                    TradeLabel(empty.transform, lineup.Actual ? "출전 기록 없음" : "출전 가능 후보 없음", 17, _muted, .035f,0,.97f,1);
+                    y -= 38f;
+                }
+                for (int i=0;i<players.Count;i++)
+                {
+                    var p=players[i];
+                    var positions=lineup.Backups.Where(b=>b.Player==p).Select(b=>b.Position).Distinct().ToArray();
+                    string pos = hitter && lineup.Actual && positions.Length>0 ? positions[0] : p.PrimaryPosition;
+                    var row = RuntimeUI.Button(content, "", i%2==0 ? _bg : _panel2, _white,
+                        new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-52f),new Vector2(0,y),
+                        () => ShowLineupPlayer(lineup,p,pos));
+                    string grade = lineup.Actual ? "" : " · " + ScoutingStars.GradeLabel(ScoutingStars.Get(_session,p).Current);
+                    var name=TradeLabel(row.transform,p.Name+"  "+pos+grade,20,_white,.035f,.50f,.965f,.98f,true);
+                    name.resizeTextForBestFit=true;name.resizeTextMinSize=14;name.resizeTextMaxSize=20;
+                    string detail = hitter ? (positions.Length==0 ? (lineup.Actual ? "교체 출전" : "수비 대체 포지션 없음") :
+                        (lineup.Actual ? "교체: " : "대체: ")+string.Join(" · ",positions)) : (lineup.Actual ? "계투 출전" :
+                        "피로 "+p.TrainingFatigue.ToString("0")+" · 최근 투구부담 "+_session.League.Wear(p,lineup.Date).ToString("0"));
+                    if(hitter&&!lineup.Actual) detail += " / 피로 "+p.TrainingFatigue.ToString("0");
+                    var sub=TradeLabel(row.transform,detail,16,_muted,.035f,.02f,.965f,.50f);
+                    sub.resizeTextForBestFit=true;sub.resizeTextMinSize=11;sub.resizeTextMaxSize=16;
+                    // Labels must not swallow clicks to the player card.
+                    name.raycastTarget=false;sub.raycastTarget=false;
+                    y -= 56f;
+                }
+                y -= 7f;
+            }
+            Group(lineup.Actual ? "실제 교체 야수" : "야수 백업",lineup.Bench,true);
+            if(!lineup.Actual)Group("선발 로테이션 (당일 선발 제외)",lineup.Rotation,false);
+            Group(lineup.Actual ? "실제 계투" : "불펜 · 추가 투수",lineup.Bullpen,false);
         }
 
         private void LineupFieldPosition(Transform parent, LineupSnapshot lineup, string pos, string korean, float x, float y)
@@ -145,11 +213,19 @@ namespace BaseballDynasty
             button.interactable = player != null;
             string label = pos + " " + korean + (entry != null && entry.Order > 0 ? " · " + entry.Order + "번" : "");
             var role = RuntimeUI.Label(button.transform, label, 17, new Color(.69f, .83f, .75f), TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.02f, .53f), new Vector2(.98f, .98f), Vector2.zero, Vector2.zero);
+                new Vector2(.02f, .70f), new Vector2(.98f, .98f), Vector2.zero, Vector2.zero);
             role.raycastTarget = false;
-            var name = RuntimeUI.Label(button.transform, player == null ? "미정" : player.Name, 27, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.02f, .03f), new Vector2(.98f, .54f), Vector2.zero, Vector2.zero);
-            name.resizeTextForBestFit = true; name.resizeTextMinSize = 15; name.resizeTextMaxSize = 27; name.raycastTarget = false;
+            string grade = player != null && !lineup.Actual ? " · " + ScoutingStars.GradeLabel(ScoutingStars.Get(_session,player).Current) : "";
+            var name = RuntimeUI.Label(button.transform, player == null ? "미정" : player.Name+grade, 25, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.02f, .33f), new Vector2(.98f, .71f), Vector2.zero, Vector2.zero);
+            name.resizeTextForBestFit = true; name.resizeTextMinSize = 14; name.resizeTextMaxSize = 25; name.raycastTarget = false;
+            var backup = lineup.BackupAt(pos);
+            string prefix = lineup.Actual ? (pos=="P" ? "계투 " : "교체 ") :
+                pos=="P" ? (lineup.Rotation.Count>0 ? "선발진 " : "불펜 ") : "백업 ";
+            string backupLabel = backup == null ? (lineup.Actual ? "교체 기록 없음" : "백업 없음") : prefix + backup.Name + (!lineup.Actual ? " · "+ScoutingStars.GradeLabel(ScoutingStars.Get(_session,backup).Current) : "");
+            var sub = RuntimeUI.Label(button.transform, backupLabel, 16, backup==null ? new Color(.86f,.70f,.43f) : new Color(.64f,.85f,.76f),
+                TextAnchor.MiddleCenter, FontStyle.Normal, new Vector2(.015f,.02f),new Vector2(.985f,.33f),Vector2.zero,Vector2.zero);
+            sub.resizeTextForBestFit=true;sub.resizeTextMinSize=11;sub.resizeTextMaxSize=16;sub.raycastTarget=false;
         }
 
         private void ShowLineupPlayer(LineupSnapshot lineup, PlayerData player, string position)

@@ -131,7 +131,7 @@ namespace BaseballDynasty
 
         private void ConfirmDraftDelegation()
         {
-            ShowConfirmModal("드래프트 위임", "남은 순번은 단장이 평가와 포지션 수요를 바탕으로 지명합니다.\n계약금은 신인 계약 화면에서 직접 승인합니다.", "일임",
+            ShowConfirmModal("드래프트 위임", "남은 순번은 단장이 평가와 포지션 수요를 바탕으로 지명합니다.\n계약금은 신인 계약 화면에서 개별 또는 일괄 승인합니다.", "일임",
                 () => { _session.Draft.DelegateRemaining(DraftScoutEvaluation); AutoSaveAfterDraft(); ShowDraftMarket(); });
         }
 
@@ -287,8 +287,68 @@ namespace BaseballDynasty
                         new Vector2(0.81f, 0.08f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, () => ShowDraftContract(pick));
                 else TradeLabel(row.transform, pick.StatusLabel, 20, pick.Status == DraftPickStatus.Signed ? _green : _muted, 0.81f, 0, 0.98f, 1);
             }
+            if (ownOnly)
+            {
+                int pending=records.Count(p=>p.Status==DraftPickStatus.Pending);
+                var batch=RuntimeUI.Button(dialog.transform, "일괄계약 ("+pending+")", _session.ClubColor, _white,
+                    new Vector2(.04f,.04f),new Vector2(.30f,.12f),Vector2.zero,Vector2.zero,ShowDraftBatchContract);
+                batch.interactable=pending>0;
+                batch.GetComponentInChildren<Text>().fontSize=23;
+            }
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.80f, 0.04f), new Vector2(0.96f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
+        }
+
+        private void ShowDraftBatchContract()
+        {
+            var draft=_session.Draft;
+            var date=_session.Calendar.CurrentDate;
+            var plan=draft.PlanOwnBatch(DraftNegotiation,date);
+            var approved=plan.Where(x=>x.Problem==null).Select(x=>x.Pick).ToList();
+            float total=approved.Sum(p=>p.AskingBonusEok);
+            var dialog=RosterDialog("DraftBatchContract",.12f,.08f);
+            TradeLabel(dialog.transform,"신인 일괄계약",35,_white,.04f,.90f,.96f,.98f,true);
+            TradeLabel(dialog.transform,"희망 계약금 기준 · 지명 순서 우선 · 계약 불가 선수는 교섭 대기 유지",21,_muted,.04f,.83f,.96f,.90f);
+            AddMetricCard(dialog.transform,"계약 가능",approved.Count+" / "+plan.Count+"명","미계약 "+(plan.Count-approved.Count)+"명",.04f,.685f,.33f,.815f);
+            AddMetricCard(dialog.transform,"지급 계약금",DraftBonus(total),"잔여 현금 "+DraftBonus(_session.Finance.CashEok-total),.355f,.685f,.645f,.815f);
+            AddMetricCard(dialog.transform,"국내 선수단", (DraftMarket.DomesticCount(_session.Roster)+approved.Count)+"/68명",
+                "추가 연봉 "+DraftBonus(approved.Count*DraftMarket.RookieSalaryEok),.67f,.685f,.96f,.815f);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"DraftBatchRows",new Vector2(.04f,.15f),new Vector2(.96f,.665f),
+                Vector2.zero,Vector2.zero,Mathf.Max(340f,plan.Count*64f));
+            for(int i=0;i<plan.Count;i++)
+            {
+                var entry=plan[i]; var p=entry.Pick; float y=-i*64f;
+                var row=RuntimeUI.Panel(content,"DraftBatchRow",i%2==0?_panel2:_bg,new Vector2(0,1),new Vector2(1,1),
+                    new Vector2(0,y-60f),new Vector2(0,y));
+                TradeLabel(row.transform,p.ClassYear+" · "+p.Round+"R",19,_muted,.02f,0,.19f,1);
+                TradeLabel(row.transform,(p.Prospect?.Player?.Name??"미확인")+" "+(p.Prospect?.Player?.PrimaryPosition??""),22,_white,.20f,0,.46f,1,true);
+                TradeLabel(row.transform,DraftBonus(p.AskingBonusEok),20,_white,.47f,0,.60f,1);
+                TradeLabel(row.transform,entry.Problem??"계약 예정",18,entry.Problem==null?_green:_muted,.61f,0,.98f,1);
+            }
+            if(plan.Count==0)TradeLabel(content,"계약 대기 중인 선수가 없습니다.",23,_muted,.02f,.82f,.98f,.98f);
+            var confirm=RuntimeUI.Button(dialog.transform,approved.Count+"명 계약 확정",_session.ClubColor,_white,
+                new Vector2(.04f,.04f),new Vector2(.39f,.12f),Vector2.zero,Vector2.zero,()=>
+                {
+                    var results=draft.SignOwnBatch(approved,DraftNegotiation,_session.Calendar.CurrentDate);
+                    var signed=results.Where(x=>x.Problem==null).Select(x=>x.Pick).ToList();
+                    var failed=plan.Where(x=>x.Problem!=null).Concat(results.Where(x=>x.Problem!=null)).ToList();
+                    // One queued autosave and one UI rebuild for the entire operation.
+                    string saved=signed.Count>0?QueueRecruitmentAutoSave():"";
+                    ShowDraftMarket();
+                    string body=signed.Count+"명 계약 완료 · 2군 합류\n계약금 "+DraftBonus(signed.Sum(p=>p.PaidBonusEok))+
+                        " / 추가 연봉 "+DraftBonus(signed.Count*DraftMarket.RookieSalaryEok)+
+                        "\n미계약 "+failed.Count+"명"+(failed.Count==0?"":"\n"+string.Join("\n",failed.Select(x=>(x.Pick.Prospect?.Player?.Name??"미확인")+" · "+x.Problem)))+saved;
+                    // Preserve the original per-player signing news without forcing every ceremony to play.
+                    if(signed.Count>0)
+                        ShowModal("신인 일괄계약 결과",body,"확인","입단식 보기",()=>
+                        {
+                            if(!TryShowJoiningCeremony(signed.Select(p=>p.Prospect.Player),saved))ShowDraftHistory(true);
+                        });
+                    else ShowModal("신인 일괄계약 결과",body,"확인");
+                });
+            confirm.interactable=approved.Count>0;
+            RuntimeUI.Button(dialog.transform,"목록",_panel2,_white,new Vector2(.75f,.04f),new Vector2(.96f,.12f),
+                Vector2.zero,Vector2.zero,()=>ShowDraftHistory(true));
         }
 
         private void ShowDraftContract(DraftPick pick)

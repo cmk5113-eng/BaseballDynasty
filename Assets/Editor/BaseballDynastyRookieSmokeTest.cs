@@ -72,7 +72,41 @@ public static class BaseballDynastyRookieSmokeTest
         Check(Signature(loaded.Draft) == Signature(s.Draft), "Save preserves generated players");
         Check(loaded.Draft.Prospects[0].ObservationLevel == 1, "Save preserves observation");
         LegacyFamilyMarket();
+        VerifyBatchContracts();
         Debug.Log("Rookie generation smoke test passed.");
+    }
+
+    private static void VerifyBatchContracts()
+    {
+        var s=new GameSession();
+        var draft=s.Draft;
+        var date=DraftMarket.EventDate(draft.ClassYear-1);
+        draft.Start(date);
+        for(int i=0;i<3;i++)
+            Check(draft.IsOwnTurn&&draft.SelectOwn(draft.Prospects.First())==null,"batch draft fixture");
+        var picks=draft.History.Where(p=>p.IsOwn&&p.Status==DraftPickStatus.Pending).OrderBy(p=>p.Overall).ToArray();
+        Check(picks.Length==3&&DraftMarket.DomesticCount(s.Roster)<=DraftMarket.DomesticRosterLimit-2,"batch slots fixture");
+        picks[0].AskingBonusEok=1f; picks[1].AskingBonusEok=3f; picks[2].AskingBonusEok=.75f;
+        s.Finance.CashEok=2f;
+        int count=DraftMarket.DomesticCount(s.Roster);
+        var plan=draft.PlanOwnBatch(50,date);
+        Check(plan.Count==3&&plan[0].Problem==null&&plan[1].Problem!=null&&plan[2].Problem==null,"batch cumulative cash and priority");
+        Check(picks.All(p=>p.Status==DraftPickStatus.Pending)&&Math.Abs(s.Finance.CashEok-2f)<.001f&&DraftMarket.DomesticCount(s.Roster)==count,"read-only batch preview");
+        Check(draft.PlanOwnBatch(50,picks[0].RightsDeadline.AddDays(1)).All(x=>x.Problem!=null),"expired draft rights");
+        var approved=plan.Where(x=>x.Problem==null).Select(x=>x.Pick).ToList();
+        var result=draft.SignOwnBatch(approved.Concat(approved),50,date);
+        Check(result.Count==2&&result.All(x=>x.Problem==null)&&picks[1].Status==DraftPickStatus.Pending,"batch signs approved players exactly once");
+        Check(Math.Abs(s.Finance.CashEok-.25f)<.001f&&DraftMarket.DomesticCount(s.Roster)==count+2&&
+            approved.All(p=>p.Status==DraftPickStatus.Signed&&s.Roster.SecondTeam.Contains(p.Prospect.Player)&&
+                Math.Abs(p.PaidBonusEok-p.AskingBonusEok)<.001f),"batch preserves fees, contracts, roster");
+        Check(draft.SignOwnBatch(approved,50,date).All(x=>x.Problem!=null)&&Math.Abs(s.Finance.CashEok-.25f)<.001f,"duplicate batch rejected");
+        Check(draft.PlanOwnBatch(50,date).Single().Problem!=null,"unaffordable player remains pending");
+        s.Finance.CashEok=10f;
+        // Reach the cap using fixture players; no contract or balance should be changed by preflight.
+        while(DraftMarket.DomesticCount(s.Roster)<DraftMarket.DomesticRosterLimit)
+            s.Roster.SecondTeam.Add(new PlayerData { Name="정원 테스트", ContractYears=1 });
+        Check(draft.PlanOwnBatch(50,date).Single().Problem!=null&&draft.SignOwnBatch(new[]{picks[1]},50,date).Single().Problem!=null&&
+            picks[1].Status==DraftPickStatus.Pending&&Math.Abs(s.Finance.CashEok-10f)<.001f,"domestic roster limit");
     }
 
     private static void FinishDraft(DraftMarket draft)

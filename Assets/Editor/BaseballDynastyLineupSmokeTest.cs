@@ -29,6 +29,14 @@ public static class BaseballDynastyLineupSmokeTest
                 view.Batters.Select(b => b.Order).SequenceEqual(Enumerable.Range(1, 9)), "distinct starters and order");
             Check(view.StartingPitcher.IsPitcher && view.Batters.All(b => !b.Player.IsPitcher), "pitcher and DH lineup");
             Check(view.Batters.All(b => club.Roster.FirstTeam.Contains(b.Player) || club.Roster.SecondTeam.Contains(b.Player)), "club membership");
+            var starters = view.Batters.Select(b => b.Player).Append(view.StartingPitcher).ToList();
+            var depth = view.Bench.Concat(view.Rotation).Concat(view.Bullpen).ToList();
+            Check(depth.Count > 0 && depth.Distinct().Count()==depth.Count && depth.All(p=>!starters.Contains(p)), "bench and pitching depth are distinct from starters");
+            Check(depth.All(p=>club.Roster.FirstTeam.Contains(p)||club.Roster.SecondTeam.Contains(p)), "depth club membership");
+            Check(view.Bench.All(p=>!p.IsPitcher)&&view.Rotation.Concat(view.Bullpen).All(p=>p.IsPitcher),"correct bench and pitching roles");
+            Check(view.Backups.All(b=>view.Bench.Contains(b.Player)&&FieldingAptitude.CanCover(b.Player,b.Position)), "backup candidates cover the position");
+            Check(positions.All(pos=>view.BackupAt(pos)==view.Backups.FirstOrDefault(b=>b.Position==pos)?.Player), "diamond best backup matches depth");
+            Check(view.Bench.Count==view.Bench.Distinct().Count(), "utility players counted once");
             Check(!league.LatestActualLineup(club, date).HasGame, "no fabricated actual lineup");
         }
         Check(player.Psychology == null && before.SequenceEqual(GameSaveStore.Encode(s)), "projection does not modify the session");
@@ -55,6 +63,12 @@ public static class BaseballDynastyLineupSmokeTest
             Check(actual.Batters.Count == proposed.Batters.Count &&
                 actual.Batters.Zip(proposed.Batters, (a, b) => a.Player == b.Player && a.Position == b.Position && a.Order == b.Order).All(x => x),
                 "same AI initial order and positions, excluding replacements");
+            var actualArms=actual.Club==game.Home?game.HomePitchers:game.AwayPitchers;
+            var actualHitters=actual.Club==game.Home?game.HomeBatters:game.AwayBatters;
+            Check(actual.Rotation.Count==0&&actual.Bullpen.SequenceEqual(actualArms.Where(p=>p.Starts==0).Select(p=>p.Player).Distinct()),
+                "actual relief appearances only");
+            Check(actual.Bench.All(p=>actualHitters.Any(b=>b.Player==p&&b.EntryRole!="선발")) &&
+                actual.Bench.All(p=>actual.Batters.All(b=>b.Player!=p)), "actual substitutions only");
         }
         Compare(away, league.LatestActualLineup(game.Away, game.Date));
         Compare(home, league.LatestActualLineup(game.Home, game.Date));
@@ -67,7 +81,8 @@ public static class BaseballDynastyLineupSmokeTest
         var retired = home.Batters[0].Player;
         retired.Retired = true;
         var refreshed = league.PreviewLineup(game.Home, game.Date.AddDays(1));
-        Check(refreshed.Batters.All(b => b.Player != retired), "unavailable player excluded from projection");
+        Check(refreshed.Batters.All(b => b.Player != retired) && !refreshed.Bench.Contains(retired) &&
+            refreshed.Backups.All(b=>b.Player!=retired), "unavailable player excluded from projection and depth");
         Check(league.LatestActualLineup(game.Home, game.Date).Batters.Any(b => b.Player == retired), "historical lineup retained");
         VerifyFieldingAptitude();
         Debug.Log("Baseball Dynasty lineup smoke test passed.");

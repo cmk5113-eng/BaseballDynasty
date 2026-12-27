@@ -21,16 +21,28 @@ namespace BaseballDynasty
         public readonly bool Actual, HasGame, Postseason, KnownOrder;
         public readonly PlayerData StartingPitcher;
         public readonly IReadOnlyList<LineupSlotView> Batters;
+        // Projection: unique available bench and ranked position candidates. Actual: only recorded substitutes.
+        public readonly IReadOnlyList<PlayerData> Bench, Rotation, Bullpen;
+        public readonly IReadOnlyList<LineupSlotView> Backups;
         public readonly string ManagerName, ManagerStyle;
         public LineupSnapshot(LeagueClub club, LeagueClub opponent, DateTime date, bool actual, bool hasGame,
-            bool postseason, bool knownOrder, PlayerData pitcher, IEnumerable<LineupSlotView> batters, ManagerPlan manager)
+            bool postseason, bool knownOrder, PlayerData pitcher, IEnumerable<LineupSlotView> batters, ManagerPlan manager,
+            IEnumerable<PlayerData> bench = null, IEnumerable<PlayerData> rotation = null,
+            IEnumerable<PlayerData> bullpen = null, IEnumerable<LineupSlotView> backups = null)
         {
             Club = club; Opponent = opponent; Date = date; Actual = actual; HasGame = hasGame;
             Postseason = postseason; KnownOrder = knownOrder; StartingPitcher = pitcher;
             Batters = Array.AsReadOnly(batters.ToArray());
+            Bench = Array.AsReadOnly((bench ?? Enumerable.Empty<PlayerData>()).Distinct().ToArray());
+            Rotation = Array.AsReadOnly((rotation ?? Enumerable.Empty<PlayerData>()).Distinct().ToArray());
+            Bullpen = Array.AsReadOnly((bullpen ?? Enumerable.Empty<PlayerData>()).Distinct().ToArray());
+            Backups = Array.AsReadOnly((backups ?? Enumerable.Empty<LineupSlotView>()).ToArray());
             ManagerName = manager?.ManagerName ?? ""; ManagerStyle = manager?.StyleLabel ?? "";
         }
         public LineupSlotView At(string position) => Batters.FirstOrDefault(b => b.Position == position);
+        public PlayerData BackupAt(string position) => position == "P"
+            ? Rotation.FirstOrDefault() ?? Bullpen.FirstOrDefault()
+            : Backups.FirstOrDefault(b => b.Position == position)?.Player;
         public bool Complete => StartingPitcher != null && Batters.Count == 9 && Batters.Select(x => x.Position).Distinct().Count() == 9;
     }
 
@@ -78,9 +90,30 @@ namespace BaseballDynasty
             var plan = LineupPlan(club, date);
             var otherStarter = opponent == null ? null : Starter(opponent, date, false, LineupPlan(opponent, date), true);
             var pitcher = Starter(club, date, false, plan, true);
-            var order = SelectStartingOrder(Available(club, false, date, false), otherStarter, date, false, plan, true);
+            var available = Available(club, false, date, false);
+            var order = SelectStartingOrder(available, otherStarter, date, false, plan, true);
+            var starters = new HashSet<PlayerData>(order.Select(b => b.Player));
+            var bench = available.Where(p => !starters.Contains(p))
+                .OrderByDescending(p => HitChoice(p, plan, date, false, true)).ToList();
+            var backups = new List<LineupSlotView>();
+            foreach (var position in new[] { "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH" })
+            {
+                // A utility player can cover multiple positions but is counted just once on the bench.
+                var candidates = bench.Where(p => CanCover(p, position))
+                    .OrderByDescending(p => HitChoice(p, plan, date, false, true) + FieldFit(p, position)
+                        + PlayerSkillRules.FieldingBonus(p, position) * .25f + ManagerTactics.PlatoonFit(plan, p, otherStarter));
+                int rank = 1;
+                foreach (var candidate in candidates) backups.Add(new LineupSlotView(candidate, position, rank++));
+            }
+            var arms = Available(club, true, date, false);
+            var rotation = SelectRotation(arms, plan, date, false, true);
+            var remainingRotation = rotation.Where(p => p != pitcher)
+                .OrderByDescending(p => PitchChoice(p, plan, date, false, true) - Wear(p, date)*.45f).ToList();
+            var bullpen = arms.Where(p => p != pitcher && !rotation.Contains(p))
+                .OrderByDescending(p => PitchChoice(p, plan, date, false, true) - Wear(p, date)*.62f).ToList();
             return new LineupSnapshot(club, opponent, date, false, next != null, next != null && next.PostseasonStage != -1,
-                true, pitcher, order.Select(b => new LineupSlotView(b.Player, b.Position, b.LineupSlot)), plan);
+                true, pitcher, order.Select(b => new LineupSlotView(b.Player, b.Position, b.LineupSlot)), plan,
+                bench, remainingRotation, bullpen, backups);
         }
 
         public LineupSnapshot LatestActualLineup(LeagueClub club, DateTime today)
@@ -105,8 +138,16 @@ namespace BaseballDynasty
                         .GroupBy(b => b.Position).Where(g => g.Count() == 1).Select(g => g.First());
                 var slots = starters.Select(b => new LineupSlotView(b.Player, b.Position, knownOrder ? b.LineupSlot : 0)).ToList();
                 var pitcher = arms.FirstOrDefault(p => p.Starts > 0)?.Player;
+                // Unused historical bench is not recorded in old saves or box scores.
+                // Show players who actually entered instead of inventing the old roster.
+                var subs = knownOrder ? hitters.Where(b => b.LineupSlot > 0 && b.Player != null &&
+                    (b.EntryInning > 1 || b.EntryRole != "선발") && slots.All(x => x.Player != b.Player))
+                    .OrderBy(b => b.EntryInning).Select(b => new LineupSlotView(b.Player, b.Position, b.LineupSlot)).ToList()
+                    : new List<LineupSlotView>();
+                var relievers = arms.Where(a => a.Player != null && a.Starts == 0).Select(a => a.Player);
                 return new LineupSnapshot(club, home ? game.Away : game.Home, game.Date, true, true, game.PostseasonStage != -1,
-                    knownOrder, pitcher, slots, home ? game.TacticalReport?.Home : game.TacticalReport?.Away);
+                    knownOrder, pitcher, slots, home ? game.TacticalReport?.Home : game.TacticalReport?.Away,
+                    subs.Select(b => b.Player), null, relievers, subs);
             }
             return new LineupSnapshot(club, null, today.Date, true, false, false, false, null,
                 Array.Empty<LineupSlotView>(), null);
