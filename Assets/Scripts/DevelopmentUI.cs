@@ -56,7 +56,13 @@ namespace BaseballDynasty
                     item.Before == item.After ? "등급 유지" : "등급 변동" }, bounds);
             }
             RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.26f, .10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
-            SupportButton(dialog.transform,"특별 회복 / 훈련",.28f,.025f,.72f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
+            if(!p.IsPitcher)
+            {
+                SupportButton(dialog.transform,"특별 지원",.28f,.025f,.49f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
+                RuntimeUI.Button(dialog.transform,"수비 훈련",s.ClubColor,_white,new Vector2(.50f,.025f),new Vector2(.72f,.10f),Vector2.zero,Vector2.zero,
+                    ()=>ShowFieldingTraining(p,()=>ShowDevelopmentProgram(p)));
+            }
+            else SupportButton(dialog.transform,"특별 회복 / 훈련",.28f,.025f,.72f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
             RuntimeUI.Button(dialog.transform, "훈련 중점", _panel2, _white, new Vector2(.74f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(p));
         }
     }

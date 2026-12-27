@@ -56,7 +56,17 @@ namespace BaseballDynasty
             p.TrainingFatigue >= 50f ? "피로" : p.TrainingFatigue >= 25f ? "보통" : "양호";
         public static string[] FocusOptions(PlayerData p) => p.IsPitcher ?
             new[] { "균형", "구위", "제구", "구속", "체력" } : new[] { "균형", "컨택", "파워", "선구안", "운동능력" };
-        public static string FocusLabel(PlayerData p) => FocusOptions(p)[Math.Max(0, Math.Min(4, p.TrainingFocus))];
+        public static string FocusLabel(PlayerData p) => FocusOptions(p)[Math.Max(0, Math.Min(4, p.TrainingFocus))]+
+            (FieldingAptitude.HasTraining(p)?" / 수비 "+p.FieldingTrainingPosition:"");
+        public string SetFieldingTraining(PlayerData p,string position,DateTime date)
+        {
+            if(!Owns(p)||p.Retired||p.IsPitcher)return "소속 야수만 수비 훈련을 요청할 수 있습니다.";
+            if(string.IsNullOrEmpty(position)){p.FieldingTrainingPosition=null;return null;}
+            if(!FieldingAptitude.CanTrain(p,position))return "올바른 수비 포지션 또는 A등급 미만을 선택하세요.";
+            if(p.DraftEntrySeason>date.Year)return "입단 후 수비 훈련을 요청할 수 있습니다.";
+            p.FieldingTrainingPosition=position;
+            return null;
+        }
         public bool Owns(PlayerData p) => p != null && (_own.FirstTeam.Contains(p) || _own.SecondTeam.Contains(p));
 
         private static float Ability(PlayerData p) => p.IsPitcher ?
@@ -140,6 +150,9 @@ namespace BaseballDynasty
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) development *= 1.32f;
             else if (policy == DevelopmentPolicy.Recovery) development *= 0.82f;
             development *= (1f - p.TrainingFatigue * 0.005f) * developmentMultiplier * ClubhouseData.TrainingFactor(p);
+            bool fielding=FieldingAptitude.TrainingAvailable(p,months);
+            string fieldingTarget=p.FieldingTrainingPosition;
+            if(fielding)development*=.75f; // divide practice time with defensive work
             float elapsed = calendarMonths < 0f ? months : Math.Max(months, calendarMonths);
             float rehabMonths = Math.Max(0f, elapsed - months);
             int before = stats.Sum();
@@ -163,7 +176,8 @@ namespace BaseballDynasty
                 }
             }
             SetStats(p, stats);
-            float load = (competitive && firstTeam ? 17f : 7f) + extraLoad;
+            string fieldingChange=fielding?FieldingAptitude.Advance(p,months,coach,developmentMultiplier):null;
+            float load = (competitive && firstTeam ? 17f : 7f) + extraLoad + (fielding?3f:0f);
             if (policy == DevelopmentPolicy.Youth && p.Age <= 25) load += 5f;
             if (policy == DevelopmentPolicy.Recovery) load -= 7f;
             float recovery = 4f + p.Recovery * 0.08f + medical * 0.035f + recoveryBonus;
@@ -171,7 +185,8 @@ namespace BaseballDynasty
             int change = stats.Sum() - before;
             p.LatestTrainingReport = change > 0 ? "기량 향상 관찰" : change < 0 ? "기량 저하 관찰" :
                 p.TrainingFatigue >= 50f ? "피로 관리 필요" : "기량 유지";
-            return Math.Sign(change);
+            if(fielding)p.LatestTrainingReport+=" · "+(fieldingChange??fieldingTarget+" 수비훈련");
+            return change==0&&fieldingChange!=null?1:Math.Sign(change);
         }
 
         private int CoachRating(PlayerData p, bool first)
@@ -218,7 +233,9 @@ namespace BaseballDynasty
                     int healthyDays = MilitaryRules.TrainingDays(p, cursor, end, Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days);
                     var intensity = Development.Effective(p);
                     var paid=Development.Support.Effect(p,cursor,end,healthyDays,Injuries);
-                    string before = p.GetVisibleSummary();
+                    bool fieldingPlan=FieldingAptitude.HasTraining(p);
+                    string focus=FocusLabel(p);
+                    string before = p.GetVisibleSummary()+(fieldingPlan?"\n수비 "+p.PositionSkillText:"");
                     int delta = Train(p, first, Policy, CoachRating(p, first), medical, healthyDays / 30.4375f, competitive,
                         growthBoost * DevelopmentData.GrowthFactor(intensity) * TeamCulture.TrainingFactor(_own,p,cursor,end,Injuries) * paid.Growth, recovery + paid.Recovery, DevelopmentData.LoadDelta(intensity),
                         (end - cursor).Days / 30.4375f, PlayerAging.Burden(p, Injuries, cursor));
@@ -226,7 +243,7 @@ namespace BaseballDynasty
                     else if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중" + (delta < 0 ? " · 기량 저하 관찰" : "");
                     else if (healthyDays <= 0) p.LatestTrainingReport = "재활 종료 · 감독 복귀 검토" + (delta < 0 ? " · 기량 저하 관찰" : "");
                     if(paid.Applied&&healthyDays>0&&!MilitaryRules.IsServing(p,end)&&(Injuries==null||!Injuries.IsUnavailable(p,end))) p.LatestTrainingReport += " · 특별지원";
-                    Development.Record(p, cursor, end, healthyDays, intensity, before);
+                    Development.Record(p, cursor, end, healthyDays, intensity, before,focus,fieldingPlan);
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
                 }
@@ -285,7 +302,8 @@ namespace BaseballDynasty
                 return Ability(p) + bias - p.TrainingFatigue * 0.16f + (Futures?.PromotionBonus(p, date) ?? 0f) + (previous.Contains(p) ? 1.6f : 0f) +
                     (youth && p.Age <= 24 ? 2.5f : 0f) + (p == requested ? (promote ? 4f : -4f) : 0f);
             }
-            var sorted = available.OrderByDescending(Score).ToList();
+            var scored=available.Select(p=>(Player:p,Value:Score(p))).OrderByDescending(x=>x.Value).ToList();
+            var sorted=scored.Select(x=>x.Player).ToList();
             var chosen = new List<PlayerData>();
             int targetPitchers = limit >= 34 ? 16 : 14;
             void Take(Func<PlayerData, bool> predicate, int n)
@@ -299,9 +317,26 @@ namespace BaseballDynasty
             Take(p => p.IsPitcher && p.PrimaryPosition == "SP", 5);
             Take(p => p.IsPitcher && p.PrimaryPosition == "CP", 1);
             Take(p => p.IsPitcher, targetPitchers - chosen.Count);
-            Take(p => !p.IsPitcher && p.PrimaryPosition == "C", 2);
-            foreach (var position in new[] { "1B", "2B", "3B", "SS", "LF", "CF", "RF" })
-                Take(p => !p.IsPitcher && p.PrimaryPosition == position, 1);
+            // Fill scarce defensive roles with any competent player. Prefer stronger
+            // natural/learned positions while allowing a trained or compatible backup.
+            void TakePosition(string position,int count)
+            {
+                for(int i=0;i<count&&chosen.Count<limit;i++)
+                {
+                    PlayerData best=null;float bestValue=float.NegativeInfinity;
+                    foreach(var candidate in scored)
+                    {
+                        var p=candidate.Player;
+                        if(chosen.Contains(p)||!FieldingAptitude.CanCover(p,position))continue;
+                        float value=candidate.Value+FieldingAptitude.Fit(p,position)*.65f;
+                        if(value>bestValue){best=p;bestValue=value;}
+                    }
+                    if(best==null)break;
+                    chosen.Add(best);
+                }
+            }
+            TakePosition("C",2);
+            foreach(var position in new[]{"SS","2B","CF","3B","RF","LF","1B"})TakePosition(position,1);
             Take(p => !p.IsPitcher, limit - chosen.Count);
             Take(p => true, limit - chosen.Count);
             // 모든 선수 객체와 등번호, 계약은 유지한다.

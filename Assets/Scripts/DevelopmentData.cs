@@ -45,9 +45,10 @@ namespace BaseballDynasty
             Programs[p] = new TrainingProgram { Intensity = intensity, Changed = date.Date };
             return null;
         }
-        public void Record(PlayerData p, DateTime from, DateTime to, int days, TrainingIntensity intensity, string before)
+        public void Record(PlayerData p, DateTime from, DateTime to, int days, TrainingIntensity intensity, string before, string focusOverride=null,bool includeFielding=false)
         {
-            string focus = RosterManagement.FocusLabel(p);
+            string focus = focusOverride??RosterManagement.FocusLabel(p);
+            string after=p.GetVisibleSummary()+(includeFielding?"\n수비 "+p.PositionSkillText:"");
             string label = days == 0 ? "재활·휴식" : Label(intensity);
             var previous = Reports.LastOrDefault(x => ReferenceEquals(x.Player, p));
             // Short game turns should not reduce 24 training intervals to
@@ -58,14 +59,14 @@ namespace BaseballDynasty
             {
                 previous.To = to;
                 previous.HealthyDays += days;
-                previous.After = p.GetVisibleSummary();
+                previous.After = after;
                 previous.Condition = RosterManagement.ConditionLabel(p);
                 previous.Assessment = p.LatestTrainingReport;
                 return;
             }
             Reports.Add(new DevelopmentReport { Player = p, From = from, To = to, HealthyDays = days,
                 Focus = focus, Intensity = label,
-                Before = before, After = p.GetVisibleSummary(), Condition = RosterManagement.ConditionLabel(p), Assessment = p.LatestTrainingReport });
+                Before = before, After = after, Condition = RosterManagement.ConditionLabel(p), Assessment = p.LatestTrainingReport });
             // Keep the most recent 24 training intervals per player; no raw attributes are exposed.
             int count = Reports.Count(x => ReferenceEquals(x.Player, p));
             if (count > 24) Reports.RemoveAt(Reports.FindIndex(x => ReferenceEquals(x.Player, p)));

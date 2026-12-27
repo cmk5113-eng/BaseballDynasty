@@ -69,7 +69,26 @@ public static class BaseballDynastyLineupSmokeTest
         var refreshed = league.PreviewLineup(game.Home, game.Date.AddDays(1));
         Check(refreshed.Batters.All(b => b.Player != retired), "unavailable player excluded from projection");
         Check(league.LatestActualLineup(game.Home, game.Date).Batters.Any(b => b.Player == retired), "historical lineup retained");
+        VerifyFieldingAptitude();
         Debug.Log("Baseball Dynasty lineup smoke test passed.");
+    }
+
+    private static void VerifyFieldingAptitude()
+    {
+        var lf=new PlayerData{Type=PlayerType.Batter,PrimaryPosition="LF"};
+        lf.PositionSkills.Add("LF A");
+        Check(FieldingAptitude.Grade(lf,"RF")==4&&FieldingAptitude.Grade(lf,"CF")==3,"corner interchange and center penalty");
+        Check(FieldingAptitude.CanCover(lf,"RF")&&FieldingAptitude.CanCover(lf,"CF"),"outfield defensive substitutions");
+        Check(FieldingAptitude.Fit(lf,"LF")>FieldingAptitude.Fit(lf,"RF")&&FieldingAptitude.Fit(lf,"RF")>FieldingAptitude.Fit(lf,"CF")&&
+            FieldingAptitude.Fit(lf,"CF")>FieldingAptitude.Fit(lf,"SS"),"grade affects fielding and lineup");
+        Check(!FieldingAptitude.CanCover(lf,"C")&&lf.PositionSkills.Count==1,"no free infield or mutating derived grade");
+        lf.PositionSkills.Add("CF A");
+        Check(FieldingAptitude.Grade(lf,"CF")==5&&!FieldingAptitude.Derived(lf,"CF"),"learned grade overrides compatibility");
+        var cf=new PlayerData{Type=PlayerType.Batter,PrimaryPosition="CF"};
+        Check(FieldingAptitude.Grade(cf,"LF")==4&&FieldingAptitude.Grade(cf,"RF")==4,"legacy center fallback");
+        var inf=new PlayerData{Type=PlayerType.Batter,PrimaryPosition="SS"};
+        inf.PositionSkills.Add("2B D");inf.PositionSkills.Add("3B C");
+        Check(FieldingAptitude.Fit(inf,"3B")>FieldingAptitude.Fit(inf,"2B")&&FieldingAptitude.Grade(inf,"RF")==0,"explicit grade distinction without universal fielding");
     }
 
     private static void Check(bool condition, string message)

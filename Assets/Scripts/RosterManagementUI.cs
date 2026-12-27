@@ -81,7 +81,10 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, "최근 훈련", player.LatestTrainingReport, "수치 대신 정성 평가", 0.36f, 0.62f, 0.64f, 0.77f);
             AddMetricCard(dialog.transform, "훈련 중점", RosterManagement.FocusLabel(player), "코치 훈련 배분", 0.67f, 0.62f, 0.95f, 0.77f);
             TradeLabel(dialog.transform, player.GetVisibleSummary() + "\n" + player.GetScoutingComment() + "\n멘토: " + (TeamCulture.Mentoring(_session.Roster,player)?.Mentor.Name ?? "미지정"), 22, _muted, 0.05f, 0.40f, 0.95f, 0.60f);
-            TradeLabel(dialog.transform,"개인별 훈련 요청",25,_white,.05f,.31f,.50f,.39f,true);
+            TradeLabel(dialog.transform,"개인별 훈련 요청",25,_white,.05f,.31f,player.IsPitcher ? .50f : .34f,.39f,true);
+            if(!player.IsPitcher)
+                RuntimeUI.Button(dialog.transform,"수비 훈련",_session.ClubColor,_white,new Vector2(.36f,.31f),new Vector2(.60f,.395f),
+                    Vector2.zero,Vector2.zero,()=>ShowFieldingTraining(player,()=>ShowPlayerTraining(player,returnToList)));
             SupportButton(dialog.transform,"특별 회복 / 훈련",.61f,.31f,.95f,.39f,()=>ShowPremiumIndividual(player,SupportService.Training,()=>LeavePremiumSupport(()=>ShowPlayerTraining(player,returnToList))));
             var choices = RosterManagement.FocusOptions(player);
             for (int i = 0; i < choices.Length; i++)
@@ -106,6 +109,54 @@ namespace BaseballDynasty
             move.GetComponentInChildren<Text>().fontSize = 22;
             RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
                 new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
+        }
+
+        private void ShowFieldingTraining(PlayerData p,Action back,string notice="")
+        {
+            var s=_session;var management=s.RosterManagement;
+            if(!management.Owns(p)||p.IsPitcher||p.Retired){(back??(Action)CloseModal)();return;}
+            var dialog=RosterDialog("FieldingTraining",.09f,.06f);
+            TradeLabel(dialog.transform,p.Name+" · 수비 포지션 훈련",36,_white,.035f,.91f,.965f,.985f,true);
+            string current=FieldingAptitude.HasTraining(p)?p.FieldingTrainingPosition+" 훈련 중 · 다음 "+FieldingAptitude.NextGrade(p,p.FieldingTrainingPosition)+" / "+FieldingAptitude.ProgressPercent(p,p.FieldingTrainingPosition)+"%":"지정된 포지션 없음";
+            if(FieldingAptitude.HasTraining(p))
+            {
+                var date=s.Calendar.CurrentDate;
+                if(s.Injuries.IsUnavailable(p,date))current+=" · 재활 중";
+                else if(p.TrainingFatigue>=75f)current+=" · 피로 회복 중";
+                else if(MilitaryRules.IsServing(p,date)&&!p.MilitarySangmu)current+=" · 군 복무 중";
+                else if(p.ContractYears<=0)current+=" · 계약 대기";
+            }
+            TradeLabel(dialog.transform,p.PrimaryPosition+" · "+p.Age+"세 / "+current,25,_white,.035f,.84f,.965f,.905f);
+            TradeLabel(dialog.transform,"외야 호환: LF/RF 교차 및 CF→코너 1등급, 코너→CF 2등급 하락.\n훈련은 건강한 기간에만 진행하며 타격 성장 시간이 줄고 피로가 늘어납니다. A등급까지 습득 가능.",20,_muted,.035f,.735f,.965f,.84f);
+            float[] bounds={0,.13f,.26f,.43f,.57f,.76f,1f};
+            var content=CareerTable(dialog.transform,new[]{"포지션","현재 등급","적성 구분","다음 등급","진척","훈련 요청"},bounds,FieldingAptitude.Positions.Length,.715f);
+            for(int i=0;i<FieldingAptitude.Positions.Length;i++)
+            {
+                string pos=FieldingAptitude.Positions[i];
+                int grade=FieldingAptitude.Grade(p,pos);
+                bool active=FieldingAptitude.HasTraining(p)&&p.FieldingTrainingPosition==pos;
+                bool trainable=FieldingAptitude.CanTrain(p,pos);
+                string type=grade==0?"미숙련":p.PrimaryPosition==pos?"주 포지션":FieldingAptitude.Derived(p,pos)?"외야 호환":"등록 적성";
+                var row=LeagueRow(content,i,active);
+                LeagueColumns(row.transform,new[]{pos,FieldingAptitude.Label(grade),type,FieldingAptitude.NextGrade(p,pos),
+                    trainable?FieldingAptitude.ProgressPercent(p,pos)+"%":"-",""},bounds,false,active?_green:_white);
+                if(active||!trainable)
+                    TradeLabel(row.transform,active?"훈련 중":"완료",20,active?_green:_muted,bounds[5]+.01f,0,bounds[6]-.01f,1);
+                else
+                    ScoutRowAction(row.transform,"이 포지션 훈련",bounds[5],bounds[6],()=>{
+                        string error=management.SetFieldingTraining(p,pos,s.Calendar.CurrentDate);
+                        ShowFieldingTraining(p,back,error??(pos+" 수비 훈련 요청"+AutoSaveReport()));
+                    });
+            }
+            var stop=RuntimeUI.Button(dialog.transform,"수비 훈련 중단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.255f,.10f),
+                Vector2.zero,Vector2.zero,()=>{
+                    string error=management.SetFieldingTraining(p,null,s.Calendar.CurrentDate);
+                    ShowFieldingTraining(p,back,error??("훈련 중단 · 기존 진척 보존"+AutoSaveReport()));
+                });
+            stop.interactable=FieldingAptitude.HasTraining(p);
+            TradeLabel(dialog.transform,string.IsNullOrEmpty(notice)?"훈련 위치를 바꿔도 기존 진척은 유지됩니다.":notice,19,_muted,.27f,.025f,.745f,.10f);
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.76f,.025f),new Vector2(.965f,.10f),
+                Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
 
         private void ShowRenewalList()

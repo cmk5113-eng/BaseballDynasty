@@ -2280,7 +2280,8 @@ namespace BaseballDynasty
                     break;
                 case 1:
                     Add("기량 추정",ScoutTools());
-                    Add(p.IsPitcher?"구종 / 구속":"수비 적성",p.IsPitcher?p.PitchSkillText+"\n평균 구속 "+p.AverageVelocityKmh.ToString("0.0")+" km/h":p.PositionSkillText);
+                    Add(p.IsPitcher?"구종 / 구속":"수비 적성",p.IsPitcher?p.PitchSkillText+"\n평균 구속 "+p.AverageVelocityKmh.ToString("0.0")+" km/h":p.PositionSkillText+
+                        (own&&FieldingAptitude.HasTraining(p)?"\n"+p.FieldingTrainingPosition+" 훈련 중 · "+FieldingAptitude.NextGrade(p,p.FieldingTrainingPosition)+"까지 "+FieldingAptitude.ProgressPercent(p,p.FieldingTrainingPosition)+"%":""));
                     Add("특수능력 "+PlayerSkillRules.Count(p)+"/"+PlayerSkillRules.MaxSkills,p.SpecialSkillDescription+
                         "\nB 기준 효과 · C ×0.70 / A ×1.30 / S ×1.60");
                     Add("스카우팅 보고",report!=null?report.Traits:own?p.GetScoutingComment():"추가 관찰로 성향과 히든 능력의 추정 정보를 확인할 수 있습니다.");

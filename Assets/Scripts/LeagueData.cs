@@ -520,14 +520,8 @@ namespace BaseballDynasty
             ace = starter != null && rotation.Take(2).Contains(starter);
             return starter;
         }
-        private float FieldFit(PlayerData p, string position)
-        {
-            if (position == "DH") return 0f;
-            if (p.PrimaryPosition == position) return 20f;
-            if (p.PositionSkills.Any(x => x.StartsWith(position + " ", StringComparison.Ordinal))) return PlayerSkillRules.UtilityFit(p, position, 12f);
-            return PlayerSkillRules.UtilityFit(p, position, -18f);
-        }
-        private bool CanCover(PlayerData p, string position) => position == "DH" || FieldFit(p, position) >= 12f;
+        private float FieldFit(PlayerData p, string position) => FieldingAptitude.Fit(p,position);
+        private bool CanCover(PlayerData p, string position) => FieldingAptitude.CanCover(p,position);
 
         // Shared by the live match engine and read-only lineup projections.
         private List<BattingLine> SelectStartingOrder(List<PlayerData> available, PlayerData opposingStarter,

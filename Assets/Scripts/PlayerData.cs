@@ -353,6 +353,125 @@ namespace BaseballDynasty
             position == "C" ? .06f * Scale(p, PlayerSpecialSkill.LaserThrow) : 0f;
     }
 
+    // Fielding grades are independent of batting tools. Derived outfield coverage is
+    // computed from learned positions, not recursively from another derived position.
+    public static class FieldingAptitude
+    {
+        public static readonly string[] Positions = { "C","1B","2B","3B","SS","LF","CF","RF" };
+        private static readonly string[] Outfield = { "LF","CF","RF" };
+        private static readonly string[] Grades = { "미숙련","E","D","C","B","A","S" };
+        public const int TrainingCap = 5;
+        public static bool IsPosition(string pos) => Array.IndexOf(Positions,pos)>=0;
+        public static bool IsOutfield(string pos) => pos=="LF" || pos=="CF" || pos=="RF";
+        private static bool IsInfield(string pos) => pos=="1B" || pos=="2B" || pos=="3B" || pos=="SS";
+        public static string Label(int grade) => Grades[Math.Max(0,Math.Min(6,grade))];
+        private static int Decode(char c) => c=='S'?6:c=='A'?5:c=='B'?4:c=='C'?3:c=='D'?2:c=='E'?1:0;
+        private static bool Matches(string skill,string pos) => skill!=null && !string.IsNullOrEmpty(pos) &&
+            skill.Length>pos.Length+1 && skill.StartsWith(pos,StringComparison.Ordinal) && skill[pos.Length]==' ';
+        public static int ExplicitGrade(PlayerData p,string pos)
+        {
+            if(p==null||string.IsNullOrEmpty(pos))return 0;
+            int best=0;
+            if(p.PositionSkills!=null)
+                foreach(var skill in p.PositionSkills)
+                    if(Matches(skill,pos))best=Math.Max(best,Decode(skill[pos.Length+1]));
+            // Restore a natural position for old or minimally generated players.
+            return best==0&&p.PrimaryPosition==pos?5:best;
+        }
+        public static int Grade(PlayerData p,string pos)
+        {
+            int best=ExplicitGrade(p,pos);
+            if(p==null||p.IsPitcher||!IsOutfield(pos)||best>=5)return best;
+            foreach(string source in Outfield)
+            {
+                if(source==pos)continue;
+                int grade=ExplicitGrade(p,source);
+                if(grade<3)continue;
+                // Corner to center costs two grades; CF to either corner and
+                // LF/RF interchange cost one. A natural center fielder can cover both.
+                best=Math.Max(best,Math.Max(1,grade-(pos=="CF"?2:1)));
+            }
+            return best;
+        }
+        public static bool Derived(PlayerData p,string pos) => Grade(p,pos)>ExplicitGrade(p,pos);
+        public static float Fit(PlayerData p,string pos)
+        {
+            if(pos=="DH")return 0f;
+            float fit=Grade(p,pos) switch { 6=>24f,5=>20f,4=>16f,3=>12f,2=>5f,1=>-4f,_=>-18f };
+            return PlayerSkillRules.UtilityFit(p,pos,fit);
+        }
+        public static bool CanCover(PlayerData p,string pos) => p!=null&&!p.IsPitcher&&
+            (pos=="DH" || (IsPosition(pos)&&(Fit(p,pos)>=12f || (IsOutfield(pos)&&Grade(p,pos)>=2))));
+        public static string Description(PlayerData p)
+        {
+            if(p==null)return "-";
+            if(p.IsPitcher)return p.PositionSkills==null||p.PositionSkills.Count==0?"-":string.Join("  /  ",p.PositionSkills);
+            var labels=new List<string>();
+            if(p.PrimaryPosition=="DH")labels.Add("DH");
+            foreach(string pos in Positions.OrderBy(pos=>pos==p.PrimaryPosition?0:1))
+            {
+                int grade=Grade(p,pos);
+                if(grade>0)labels.Add(pos+" "+Label(grade)+(Derived(p,pos)?"(호환)":""));
+            }
+            return labels.Count==0?"-":string.Join("  /  ",labels);
+        }
+        public static bool CanTrain(PlayerData p,string pos) => p!=null&&!p.IsPitcher&&!p.Retired&&IsPosition(pos)&&Grade(p,pos)<TrainingCap;
+        public static bool HasTraining(PlayerData p) => p!=null&&!string.IsNullOrEmpty(p.FieldingTrainingPosition)&&CanTrain(p,p.FieldingTrainingPosition);
+        public static bool TrainingAvailable(PlayerData p,float healthyMonths) => healthyMonths>0f&&HasTraining(p)&&p.TrainingFatigue<75f;
+        private static float Clamp(float v,float lo,float hi)=>Math.Max(lo,Math.Min(hi,v));
+        // Training is measured in healthy, weighted days. Later grades take longer;
+        // learning catching or switching between infield/outfield takes extra time.
+        private static float RequiredDays(PlayerData p,string pos,int grade)
+        {
+            float days=grade switch { 0=>25f,1=>35f,2=>55f,3=>75f,_=>110f };
+            bool familiar=(IsOutfield(p.PrimaryPosition)&&IsOutfield(pos))||(IsInfield(p.PrimaryPosition)&&IsInfield(pos));
+            if(pos=="C"&&p.PrimaryPosition!="C")return days*1.65f;
+            return familiar||p.PrimaryPosition==pos?days:days*1.35f;
+        }
+        private static float ProgressDays(PlayerData p,string pos)
+        {
+            if(p?.FieldingTrainingProgress==null||!p.FieldingTrainingProgress.TryGetValue(pos,out float days)||float.IsNaN(days)||float.IsInfinity(days))return 0f;
+            return Math.Max(0f,days);
+        }
+        public static int ProgressPercent(PlayerData p,string pos)
+        {
+            if(!CanTrain(p,pos))return Grade(p,pos)>=TrainingCap?100:0;
+            return Math.Max(0,Math.Min(99,(int)(100f*ProgressDays(p,pos)/RequiredDays(p,pos,Grade(p,pos)))));
+        }
+        public static string NextGrade(PlayerData p,string pos) => CanTrain(p,pos)?Label(Grade(p,pos)+1):"완료";
+        private static void SetGrade(PlayerData p,string pos,int grade)
+        {
+            p.PositionSkills.RemoveAll(s=>Matches(s,pos));
+            p.PositionSkills.Add(pos+" "+Label(grade));
+        }
+        // Only training intervals are allowed to mutate grade/progress. Lineup previews
+        // and profile reads leave PlayerData and save graphs untouched.
+        public static string Advance(PlayerData p,float healthyMonths,int coach,float trainingMultiplier=1f)
+        {
+            if(!TrainingAvailable(p,healthyMonths))return null;
+            string pos=p.FieldingTrainingPosition;
+            int before=Grade(p,pos),grade=before;
+            float age=p.Age<=24 ? 1.2f : p.Age<=29 ? 1f : p.Age<=34 ? .8f : .55f;
+            float factor=age*Clamp(.65f+coach*.006f,.65f,1.25f)*
+                Clamp(.75f+(p.Adaptability+p.Growth)*.002f,.75f,1.2f)*
+                Clamp(1f-p.TrainingFatigue*.004f,.65f,1f)*Clamp(trainingMultiplier,.5f,1.6f);
+            float progress=ProgressDays(p,pos)+healthyMonths*30.4375f*factor;
+            while(grade<TrainingCap&&progress>=RequiredDays(p,pos,grade))
+            {
+                progress-=RequiredDays(p,pos,grade);
+                SetGrade(p,pos,++grade);
+            }
+            if(grade>=TrainingCap)
+            {
+                p.FieldingTrainingProgress?.Remove(pos);
+                p.FieldingTrainingPosition=null;
+            }
+            else
+                (p.FieldingTrainingProgress??=new Dictionary<string,float>())[pos]=progress;
+            return grade>before?pos+" 수비 적성 "+Label(before)+" → "+Label(grade):null;
+        }
+    }
+
     public enum MilitaryDuty { Unassigned, Waiting, Notice, Deferred, Serving, Completed, Exempt, NotApplicable }
     public enum MilitaryDecision { Defer, SangmuExam, Enlist }
 
@@ -566,6 +685,9 @@ namespace BaseballDynasty
 
         // 훈련과 컨디션 상태
         public int TrainingFocus;
+        // Optional, persistent position-learning plan and per-position partial progress.
+        public string FieldingTrainingPosition;
+        public Dictionary<string,float> FieldingTrainingProgress;
         public float TrainingFatigue = 12f;
         public string LatestTrainingReport = "관찰 전";
         public string LastRosterMovement = "변동 없음";
@@ -624,7 +746,7 @@ namespace BaseballDynasty
         }
 
         public string PitchSkillText => PitchSkills.Count == 0 ? "-" : string.Join("  /  ", PitchSkills);
-        public string PositionSkillText => PositionSkills.Count == 0 ? "-" : string.Join("  /  ", PositionSkills);
+        public string PositionSkillText => FieldingAptitude.Description(this);
 
         public string GetGrade(int value)
         {
