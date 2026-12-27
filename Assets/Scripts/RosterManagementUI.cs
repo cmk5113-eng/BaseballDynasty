@@ -225,7 +225,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · " + requested,
                 foreign ? 20 : 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
             TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 야망 " + ContractRules.AmbitionLabel(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
-                (quote.Rejections >= 3 ? "희망 조건만 수락" : "단장 및 구단주 협상력에 따라 조정 가능"),
+                (quote.Rejections >= 3 ? "희망 가치 이상만 수락" : "단장 및 구단주 협상력에 따라 조정 가능"),
                 22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.48f, 0.64f, true);
             var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.42f), new Vector2(0.48f, 0.54f), Vector2.zero, Vector2.zero);
@@ -268,7 +268,8 @@ namespace BaseballDynasty
                     return;
                 }
                 float total = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) - (player.ContractYears > 0 ? player.SalaryEok : 0f) + amount;
-                preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n세부 성과급 연 " + ExactEok(_renewalTerms?.IncentiveTotal??0f) + " / " + ContractRules.ExtensionLabel(_renewalTerms?.Extension??ContractExtensionKind.None);
+                float expected = SalaryNegotiationData.ExpectedAnnualOptions(player, _session.League, player.RenewalPendingSeason, _renewalTerms);
+                preview.text = "연봉 증감 " + (amount - player.SalaryEok).ToString("+0.00;-0.00;0.00") + "억\n성과급 최대 " + ExactEok(_renewalTerms?.IncentiveTotal??0f) + " / 예상 " + ExactEok(expected);
             };
             input.onValueChanged.AddListener(_ => update());
             if (foreign) bonusInput.onValueChanged.AddListener(_ => update());
@@ -377,3 +378,4 @@ namespace BaseballDynasty
         }
     }
 }
+

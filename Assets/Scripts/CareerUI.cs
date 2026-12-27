@@ -235,7 +235,7 @@ namespace BaseballDynasty
         private void DrawJerseyHistory(Transform parent)
         {
             CareerScope(parent);
-            TradeLabel(parent, "은퇴 선수 상세에서 구단 영구결번 지정 · 5시즌 이상 해당 구단 기록 기준", 20, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
+            TradeLabel(parent, "은퇴 선수 상세에서 지정 · 해당 구단 유효 8시즌 및 레전드 통산 기록 기준", 20, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
             var list = _session.Career.JerseyHonors.Where(h => !_careerOwnOnly || h.ClubId == 0).OrderBy(h => h.ClubId).ThenBy(h => h.Number).ToList();
             float[] bounds = { 0,.12f,.35f,.58f,.78f,1f };
             var content = CareerTable(parent, new[] { "번호", "구단", "선수", "지정일", "상태" }, bounds, list.Count);
@@ -450,15 +450,23 @@ namespace BaseballDynasty
             if (retired != null)
             {
                 string error = _session.Career.JerseyProblem(player, 0, league, out int number);
-                var honor = RuntimeUI.Button(dialog.transform, error == null ? "#" + number + " 영구결번" : "영구결번 지정", _session.ClubColor, _white,
+                RuntimeUI.Button(dialog.transform, error == null ? "#" + number + " 영구결번" : "결번 기준 확인", _session.ClubColor, _white,
                     new Vector2(0.035f, 0.025f), new Vector2(0.22f, 0.09f), Vector2.zero, Vector2.zero,
-                    () => ShowConfirmModal("영구결번 지정", player.Name + "의 #" + number + "를 영구결번으로 지정합니다. 이후 새 선수에게 배정되지 않습니다.", "지정", () =>
+                    () =>
                     {
-                        string failure = _session.Career.HonorJersey(player, 0, league, _session.Calendar.CurrentDate);
-                        ShowCareerPlayer(player, futures, returnToList);
-                        ShowModal(failure == null ? "영구결번 지정 완료" : "지정 불가", failure ?? player.Name + "의 등번호 #" + number + " 지정 완료", "확인");
-                    }));
-                honor.interactable = error == null;
+                        if (error != null)
+                        {
+                            ShowModal("영구결번 심사", error + "\n\n" + CareerData.JerseyProgress(league, player, 0) +
+                                "\n\n" + CareerData.JerseyCriteria + "\n유효 시즌: 타자 250타석, 투수 80이닝 또는 30경기 이상. 지정은 은퇴 후 가능합니다.", "확인");
+                            return;
+                        }
+                        ShowConfirmModal("영구결번 지정", player.Name + "의 #" + number + "를 영구결번으로 지정합니다. 이후 새 선수에게 배정되지 않습니다.", "지정", () =>
+                        {
+                            string failure = _session.Career.HonorJersey(player, 0, league, _session.Calendar.CurrentDate);
+                            ShowCareerPlayer(player, futures, returnToList);
+                            ShowModal(failure == null ? "영구결번 지정 완료" : "지정 불가", failure ?? player.Name + "의 등번호 #" + number + " 지정 완료", "확인");
+                        });
+                    });
                 TradeLabel(dialog.transform, error ?? "우리 구단 통산 기준 충족", 18, _muted, 0.23f, 0.025f, 0.60f, 0.09f);
             }
             RuntimeUI.Button(dialog.transform, returnToList == null ? "역사 메뉴" : "목록으로", _panel2, _white,
@@ -468,3 +476,4 @@ namespace BaseballDynasty
         }
     }
 }
+

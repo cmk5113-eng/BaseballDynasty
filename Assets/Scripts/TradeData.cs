@@ -91,7 +91,7 @@ namespace BaseballDynasty
         }
 
         public TradeDecision Evaluate(DateTime date, TradeClub club, RosterData own,
-            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty)
+            IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty, LeagueSimulation league = null)
         {
             if (!IsOpen(date)) return Reject("트레이드 기간이 아닙니다. 11월에 시장이 다시 열립니다.");
             if (club == null || !Clubs.Contains(club)) return Reject("상대 구단을 선택하세요.");
@@ -101,33 +101,46 @@ namespace BaseballDynasty
                 return Reject("한 구단당 최대 3명까지 제안할 수 있습니다.");
             if (!ValidSelection(own, sent, date) || !ValidSelection(club.Roster, received, date))
                 return Reject("선수 소속이 변경되었거나 교환 대상이 아닙니다.");
-            if (Injuries != null && sent.Concat(received).Any(p => Injuries.IsUnavailable(p, date)))
+            if (Injuries != null && sent.Concat(received).Any(p => Injuries.Active(p, date) != null || Injuries.IsUnavailable(p, date)))
                 return Reject("부상·재활 중인 선수는 현재 트레이드할 수 없습니다.");
             if (RosterManagement.DomesticCount(own) - sent.Count + received.Count > RosterManagement.DomesticLimit ||
                 RosterManagement.DomesticCount(club.Roster) - received.Count + sent.Count > RosterManagement.DomesticLimit)
                 return Reject("교환 후 국내 선수 정원 68명을 초과합니다.");
             if (!HasDepthAfter(own, sent, received) || !HasDepthAfter(club.Roster, received, sent))
                 return Reject("교환 후 한 구단의 투수 또는 야수 인원이 지나치게 부족합니다.");
-            if (Payroll(club.Roster) - PayrollDelta(sent, received) > club.PayrollBudgetEok + 0.001f)
-                return Reject("상대 구단은 연봉 부담 때문에 제안을 거절했습니다.");
+            float beforePayroll = RivalOperations.Payroll(club);
+            float projected = beforePayroll + ContractCost(sent) - ContractCost(received);
+            if (projected > Math.Max(club.PayrollBudgetEok, beforePayroll) + .001f)
+                return Reject("상대 구단의 선수단 예산을 초과합니다. 연봉과 연간 최대 성과급을 포함한 부담을 줄여야 합니다.");
 
-            float incoming = PackageValue(sent, club, club.Roster);
-            float outgoing = PackageValue(received, club, club.Roster);
+            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
+            float incoming = PackageValue(sent, club, received, date, league, batch, false);
+            float outgoing = PackageValue(received, club, sent, date, league, batch, true);
             float difficultyPremium = DifficultyRules.TradePremium(difficulty);
-            float requiredRatio = 1.06f + difficultyPremium + (club.Negotiation - negotiation) * 0.002f;
-            requiredRatio = Math.Max(1f, Math.Min(1.27f, requiredRatio));
+            float requiredRatio = Math.Max(1f, Math.Min(1.30f,
+                1.06f + difficultyPremium + (club.Negotiation - negotiation) * .002f));
             if (incoming >= outgoing * requiredRatio)
-                return new TradeDecision { Accepted = true, Message = "상대 단장이 제안을 수락했습니다." };
+                return new TradeDecision { Accepted = true, Message = "상대 단장이 전력·계약 가치와 교환 후 전력 구성을 검토해 제안을 수락했습니다." };
 
-            if (incoming >= outgoing * requiredRatio * 0.86f)
-                return Reject("조건 차이가 크지 않습니다. 상대 구단이 추가 전력 또는 더 좋은 선수를 요구합니다.");
-            return Reject("상대 구단은 제시한 선수들의 전력과 성장성을 고려할 때 교환 가치가 부족하다고 판단했습니다.");
+            bool franchise = received.Any(p => RetentionPremium(p, club, date, league) >= 1.22f);
+            bool core = received.Any(p => ReplacementPremium(p, club.Roster, received) >= 1.20f);
+            string reason = franchise ? "구단 간판 선수는 성적 이상의 프랜차이즈 가치가 있습니다." :
+                core ? "받으려는 선수의 보직을 대체할 자원이 부족합니다." :
+                club.Strategy == "리빌딩" ? "상대는 저연봉·장기 보유 가능한 유망주를 선호합니다." :
+                club.Strategy == "우승 도전" ? "상대는 최근 1군 성적과 즉시전력을 중시합니다." :
+                "상대는 계약 대비 전력과 선수단 균형을 중시합니다.";
+            string need = " 보강 희망: " + club.PriorityPosition + ".";
+            if (incoming >= outgoing * requiredRatio * .88f)
+                return Reject("합의에 근접했습니다. " + reason + need + " 소폭 개선된 제안을 원합니다.");
+            if (incoming >= outgoing * requiredRatio * .65f)
+                return Reject("조건 차이가 큽니다. " + reason + need + " 추가 전력 또는 더 좋은 핵심 선수를 요구합니다.");
+            return Reject("교환 가치 차이가 매우 큽니다. " + reason + need + " 주축 선수를 중심으로 제안을 다시 구성하세요.");
         }
 
         public TradeDecision Execute(DateTime date, TradeClub club, RosterData own,
             IReadOnlyList<PlayerData> sent, IReadOnlyList<PlayerData> received, int negotiation, string difficulty, GameSession session = null)
         {
-            var decision = Evaluate(date, club, own, sent, received, negotiation, difficulty);
+            var decision = Evaluate(date, club, own, sent, received, negotiation, difficulty, session?.League);
             if (!decision.Accepted) return decision;
 
             var record = new TradeRecord
@@ -142,6 +155,9 @@ namespace BaseballDynasty
             foreach (var p in received) { club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p); }
             for (int i = 0; i < sent.Count; i++) AddPlayer(club.Roster, sent[i], sentFirst[i]);
             for (int i = 0; i < received.Count; i++) AddPlayer(own, received[i], receivedFirst[i]);
+            string ownName = session?.ClubName ?? "사용자 구단";
+            foreach (var p in sent) p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트레이드 → " + club.Name;
+            foreach (var p in received) p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 트레이드 → " + ownName;
             History.Add(record);
             if (session != null && ReferenceEquals(session.Roster, own))
                 foreach (var player in received)
@@ -151,21 +167,23 @@ namespace BaseballDynasty
         }
 
         // AI-to-AI trades share the normal roster, injury and budget rules, without touching the owner's trade history.
-        public bool TryRivalSwap(DateTime date, TradeClub left, TradeClub right, PlayerData outgoing, PlayerData incoming)
+        public bool TryRivalSwap(DateTime date, TradeClub left, TradeClub right, PlayerData outgoing, PlayerData incoming, LeagueSimulation league = null, Dictionary<LeagueSeason, LeagueAnalytics> batch = null)
         {
             if (!IsOpen(date) || left == null || right == null || left == right || !Clubs.Contains(left) || !Clubs.Contains(right) ||
                 outgoing == null || incoming == null || outgoing.Retired || incoming.Retired || outgoing.ContractYears <= 0 || incoming.ContractYears <= 0 ||
                 outgoing.DraftEntrySeason > date.Year || incoming.DraftEntrySeason > date.Year) return false;
             var sent = new[] { outgoing }; var received = new[] { incoming };
             if (!ValidSelection(left.Roster, sent, date) || !ValidSelection(right.Roster, received, date)) return false;
-            if (Injuries != null && (Injuries.IsUnavailable(outgoing, date) || Injuries.IsUnavailable(incoming, date))) return false;
+            if (Injuries != null && (Injuries.Active(outgoing, date) != null || Injuries.Active(incoming, date) != null || Injuries.IsUnavailable(outgoing, date) || Injuries.IsUnavailable(incoming, date))) return false;
             if (!HasDepthAfter(left.Roster, sent, received) || !HasDepthAfter(right.Roster, received, sent)) return false;
             float delta = incoming.SalaryEok + incoming.FAAnnualOptionEok - outgoing.SalaryEok - outgoing.FAAnnualOptionEok;
-            if (RivalOperations.Payroll(left) + delta > left.PayrollBudgetEok + .001f ||
-                RivalOperations.Payroll(right) - delta > right.PayrollBudgetEok + .001f) return false;
+            float leftCost = RivalOperations.Payroll(left), rightCost = RivalOperations.Payroll(right);
+            if (leftCost + delta > Math.Max(left.PayrollBudgetEok, leftCost) + .001f ||
+                rightCost - delta > Math.Max(right.PayrollBudgetEok, rightCost) + .001f) return false;
             // Position/age fit can justify a modest value difference but never a one-sided giveaway.
-            if (Value(incoming, left, left.Roster) < Value(outgoing, left, left.Roster) * .82f ||
-                Value(outgoing, right, right.Roster) < Value(incoming, right, right.Roster) * .82f) return false;
+            batch ??= new Dictionary<LeagueSeason, LeagueAnalytics>();
+            if (PackageValue(received, left, sent, date, league, batch, false) < PackageValue(sent, left, received, date, league, batch, true) * .92f ||
+                PackageValue(sent, right, received, date, league, batch, false) < PackageValue(received, right, sent, date, league, batch, true) * .92f) return false;
             bool leftFirst = left.Roster.FirstTeam.Remove(outgoing); left.Roster.SecondTeam.Remove(outgoing);
             bool rightFirst = right.Roster.FirstTeam.Remove(incoming); right.Roster.SecondTeam.Remove(incoming);
             AddPlayer(left.Roster, incoming, rightFirst); AddPlayer(right.Roster, outgoing, leftFirst);
@@ -178,7 +196,7 @@ namespace BaseballDynasty
         {
             var distinct = new HashSet<PlayerData>();
             foreach (var p in players)
-                if (p == null || p.ContractYears <= 0 || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || p.PostingNegotiation || date < p.TradeBlockedUntil || !distinct.Add(p) ||
+                if (p == null || p.Retired || p.DraftEntrySeason > date.Year || p.ContractYears <= 0 || p.IsForeignPlayer || MilitaryRules.IsServing(p, date) || p.FACompensationReserved || p.PostingNegotiation || date < p.TradeBlockedUntil || !distinct.Add(p) ||
                     (!roster.FirstTeam.Contains(p) && !roster.SecondTeam.Contains(p))) return false;
             return true;
         }
@@ -197,35 +215,103 @@ namespace BaseballDynasty
             else roster.AddToSecondTeam(player);
         }
 
-        private static float PackageValue(IReadOnlyList<PlayerData> players, TradeClub club, RosterData roster)
+        private static float Clip(float value, float low, float high) => Math.Max(low, Math.Min(high, value));
+        private static float ContractCost(IEnumerable<PlayerData> players) =>
+            players.Sum(p => p.SalaryEok + Math.Max(0f, p.FAAnnualOptionEok));
+        private static float Ability(PlayerData p) => p.IsPitcher
+            ? p.Stuff * .35f + p.Control * .30f + p.Velocity * .20f + p.Stamina * .15f
+            : p.Contact * .35f + p.Power * .30f + p.Discipline * .20f + p.Athleticism * .15f;
+        private static string Role(PlayerData p) => p.IsPitcher && p.PrimaryPosition != "SP" ? "RP" : p.PrimaryPosition;
+        private static bool SameRole(PlayerData a, PlayerData b) => Role(a) == Role(b);
+        private static int TargetDepth(PlayerData p) => Role(p) == "SP" ? 6 : Role(p) == "RP" ? 10 : 3;
+
+        private static float ReplacementPremium(PlayerData p, RosterData roster, IReadOnlyList<PlayerData> departing)
         {
-            // 여러 저평가 선수를 모아 핵심 선수와 쉽게 교환하는 것을 방지한다.
-            var values = players.Select(p => Value(p, club, roster)).OrderByDescending(v => v).ToArray();
+            var remaining = AllPlayers(roster).Where(x => x != p && !departing.Contains(x) &&
+                !x.Retired && x.ContractYears > 0 && SameRole(x, p)).ToList();
+            float best = remaining.Count == 0 ? 45f : remaining.Max(Ability);
+            return 1f + (remaining.Count < TargetDepth(p) ? .12f : 0f) +
+                Clip((Ability(p) - best - 3f) * .012f, 0f, .23f);
+        }
+
+        private static float RetentionPremium(PlayerData p, TradeClub club, DateTime date, LeagueSimulation league)
+        {
+            int clubId = league?.Clubs.FirstOrDefault(x => x.Rival == club)?.Id ?? -1;
+            // Use actual club games, not service years spent with other organizations.
+            int seasons = 0;
+            if (clubId >= 0)
+                foreach (var season in league.Seasons)
+                {
+                    if (season.Year > date.Year) continue;
+                    var r = season.Record(p);
+                    if (r?.ClubSplits != null && r.ClubSplits.TryGetValue(clubId, out var split) &&
+                        (split.Batting.PA >= 150 || split.Pitching.Outs >= 120 || split.PitchingGames >= 25)) seasons++;
+                }
+            float popularity = PlayerPopularity.Score(p);
+            float premium = Clip((popularity - 65f) * .005f, 0f, .16f) +
+                Clip((seasons - 3) * .035f, 0f, .25f) +
+                .12f * PlayerSkillRules.Scale(p, PlayerSpecialSkill.FranchiseStar);
+            if (p.Psychology?.TradeRequest == true) premium *= .25f;
+            return 1f + premium;
+        }
+
+        private static float PackageValue(IReadOnlyList<PlayerData> players, TradeClub club,
+            IReadOnlyList<PlayerData> otherSide, DateTime date, LeagueSimulation league,
+            Dictionary<LeagueSeason, LeagueAnalytics> batch, bool outgoing)
+        {
+            var values = players.Select(p =>
+            {
+                float value = Value(p, club, date, league, batch);
+                if (outgoing)
+                {
+                    // A comparable replacement included in the same deal can cover a departing starter.
+                    float replacement = ReplacementPremium(p, club.Roster, players);
+                    if (otherSide.Any(x => SameRole(p, x) && Ability(x) >= Ability(p) - 5f))
+                        replacement = 1f + (replacement - 1f) * .30f;
+                    value *= replacement * RetentionPremium(p, club, date, league);
+                    if (p.Psychology?.TradeRequest == true) value *= .90f;
+                }
+                else
+                {
+                    int depth = AllPlayers(club.Roster).Count(x => !otherSide.Contains(x) && !x.Retired &&
+                        x.ContractYears > 0 && SameRole(x, p));
+                    if (depth < TargetDepth(p)) value *= 1.15f;
+                    else if (depth >= TargetDepth(p) + 3 && p.PrimaryPosition != club.PriorityPosition) value *= .90f;
+                }
+                return value;
+            }).OrderByDescending(v => v).ToArray();
             float sum = 0f;
-            float[] weights = { 1f, 0.72f, 0.52f };
+            float[] weights = { 1f, .70f, .48f };
             for (int i = 0; i < values.Length; i++) sum += values[i] * weights[i];
             return sum;
         }
 
-        private static float Value(PlayerData p, TradeClub club, RosterData roster)
+        private static float Value(PlayerData p, TradeClub club, DateTime date, LeagueSimulation league,
+            Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
-            float ability = p.IsPitcher
-                ? p.Stuff * 0.35f + p.Control * 0.30f + p.Velocity * 0.20f + p.Stamina * 0.15f
-                : p.Contact * 0.35f + p.Power * 0.30f + p.Discipline * 0.20f + p.Athleticism * 0.15f;
+            float ability = Ability(p);
             float strength = Math.Max(0f, (ability - 42f) / 12f);
             float value = 1f + strength * strength;
-            float upside = Math.Max(0, p.Growth - 55) * Math.Max(0, 29 - p.Age) / 80f;
-            value += upside * (club.Strategy == "리빌딩" ? 1.35f : 0.7f);
-            if (club.Strategy == "우승 도전") value += strength * 0.7f;
-            value += Math.Max(0, p.ContractYears - 1) * 0.55f;
-            value += (p.Durability - 65) * 0.035f;
-            value -= p.SalaryEok * (club.Strategy == "리빌딩" ? 0.48f : 0.32f);
-            value *= Math.Max(0.55f, 1f - Math.Max(0, p.Age - 30) * 0.06f);
-            if (p.PrimaryPosition == club.PriorityPosition) value *= 1.17f;
-            if (AllPlayers(roster).Count(x => x.PrimaryPosition == p.PrimaryPosition) <= 3) value *= 1.12f;
-            return Math.Max(0.4f, value);
+            bool rebuild = club.Strategy == "리빌딩", contender = club.Strategy == "우승 도전";
+            float potential = p.PotentialOverall > 0 ? p.PotentialOverall : ability + Math.Max(0, p.Growth - 50) * .35f;
+            float upside = Clip(potential - ability, 0f, 35f) * Clip((32f - p.Age) / 12f, 0f, 1f) * .19f;
+            value += upside * (rebuild ? 1.55f : contender ? .65f : 1f);
+            float form = SalaryNegotiationData.RecentPerformance(p, league, date.Year, batch, true);
+            value *= Clip(1f + form * (contender ? .40f : rebuild ? .18f : .28f), .65f, 1.55f);
+            if (contender) value += strength * .55f;
+            float salary = ContractCost(new[] { p }) / LeagueEconomy.SalaryIndex(date.Year);
+            // Cheap controlled seasons increase value; expensive multiyear liabilities do the opposite.
+            float market = Math.Max(.33f, RosterManagement.AskingSalary(p, date.Year)) / LeagueEconomy.SalaryIndex(date.Year);
+            float surplus = Clip(market - salary, -6f, 6f);
+            value += Clip(p.ContractYears - 1, 0f, 5f) * (.25f + surplus * .20f);
+            value += (p.Durability - 65) * .04f;
+            value -= salary * (rebuild ? .47f : .32f);
+            value *= Math.Max(.45f, 1f - Math.Max(0, p.Age - 29) * (rebuild ? .075f : .05f));
+            if (p.PrimaryPosition == club.PriorityPosition || (club.PriorityPosition == "RP" && Role(p) == "RP")) value *= 1.15f;
+            return Math.Max(.4f, value);
         }
 
         private static TradeDecision Reject(string message) => new TradeDecision { Accepted = false, Message = message };
     }
 }
+

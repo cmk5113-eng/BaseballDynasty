@@ -419,6 +419,7 @@ namespace BaseballDynasty
         private bool TrySwap(GameSession session, DateTime date)
         {
             if (!TradeMarket.IsOpen(date)) return false;
+            var tradeAnalytics = new Dictionary<LeagueSeason, LeagueAnalytics>();
             var teams = session.League.Clubs.Skip(1).ToList();
             for (int i = 0; i < teams.Count; i++)
             for (int j = i + 1; j < teams.Count; j++)
@@ -437,7 +438,7 @@ namespace BaseballDynasty
                 {
                     // Both organizations must independently improve their strategic fit.
                     if (Fit(q, a.Rival) - Fit(p, a.Rival) < 2f || Fit(p, b.Rival) - Fit(q, b.Rival) < 2f) continue;
-                    if (!session.Trades.TryRivalSwap(date, a.Rival, b.Rival, p, q)) continue;
+                    if (!session.Trades.TryRivalSwap(date, a.Rival, b.Rival, p, q, session.League, tradeAnalytics)) continue;
                     Record(date, a.Id, "구단 간 트레이드", a.Rival.Name + " " + p.Name + " ↔ " + b.Rival.Name + " " + q.Name, p, b.Id, q);
                     return true;
                 }
@@ -473,3 +474,4 @@ namespace BaseballDynasty
         }
     }
 }
+

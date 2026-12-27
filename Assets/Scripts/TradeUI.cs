@@ -32,7 +32,7 @@ namespace BaseballDynasty
                 c.Roster.FirstTeam.Contains(player) || c.Roster.SecondTeam.Contains(player));
             if (clubIndex < 0) return "상대 구단 소속 선수만 트레이드를 요청할 수 있습니다.";
             if (!TradeMarket.IsOpen(date)) return "트레이드 기간이 아닙니다. 11월에 시장이 다시 열립니다.";
-            if (player.IsForeignPlayer || player.ContractYears <= 0 || MilitaryRules.IsServing(player, date) ||
+            if (player.IsForeignPlayer || player.DraftEntrySeason > date.Year || player.ContractYears <= 0 || MilitaryRules.IsServing(player, date) ||
                 player.FACompensationReserved || player.PostingNegotiation || date < player.TradeBlockedUntil)
                 return "현재 계약·신분상 트레이드할 수 없는 선수입니다.";
             if (_session.Injuries.Active(player, date) != null || _session.Injuries.IsUnavailable(player, date))
@@ -161,14 +161,15 @@ namespace BaseballDynasty
             var row = RuntimeUI.Panel(content, "TradePlayer_" + player.Name,
                 selection.Contains(player) ? selected : normal,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, top - 68f), new Vector2(0, top));
-            bool tradeLocked = _session.Calendar.CurrentDate < player.TradeBlockedUntil || player.ContractYears <= 0 ||
+            bool tradeLocked = player.Retired || player.DraftEntrySeason > _session.Calendar.CurrentDate.Year || _session.Calendar.CurrentDate < player.TradeBlockedUntil || player.ContractYears <= 0 ||
                 MilitaryRules.IsServing(player, _session.Calendar.CurrentDate) || player.FACompensationReserved || player.PostingNegotiation;
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
-            var action = RuntimeUI.Button(row.transform, player.IsForeignPlayer || tradeLocked || injury != null ? "제외" : selection.Contains(player) ? "해제" : "선택",
+            bool unavailable = injury != null || _session.Injuries.IsUnavailable(player, _session.Calendar.CurrentDate);
+            var action = RuntimeUI.Button(row.transform, player.IsForeignPlayer || tradeLocked || unavailable ? "제외" : selection.Contains(player) ? "해제" : "선택",
                 _session.ClubColor, _white, new Vector2(0.83f, 0.06f), new Vector2(0.99f, 0.94f), Vector2.zero, Vector2.zero, null);
             var actionText = action.GetComponentInChildren<Text>();
             actionText.fontSize = 19;
-            action.interactable = !player.IsForeignPlayer && !tradeLocked && injury == null;
+            action.interactable = !player.IsForeignPlayer && !tradeLocked && !unavailable;
             action.onClick.AddListener(() =>
             {
                 if (selection.Contains(player)) selection.Remove(player);
@@ -194,7 +195,7 @@ namespace BaseballDynasty
                 () => ShowPlayerDetail(player, CloseModal, readOnly:true));
             var profileText=profile.GetComponentInChildren<Text>();
             profileText.fontSize=19; profileText.alignment=TextAnchor.MiddleLeft; profileText.raycastTarget=false;
-            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "현재 계약·신분상 트레이드 제한" :
+            string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : unavailable ? "부상·재활 중" : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "현재 계약·신분상 트레이드 제한" :
                 rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
             TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);
         }
@@ -208,7 +209,7 @@ namespace BaseballDynasty
             float delta = TradeMarket.PayrollDelta(_tradeSent, _tradeReceived);
             float projected = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) + delta;
             _tradePayrollText.text = "연봉 변화 " + FormatSignedMoney(delta) + "  /  예상 총연봉 " + FormatMoney(projected) +
-                "\n계약은 그대로 승계됩니다. 상대 선수 능력은 스카우트 추정치입니다.";
+                "\n계약 승계 · 최근 성적, 보직 뎁스, 성장 가능성 및 프랜차이즈 가치 반영";
             _tradeReviewButton.interactable = TradeMarket.IsOpen(_session.Calendar.CurrentDate) &&
                 _tradeSent.Count > 0 && _tradeReceived.Count > 0;
         }
@@ -223,7 +224,7 @@ namespace BaseballDynasty
         {
             var club = CurrentTradeClub;
             var decision = _session.Trades.Evaluate(_session.Calendar.CurrentDate, club, _session.Roster,
-                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty);
+                _tradeSent, _tradeReceived, TradeNegotiation(), _session.Difficulty, _session.League);
             if (!decision.Accepted)
             {
                 ShowModal("트레이드 협상", decision.Message + "\n\n선수 조합을 바꿔 다시 제안할 수 있습니다.", "확인");
@@ -285,3 +286,4 @@ namespace BaseballDynasty
         }
     }
 }
+

@@ -223,7 +223,8 @@ namespace BaseballDynasty
             float max = _session.Finance.GetDomesticCapPayroll(_session.Roster, year, true, comp.Player,
                 _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.AnnualOptions);
             float limit = LeagueEconomy.PayrollThreshold(year);
-            _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) +
+            float expectedOptions = SalaryNegotiationData.ExpectedAnnualOptions(_faCandidate.Player, _session.League, year, _faDraft.Terms, _faDraft.OptionEok);
+            _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) + "  /  연간 예상 옵션 " + ExactEok(expectedOptions) +
                 "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
                 "  (계약금 " + FormatMoney(_faDraft.BonusEok) + " + 예상 보상금 " + FormatMoney(comp.CashEok) + ")" +
                 "\n예상 보상선수: " + (comp.Player == null ? "없음" : comp.Player.Name + " / " + comp.Player.PrimaryPosition) +
@@ -545,3 +546,4 @@ namespace BaseballDynasty
         }
     }
 }
+

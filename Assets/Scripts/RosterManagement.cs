@@ -378,12 +378,13 @@ namespace BaseballDynasty
         public void ReviewAll(DateTime date)
         {
             Review(_own, null, date, true);
+            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
             foreach (var club in _trade.Clubs)
             {
                 foreach (var p in Players(club.Roster).Where(p => p.RenewalPendingSeason > 0).ToList())
                 {
-                    if (p.IsForeignPlayer) TryRenewRivalForeign(club, p, RenewalLeague, date);
-                    else CloseExpiredContract(p, false, p.RenewalPendingSeason);
+                    if (p.IsForeignPlayer) TryRenewRivalForeign(club, p, RenewalLeague, date, batch);
+                    else CloseExpiredContract(p, false, p.RenewalPendingSeason, RenewalLeague, club.Negotiation, batch);
                 }
                 Review(club.Roster, club, date, false);
             }
@@ -405,7 +406,7 @@ namespace BaseballDynasty
             return p.IsForeignPlayer && p.IsAsianQuota ? Math.Min(rounded, ForeignPlayerMarket.AsianRenewalMaxEok(p)) : rounded;
         }
 
-        public static void CloseExpiredContract(PlayerData p, bool user, int season)
+        public static void CloseExpiredContract(PlayerData p, bool user, int season, LeagueSimulation league = null, int negotiation = 50, Dictionary<LeagueSeason, LeagueAnalytics> batch = null)
         {
             if (user || p.IsForeignPlayer)
             {
@@ -419,7 +420,9 @@ namespace BaseballDynasty
             else
             {
                 p.ContractYears = 1;
-                float next = AskingSalary(p, season);
+                p.RenewalPendingSeason = season;
+                float next = league == null ? AskingSalary(p, season) :
+                    new SalaryNegotiationData().Quote(p, league, negotiation, batch).AskingEok;
                 p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
                 p.SalaryEok = next; p.RenewalPendingSeason = 0; p.AnnualSigningBonusEok = 0f;
                 p.ContractDetails = null; p.FAAnnualOptionEok = 0f;
@@ -457,21 +460,34 @@ namespace BaseballDynasty
             return null;
         }
 
-        private static bool MeetsRenewalQuote(float salary, float bonus, SalaryQuote quote) =>
-            salary + .0001f >= quote.MinimumEok && bonus + .0001f >= quote.MinimumBonusEok;
+        private float RenewalOfferValue(PlayerData p, float salary, float bonus, ContractTerms terms) =>
+            salary + bonus + (p.IsForeignPlayer ? 0f : SalaryNegotiationData.ValuedAnnualOptions(p, RenewalLeague, p.RenewalPendingSeason, terms));
+
+        private bool MeetsRenewalQuote(PlayerData p, float salary, float bonus, SalaryQuote quote, ContractTerms terms)
+        {
+            if (p.IsForeignPlayer)
+                // Both salary and signing bonus are guaranteed; do not require the suggested split.
+                return salary + bonus + .0001f >= quote.MinimumEok + quote.MinimumBonusEok;
+            float guaranteedFloor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, quote.MinimumEok * .80f));
+            return salary + .0001f >= guaranteedFloor &&
+                RenewalOfferValue(p, salary, bonus, terms) + .0001f >= quote.MinimumEok;
+        }
 
         private static string CounterOffer(PlayerData p, SalaryQuote quote) =>
             "선수가 제안을 거절했습니다. 역제안 연봉 " + quote.CounterEok.ToString("0.00") + "억" +
-            (p.IsForeignPlayer ? " / 계약금 " + quote.CounterBonusEok.ToString("0.00") + "억" : "") +
-            (quote.Rejections >= 3 ? " / 협상 한도 도달 · 희망 조건만 수락" : "");
+            (p.IsForeignPlayer ? " / 계약금 " + quote.CounterBonusEok.ToString("0.00") + "억 (보장 총액 기준)" :
+             " · 보장액과 달성 가능한 성과급을 함께 검토합니다.") +
+            (quote.Rejections >= 3 ? " / 협상 한도 도달 · 희망 가치 이상만 수락" : "");
 
         public string ReviewRenewal(PlayerData p, float salary, int negotiation, DateTime date) => ReviewRenewal(p, salary, 0f, negotiation, date);
-        public string ReviewRenewal(PlayerData p, float salary, float bonus, int negotiation, DateTime date)
+        public string ReviewRenewal(PlayerData p, float salary, float bonus, int negotiation, DateTime date, ContractTerms terms = null)
         {
             string invalid = RenewalInputProblem(p, salary, bonus, date);
             if (invalid != null) return invalid;
             var quote = RenewalQuote(p, negotiation);
-            return MeetsRenewalQuote(salary, bonus, quote) ? null : CounterOffer(p, quote);
+            invalid = ContractRules.Validate(p, terms, salary, 0f, 1);
+            if (invalid != null) return invalid;
+            return MeetsRenewalQuote(p, salary, bonus, quote, terms) ? null : CounterOffer(p, quote);
         }
 
         private static void SetRenewedContract(PlayerData p, float salary, float bonus, DateTime date)
@@ -489,10 +505,10 @@ namespace BaseballDynasty
         }
 
         // AI uses the same performance-based demand and pays the same signing bonus.
-        public static bool TryRenewRivalForeign(TradeClub club, PlayerData p, LeagueSimulation league, DateTime date)
+        public static bool TryRenewRivalForeign(TradeClub club, PlayerData p, LeagueSimulation league, DateTime date, Dictionary<LeagueSeason, LeagueAnalytics> batch = null)
         {
             if (!p.IsForeignPlayer || p.RenewalPendingSeason <= 0) return false;
-            var quote = new SalaryNegotiationData().Quote(p, league, club.Negotiation);
+            var quote = new SalaryNegotiationData().Quote(p, league, club.Negotiation, batch);
             if (!FAMarket.IsOpen(date) || club.CashEok - quote.AskingBonusEok < 10f ||
                 (p.IsAsianQuota && !ForeignPlayerMarket.CanRenewAsian(club.Roster, p, p.RenewalPendingSeason, quote.AskingTotalEok)))
             {
@@ -524,14 +540,14 @@ namespace BaseballDynasty
             if (invalid != null) return invalid;
             int season = p.RenewalPendingSeason;
             var quote = RenewalQuote(p, negotiation);
-            if (!MeetsRenewalQuote(salary, bonus, quote))
+            if (!MeetsRenewalQuote(p, salary, bonus, quote, terms))
             {
-                if (quote.Rejections < 3) SalaryNegotiations.Record(p, date, salary, quote, "거절", bonus);
+                if (quote.Rejections < 3) SalaryNegotiations.Record(p, date, salary, quote, "거절", bonus, RenewalOfferValue(p, salary, bonus, terms));
                 return CounterOffer(p, RenewalQuote(p, negotiation));
             }
             if (p.IsForeignPlayer && !_finance.TrySpend(bonus, date, BudgetCategory.Recruitment, "외국인 재계약금 · " + p.Name))
                 return "계약금을 즉시 지급할 현금이 부족합니다.";
-            SalaryNegotiations.Record(p, date, salary, quote, "합의", bonus);
+            SalaryNegotiations.Record(p, date, salary, quote, "합의", bonus, RenewalOfferValue(p, salary, bonus, terms));
             bool wasUnsigned = p.ContractYears <= 0;
             FinishRenewal(p, salary, date, bonus);
             if(terms!=null) { ContractRules.Apply(p,terms,season,1,0f); History.Last().Detail += " · " + ContractRules.TermsText(terms); }
@@ -638,3 +654,4 @@ namespace BaseballDynasty
         }
     }
 }
+

@@ -331,11 +331,41 @@ namespace BaseballDynasty
             }
             return count;
         }
-        private static bool JerseyMerit(CareerTotals t)
+        public const int JerseyMinimumSeasons = 8;
+        public const string JerseyCriteria = "해당 구단 유효 8시즌 이상 + 타자 1,200안타 또는 200홈런 / 투수 100승, 180세이브, 200홀드, 세이브+홀드 250개 또는 1,100탈삼진 중 하나";
+        // At least a meaningful amount of regular-season work must have been played
+        // FOR THIS CLUB; a single late-season appearance no longer earns a season.
+        public static bool JerseyMeaningful(ClubSeasonSplit split) =>
+            split != null && (split.Batting.PA >= 250 || split.Pitching.Outs >= 240 || split.PitchingGames >= 30);
+
+        public static int JerseySeasons(LeagueSimulation league, PlayerData player, int clubId)
         {
-            if (t.Seasons < 5) return false;
-            return t.Player.IsPitcher ? t.Pitching.W >= 60 || t.Pitching.Saves >= 100 || t.Pitching.K >= 600 :
-                t.Batting.H >= 600 || t.Batting.HR >= 100;
+            int seasons = 0;
+            foreach (var season in league.Seasons)
+            {
+                var r = season.Record(player);
+                if (r?.ClubSplits != null && r.ClubSplits.TryGetValue(clubId, out var split) && JerseyMeaningful(split))
+                    seasons++;
+            }
+            return seasons;
+        }
+        public static bool JerseyMerit(CareerTotals t)
+        {
+            if (t.Seasons < JerseyMinimumSeasons) return false;
+            return t.Player.IsPitcher
+                ? t.Pitching.W >= 100 || t.Pitching.Saves >= 180 || t.Pitching.Holds >= 200 ||
+                    t.Pitching.Saves + t.Pitching.Holds >= 250 || t.Pitching.K >= 1100
+                : t.Batting.H >= 1200 || t.Batting.HR >= 200;
+        }
+        public static string JerseyProgress(LeagueSimulation league, PlayerData p, int clubId)
+        {
+            var totals = Totals(league, p, clubId);
+            string stats = p.IsPitcher
+                ? totals.Pitching.W + "/100승 · " + totals.Pitching.Saves + "/180SV · " +
+                    totals.Pitching.Holds + "/200HLD · SV+HLD " + (totals.Pitching.Holds + totals.Pitching.Saves) +
+                    "/250 · " + totals.Pitching.K + "/1,100K"
+                : totals.Batting.H + "/1,200안타 · " + totals.Batting.HR + "/200홈런";
+            return "구단 유효 시즌 " + JerseySeasons(league, p, clubId) + "/" + JerseyMinimumSeasons + " · " + stats;
         }
         public string JerseyProblem(PlayerData p, int clubId, LeagueSimulation league, out int number)
         {
@@ -345,7 +375,9 @@ namespace BaseballDynasty
             if (clubId < 0 || clubId >= league.Clubs.Count) return "구단 정보가 없습니다.";
             if (JerseyHonors.Any(h => h.Player == p && h.ClubId == clubId)) return "이미 이 구단의 영구결번입니다.";
             var totals = Totals(league, p, clubId);
-            if (!JerseyMerit(totals)) return "구단 5시즌 + 타자 600안타/100HR 또는 투수 60승/100SV/600K 기준 미달";
+            if (totals.Seasons < JerseyMinimumSeasons) return "해당 구단 8시즌 기준 미달";
+            if (!JerseyMerit(totals)) return "해당 구단 통산 레전드 기록 기준 미달";
+            if (JerseySeasons(league, p, clubId) < JerseyMinimumSeasons) return "구단 유효 8시즌 기준 미달";
             number = retired.LastClubId == clubId && retired.LastJerseyNumber > 0 ? retired.LastJerseyNumber : totals.LastJerseyNumber;
             if (number < 1 || number > 99) return "이 구단에서 사용한 과거 등번호 기록이 없습니다.";
             if (!league.Clubs[clubId].Roster.CanRetireNumber(number)) return "해당 등번호는 사용 중이거나 이미 영구결번입니다.";
@@ -405,3 +437,4 @@ namespace BaseballDynasty
         }
     }
 }
+
