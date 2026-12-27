@@ -153,6 +153,53 @@ namespace BaseballDynasty
             return null;
         }
 
+        // Derived from settled monthly reports only; no new saved fields, cash changes,
+        // or forecast values. Month=0 identifies the transient annual aggregate.
+        public MonthlyFinanceReport GetAnnualReport(int year, out int settledMonths)
+        {
+            var total = new MonthlyFinanceReport { Year = year, Month = 0 };
+            settledMonths = 0;
+            int lastMonth = 0;
+            var seen = new HashSet<int>();
+            foreach (var r in Reports)
+            {
+                if (r.Year != year || r.Month < 1 || r.Month > 12 || !seen.Add(r.Month)) continue;
+                settledMonths++;
+                total.TicketRevenueEok += r.TicketRevenueEok;
+                total.BroadcastingRevenueEok += r.BroadcastingRevenueEok;
+                total.SponsorshipRevenueEok += r.SponsorshipRevenueEok;
+                total.MerchandiseRevenueEok += r.MerchandiseRevenueEok;
+                total.SponsorFixedRevenueEok += r.SponsorFixedRevenueEok;
+                total.SponsorBonusRevenueEok += r.SponsorBonusRevenueEok;
+                total.PlayerPayrollExpenseEok += r.PlayerPayrollExpenseEok;
+                total.FrontOfficeExpenseEok += r.FrontOfficeExpenseEok;
+                total.FacilityExpenseEok += r.FacilityExpenseEok;
+                total.MarketingExpenseEok += r.MarketingExpenseEok;
+                total.TravelExpenseEok += r.TravelExpenseEok;
+                total.CampaignExpenseEok += r.CampaignExpenseEok;
+                total.MatchdayExpenseEok += r.MatchdayExpenseEok;
+                total.FacilityCapitalInvestmentEok += r.FacilityCapitalInvestmentEok;
+                total.TotalRevenueEok += r.TotalRevenueEok;
+                total.TotalExpenseEok += r.TotalExpenseEok;
+                total.NetIncomeEok += r.NetIncomeEok;
+                total.HomeGames += r.HomeGames;
+                total.AwayGames += r.AwayGames;
+                total.Attendance += r.Attendance;
+                total.Sellouts += r.Sellouts;
+                // A balance is a snapshot, never a sum of monthly balances.
+                if (r.Month > lastMonth)
+                {
+                    lastMonth = r.Month;
+                    total.CashAfterEok = r.CashAfterEok;
+                    total.FansEnd = r.FansEnd;
+                    total.PopularityEnd = r.PopularityEnd;
+                    total.LoyaltyEnd = r.LoyaltyEnd;
+                }
+            }
+            total.AverageAttendance = total.HomeGames > 0 ? (int)Math.Round((double)total.Attendance / total.HomeGames) : 0;
+            return settledMonths == 0 ? null : total;
+        }
+
         public float GetYearNetIncome(int year)
         {
             float total = 0f;

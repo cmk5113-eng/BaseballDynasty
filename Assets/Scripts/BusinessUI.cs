@@ -241,43 +241,117 @@ namespace BaseballDynasty
 
         private void OpenFinanceHistory()
         {
-            var dialog = RosterDialog("FinanceHistory", 0.09f, 0.09f);
-            TradeLabel(dialog.transform, "월별 재무 결산", 34, _white, 0.035f, 0.88f, 0.965f, 0.98f, true);
-            TradeLabel(dialog.transform, "결산 월을 선택하면 수익·비용의 세부 내역을 확인할 수 있습니다.", 20, _muted, 0.035f, 0.80f, 0.965f, 0.88f);
-            string[] headers = { "결산 월", "수익", "비용", "영업손익", "시설 투자", "입장수익", "결산 현금" };
-            float[] bounds = { 0f, .17f, .31f, .45f, .59f, .72f, .85f, 1f };
-            var header = RuntimeUI.Panel(dialog.transform, "FinanceHeader", _panel2, new Vector2(0.035f, 0.73f), new Vector2(0.965f, 0.79f), Vector2.zero, Vector2.zero);
-            LeagueColumns(header.transform, headers, bounds, true);
-            var reports = _session.Finance.Reports.OrderByDescending(r => r.Year).ThenByDescending(r => r.Month).ToList();
-            var content = RuntimeUI.ScrollArea(dialog.transform, "FinanceRows", new Vector2(0.035f, 0.13f), new Vector2(0.965f, 0.72f),
-                Vector2.zero, Vector2.zero, Mathf.Max(400f, reports.Count * 59f));
-            if (reports.Count == 0) TradeLabel(content, "아직 결산된 월이 없습니다.", 24, _muted, 0.025f, 0.8f, 0.95f, 0.98f);
-            for (int i = 0; i < reports.Count; i++)
+            int year=Math.Min(_session.Calendar.CurrentDate.Year,DynastyEnding.LastYear);
+            ShowIncomeStatementHistory(false,year);
+        }
+
+        private void ShowIncomeStatementHistory(bool annual,int year)
+        {
+            var finance=_session.Finance;
+            var now=_session.Calendar.CurrentDate;
+            int currentYear=Math.Min(now.Year,DynastyEnding.LastYear);
+            var years=finance.Reports.Select(r=>r.Year).Concat(new[]{currentYear}).Distinct().OrderBy(y=>y).ToList();
+            if(!years.Contains(year))year=years.Last();
+            int index=years.IndexOf(year);
+            var dialog=RosterDialog("FinanceHistory",.065f,.055f);
+            TradeLabel(dialog.transform,"손익계산서",36,_white,.035f,.90f,.55f,.98f,true);
+            RuntimeUI.Button(dialog.transform,"월별",!annual?_session.ClubColor:_panel2,_white,new Vector2(.59f,.91f),new Vector2(.765f,.98f),
+                Vector2.zero,Vector2.zero,()=>ShowIncomeStatementHistory(false,year));
+            RuntimeUI.Button(dialog.transform,"연별",annual?_session.ClubColor:_panel2,_white,new Vector2(.78f,.91f),new Vector2(.965f,.98f),
+                Vector2.zero,Vector2.zero,()=>ShowIncomeStatementHistory(true,year));
+            TradeLabel(dialog.transform,"실제 월간 결산 기준 · 행을 선택하면 항목별 수익·비용과 별도 현금 흐름을 확인",21,_muted,.035f,.835f,.965f,.90f);
+            if(!annual)
             {
-                var report = reports[i]; var row = LeagueRow(content, i, report.NetIncomeEok >= 0, () => ShowFinanceDetail(report));
-                LeagueColumns(row.transform, new[] { report.MonthLabel, Money2(report.TotalRevenueEok), Money2(report.TotalExpenseEok), FormatSignedMoney(report.NetIncomeEok),
-                    Money2(report.FacilityCapitalInvestmentEok), Money2(report.TicketRevenueEok), Money2(report.CashAfterEok) }, bounds);
+                var prev=RuntimeUI.Button(dialog.transform,"◀ 이전 연도",_panel2,_white,new Vector2(.035f,.755f),new Vector2(.22f,.825f),
+                    Vector2.zero,Vector2.zero,()=>ShowIncomeStatementHistory(false,years[index-1]));
+                var next=RuntimeUI.Button(dialog.transform,"다음 연도 ▶",_panel2,_white,new Vector2(.42f,.755f),new Vector2(.605f,.825f),
+                    Vector2.zero,Vector2.zero,()=>ShowIncomeStatementHistory(false,years[index+1]));
+                prev.interactable=index>0;next.interactable=index+1<years.Count;
+                TradeLabel(dialog.transform,year+"년",25,_white,.245f,.755f,.405f,.825f,true);
+                var ytd=finance.GetAnnualReport(year,out int settled);
+                if(ytd!=null)
+                    RuntimeUI.Button(dialog.transform,"연간 누계 "+StatementSigned(ytd.NetIncomeEok),_session.ClubColor,_white,new Vector2(.62f,.755f),new Vector2(.965f,.825f),
+                        Vector2.zero,Vector2.zero,()=>ShowIncomeStatementDetail(ytd,true,settled,()=>ShowIncomeStatementHistory(false,year)));
+                else TradeLabel(dialog.transform,"아직 결산 내역 없음",20,_muted,.62f,.755f,.965f,.825f);
             }
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(0.82f, 0.035f), new Vector2(0.965f, 0.11f), Vector2.zero, Vector2.zero, CloseModal);
+            else TradeLabel(dialog.transform,"연도별 결산 누계 · 12개월 미만은 해당 연도의 부분 실적",23,_white,.035f,.755f,.965f,.825f,true);
+
+            string[] headers={annual?"연도":"월","결산 상태","영업수익","영업비용","영업손익","시설 투자","결산 현금"};
+            float[] bounds={0f,.14f,.28f,.42f,.56f,.71f,.845f,1f};
+            var header=RuntimeUI.Panel(dialog.transform,"FinanceHeader",_panel2,new Vector2(.035f,.68f),new Vector2(.965f,.74f),Vector2.zero,Vector2.zero);
+            LeagueColumns(header.transform,headers,bounds,true);
+            int count=annual?years.Count:12;
+            var content=RuntimeUI.ScrollArea(dialog.transform,"FinanceRows",new Vector2(.035f,.13f),new Vector2(.965f,.67f),
+                Vector2.zero,Vector2.zero,Mathf.Max(400f,count*59f));
+            for(int i=0;i<count;i++)
+            {
+                int rowYear=annual?years[years.Count-1-i]:year;
+                int month=annual?0:i+1;
+                int settledMonths=0;
+                var r=annual?finance.GetAnnualReport(rowYear,out settledMonths):finance.GetReport(rowYear,month);
+                string period=annual?rowYear+"년":month+"월";
+                string status=annual?settledMonths+"/12개월":
+                    r!=null?"결산":new DateTime(rowYear,month,1)>now?"예정":rowYear==now.Year&&month==now.Month?"미결산":"기록 없음";
+                Action detail=r==null?null:(Action)(()=>ShowIncomeStatementDetail(r,annual,annual?settledMonths:1,()=>ShowIncomeStatementHistory(annual,year)));
+                var row=LeagueRow(content,i,false,detail);
+                LeagueColumns(row.transform,new[]{period,status,r==null?"-":Money2(r.TotalRevenueEok),r==null?"-":Money2(r.TotalExpenseEok),
+                    r==null?"-":StatementSigned(r.NetIncomeEok),r==null?"-":Money2(r.FacilityCapitalInvestmentEok),r==null?"-":Money2(r.CashAfterEok)},bounds,false,
+                    r==null?_muted:r.NetIncomeEok>=0?_green:_white);
+            }
+            TradeLabel(dialog.transform,"시설 투자는 자본지출 · 영업손익과 별도",19,_muted,.035f,.025f,.76f,.10f);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.10f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
         private static string Money2(float v) => v.ToString("0.00") + "억";
+        private static string StatementSigned(float v) => v.ToString("+0.00;-0.00;0.00")+"억";
 
         private void ShowFinanceDetail(MonthlyFinanceReport r)
+            =>ShowIncomeStatementDetail(r,false,1,()=>ShowIncomeStatementHistory(false,r.Year));
+
+        private void ShowIncomeStatementDetail(MonthlyFinanceReport r,bool annual,int settledMonths,Action back)
         {
-            ShowModal(r.MonthLabel + " 결산",
-                "[수익] " + Money2(r.TotalRevenueEok) +
-                "\n입장 " + Money2(r.TicketRevenueEok) + " / 상품 " + Money2(r.MerchandiseRevenueEok) +
-                "\n중계 " + Money2(r.BroadcastingRevenueEok) + " / 스폰서 " + Money2(r.SponsorshipRevenueEok) +
-                "\n(고정 " + Money2(r.SponsorFixedRevenueEok) + " / 보너스 " + Money2(r.SponsorBonusRevenueEok) + ")" +
-                "\n\n[비용] " + Money2(r.TotalExpenseEok) +
-                "\n선수 급여 " + Money2(r.PlayerPayrollExpenseEok) + " / 프런트 " + Money2(r.FrontOfficeExpenseEok) +
-                "\n시설 " + Money2(r.FacilityExpenseEok) + " / 홈경기 운영 " + Money2(r.MatchdayExpenseEok) +
-                "\n마케팅 " + Money2(r.MarketingExpenseEok) + " / 캠페인 " + Money2(r.CampaignExpenseEok) + " / 이동 " + Money2(r.TravelExpenseEok) +
-                "\n\n[홈경기] " + r.HomeGames + "경기 / " + r.Attendance.ToString("N0") + "명 / 매진 " + r.Sellouts + "회" +
-                "\n[시설 자본지출] " + Money2(r.FacilityCapitalInvestmentEok) + " (착공 시 지급, 영업비용 제외)" +
-                "\n[영업손익] " + FormatSignedMoney(r.NetIncomeEok) + " / 결산 현금 " + Money2(r.CashAfterEok), "닫기");
+            var dialog=RosterDialog("IncomeStatement",.075f,.045f);
+            string period=annual?r.Year+"년":r.MonthLabel;
+            string coverage=annual?"결산된 "+settledMonths+"/12개월 합계"+(settledMonths<12?" (부분 실적)":""):"확정 월간 결산";
+            TradeLabel(dialog.transform,period+" 손익계산서",36,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,coverage+" · 단위: 억 원",22,_muted,.035f,.84f,.965f,.90f);
+            AddMetricCard(dialog.transform,"영업수익",Money2(r.TotalRevenueEok),"경기·중계·스폰서·상품",.035f,.71f,.33f,.83f);
+            AddMetricCard(dialog.transform,"영업비용",Money2(r.TotalExpenseEok),"인건비 및 구단 운영비",.345f,.71f,.64f,.83f);
+            AddMetricCard(dialog.transform,"영업손익",StatementSigned(r.NetIncomeEok),
+                r.TotalRevenueEok>0f?"영업이익률 "+(r.NetIncomeEok/r.TotalRevenueEok*100f).ToString("0.0")+"%":"매출 없음",.655f,.71f,.965f,.83f);
+
+            var revenue=RuntimeUI.Panel(dialog.transform,"StatementRevenue",_panel,new Vector2(.035f,.29f),new Vector2(.49f,.69f),Vector2.zero,Vector2.zero);
+            var expense=RuntimeUI.Panel(dialog.transform,"StatementExpense",_panel,new Vector2(.505f,.29f),new Vector2(.965f,.69f),Vector2.zero,Vector2.zero);
+            TradeLabel(revenue.transform,"영업수익 내역",25,_white,.06f,.86f,.94f,.98f,true);
+            AddInfoLine(revenue.transform,"입장 수익",Money2(r.TicketRevenueEok),.77f);
+            AddInfoLine(revenue.transform,"중계 수익",Money2(r.BroadcastingRevenueEok),.66f);
+            AddInfoLine(revenue.transform,"스폰서 수익",Money2(r.SponsorshipRevenueEok),.55f);
+            AddInfoLine(revenue.transform,"  고정 계약",Money2(r.SponsorFixedRevenueEok),.44f);
+            AddInfoLine(revenue.transform,"  성과 보너스",Money2(r.SponsorBonusRevenueEok),.33f);
+            AddInfoLine(revenue.transform,"상품 수익",Money2(r.MerchandiseRevenueEok),.22f);
+            AddInfoLine(revenue.transform,"합계",Money2(r.TotalRevenueEok),.11f);
+            TradeLabel(expense.transform,"영업비용 내역",25,_white,.06f,.86f,.94f,.98f,true);
+            AddInfoLine(expense.transform,"선수 급여",Money2(r.PlayerPayrollExpenseEok),.77f);
+            AddInfoLine(expense.transform,"직원·프런트",Money2(r.FrontOfficeExpenseEok),.66f);
+            AddInfoLine(expense.transform,"시설 유지비",Money2(r.FacilityExpenseEok),.55f);
+            AddInfoLine(expense.transform,"마케팅",Money2(r.MarketingExpenseEok),.44f);
+            AddInfoLine(expense.transform,"캠페인 비용",Money2(r.CampaignExpenseEok),.33f);
+            AddInfoLine(expense.transform,"홈경기 운영비",Money2(r.MatchdayExpenseEok),.22f);
+            AddInfoLine(expense.transform,"이동·원정비",Money2(r.TravelExpenseEok),.11f);
+
+            // Match the period exactly: annual YTD must not include a still-open month.
+            var closed=new HashSet<int>(_session.Finance.Reports.Where(x=>x.Year==r.Year).Select(x=>x.Month));
+            bool InPeriod(DateTime d)=>d.Year==r.Year&&(annual?closed.Contains(d.Month):d.Month==r.Month);
+            float support=_session.Board.Contributions.Where(c=>InPeriod(c.Date)).Sum(c=>c.AmountEok);
+            float direct=_session.Finance.Budget.Payments.Where(p=>InPeriod(p.Date)).Sum(p=>p.AmountEok);
+            float overseas=_session.Overseas.Cases.Where(c=>c.OriginClubId==0&&c.Accepted!=null&&InPeriod(c.Resolved)).Sum(c=>c.FeeEok);
+            TradeLabel(dialog.transform,"별도 현금 흐름 (영업손익 제외)",23,_white,.035f,.23f,.965f,.28f,true);
+            TradeLabel(dialog.transform,"시설 자본지출 "+Money2(r.FacilityCapitalInvestmentEok)+"  /  모기업 자본지원 "+Money2(support)+
+                "  /  기록된 직접 지출 "+Money2(direct)+"  /  해외 이적료 "+Money2(overseas),20,_muted,.035f,.165f,.965f,.23f);
+            TradeLabel(dialog.transform,"결산 후 현금 "+Money2(r.CashAfterEok)+" · 마지막 결산 시점 잔액 (미기록 거래는 집계되지 않음)",20,_muted,.035f,.105f,.965f,.16f);
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
+
     }
 }
 

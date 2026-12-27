@@ -96,7 +96,7 @@ namespace BaseballDynasty
             var rows = payments.Concat(facilities).Concat(transfers).OrderByDescending(p => p.Date).ToList();
             var dialog = RosterDialog("BudgetHistory", .10f, .07f);
             TradeLabel(dialog.transform, year + "년 직접 지출·예산 이체", 34, _white, .035f, .91f, .965f, .985f, true);
-            TradeLabel(dialog.transform, "월별 운영비는 재무 월별 상세에서 확인합니다. 이체는 실제 지출이 아닙니다.", 21, _muted, .035f, .83f, .965f, .91f);
+            TradeLabel(dialog.transform, "월별·연별 운영비는 재무 손익계산서에서 확인합니다. 이체는 실제 지출이 아닙니다.", 21, _muted, .035f, .83f, .965f, .91f);
             float[] bounds = { 0f, .18f, .78f, 1f };
             var content = CareerTable(dialog.transform, new[] { "일자", "내용", "금액" }, bounds, rows.Count, .81f);
             for (int i = 0; i < rows.Count; i++)

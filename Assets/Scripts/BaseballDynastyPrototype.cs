@@ -905,7 +905,7 @@ namespace BaseballDynasty
                 new Vector2(0.485f, 0.89f), new Vector2(0.64f, 0.96f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
             RuntimeUI.Button(main.transform, "사업 센터", _session.ClubColor, _white,
                 new Vector2(0.65f, 0.89f), new Vector2(0.80f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
-            RuntimeUI.Button(main.transform, "월별 상세", _panel2, _white,
+            RuntimeUI.Button(main.transform, "손익계산서", _panel2, _white,
                 new Vector2(0.81f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenFinanceHistory);
 
             float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
