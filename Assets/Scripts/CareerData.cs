@@ -176,7 +176,24 @@ namespace BaseballDynasty
         public LegendSuccessionData Successions = new();
 
         public static IEnumerable<PlayerData> KnownPlayers(LeagueSimulation league) =>
-            league.Seasons.Concat(league.Futures.Seasons).SelectMany(s => s.Players.Keys).Distinct();
+            league.Seasons.Concat(league.Futures.Seasons).SelectMany(s => s.Players.Keys)
+                .Concat(league.Futures.Seasons.SelectMany(s => s.SangmuPlayers.Keys)).Distinct();
+
+        public static IEnumerable<SeasonPlayerRecord> SeasonRecords(LeagueSeason season, PlayerData player, bool futures)
+        {
+            var regular = season.Record(player);
+            var sangmu = futures ? season.SangmuRecord(player) : null;
+            if (regular == null || sangmu == null)
+            {
+                if (regular != null) yield return regular;
+                if (sangmu != null) yield return sangmu;
+                yield break;
+            }
+            DateTime LastDate(SeasonPlayerRecord r) =>
+                r.ClubSplits != null && r.ClubSplits.TryGetValue(r.LastClubId, out var split) ? split.LastGameDate : default;
+            if (LastDate(regular) > LastDate(sangmu)) { yield return sangmu; yield return regular; }
+            else { yield return regular; yield return sangmu; }
+        }
 
         public static CareerTotals Totals(LeagueSimulation league, PlayerData player, int? clubId = null, bool futures = false)
         {
@@ -185,28 +202,32 @@ namespace BaseballDynasty
             var seasons = futures ? league.Futures.Seasons : league.Seasons;
             foreach (var season in seasons)
             {
-                var record = season.Record(player);
-                if (record == null) continue;
-                if (clubId.HasValue)
+                bool counted = false;
+                foreach (var record in SeasonRecords(season, player, futures))
                 {
-                    if (record.ClubSplits == null || !record.ClubSplits.TryGetValue(clubId.Value, out var split)) continue;
-                    result.Batting.Add(split.Batting); result.Pitching.Add(split.Pitching);
-                    result.BattingGames += split.BattingGames; result.PitchingGames += split.PitchingGames;
-                    result.LastClubId = split.ClubId; result.LastGameDate = split.LastGameDate;
-                    if (split.LastJerseyNumber > 0) result.LastJerseyNumber = split.LastJerseyNumber;
-                }
-                else
-                {
-                    result.Batting.Add(record.Batting); result.Pitching.Add(record.Pitching);
-                    result.BattingGames += record.BattingGames; result.PitchingGames += record.PitchingGames;
-                    if (result.LastClubId != record.LastClubId) result.LastJerseyNumber = 0;
-                    result.LastClubId = record.LastClubId;
-                    if (record.ClubSplits != null && record.ClubSplits.TryGetValue(record.LastClubId, out var split))
+                    if (clubId.HasValue)
                     {
-                        result.LastGameDate = split.LastGameDate;
+                        if (record.ClubSplits == null || !record.ClubSplits.TryGetValue(clubId.Value, out var split)) continue;
+                        result.Batting.Add(split.Batting); result.Pitching.Add(split.Pitching);
+                        result.BattingGames += split.BattingGames; result.PitchingGames += split.PitchingGames;
+                        result.LastClubId = split.ClubId; result.LastGameDate = split.LastGameDate;
                         if (split.LastJerseyNumber > 0) result.LastJerseyNumber = split.LastJerseyNumber;
                     }
+                    else
+                    {
+                        result.Batting.Add(record.Batting); result.Pitching.Add(record.Pitching);
+                        result.BattingGames += record.BattingGames; result.PitchingGames += record.PitchingGames;
+                        if (result.LastClubId != record.LastClubId) result.LastJerseyNumber = 0;
+                        result.LastClubId = record.LastClubId;
+                        if (record.ClubSplits != null && record.ClubSplits.TryGetValue(record.LastClubId, out var split))
+                        {
+                            result.LastGameDate = split.LastGameDate;
+                            if (split.LastJerseyNumber > 0) result.LastJerseyNumber = split.LastJerseyNumber;
+                        }
+                    }
+                    counted = true;
                 }
+                if (!counted) continue;
                 if (result.Seasons++ == 0) result.FirstYear = season.Year;
                 result.LastYear = season.Year;
                 if (!futures)

@@ -163,6 +163,9 @@ namespace BaseballDynasty
         public readonly List<BallGame> Schedule;
         public readonly List<ClubStanding> Standings;
         public readonly Dictionary<PlayerData, SeasonPlayerRecord> Players = new();
+        // 상무 개인 퓨처스 성적은 10개 구단의 순위/경기 기록과 분리한다.
+        public Dictionary<PlayerData, SeasonPlayerRecord> SangmuPlayers = new();
+        public SeasonPlayerRecord SangmuRecord(PlayerData player) => SangmuPlayers.TryGetValue(player, out var record) ? record : null;
         public int GamesPlayed { get; private set; }
         public bool Complete => GamesPlayed == Schedule.Count;
         public PostseasonBracket Postseason { get; internal set; }
@@ -381,6 +384,7 @@ namespace BaseballDynasty
                     if (game.IsFutures)
                     {
                         Futures.ApplyResult(game);
+                        Futures.RecordSangmuDay(game.Date, Injuries);
                         report.FuturesGames++;
                         if (game.Involves(0))
                         {

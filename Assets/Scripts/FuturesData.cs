@@ -8,6 +8,10 @@ namespace BaseballDynasty
     public sealed class FuturesLeague
     {
         public const int GamesPerTeam = 110;
+        private const int ScheduleDays = 130;
+        // Not a runtime club index: only used by isolated Sangmu career splits.
+        public const int SangmuClubId = -2;
+        private DateTime _lastSangmuDay;
         private static readonly int[] North = { 0, 3, 6, 8, 9 };
         private static readonly int[] South = { 1, 2, 4, 5, 7 };
         public static int Division(int originalIndex) => North.Contains(originalIndex) ? 0 : 1;
@@ -38,7 +42,7 @@ namespace BaseballDynasty
         internal static List<BallGame> BuildSchedule(int year, IReadOnlyList<LeagueClub> clubs)
         {
             // 동일 권역 20차전, 교류전 6차전. 각각 홈/원정 절반.
-            const int daysNeeded = 130;
+            const int daysNeeded = ScheduleDays;
             var eligible = new List<DateTime>();
             for (DateTime d = new DateTime(year, 3, 20); d <= new DateTime(year, 9, 20); d = d.AddDays(1))
                 if (d.DayOfWeek != DayOfWeek.Tuesday) eligible.Add(d);
@@ -113,6 +117,145 @@ namespace BaseballDynasty
                 AddAppearance(line.Player, new Appearance { Date = game.Date, Pitch = line });
                 line.Player.TrainingFatigue = Math.Min(100f, line.Player.TrainingFatigue + line.Pitches * 0.006f);
             }
+        }
+        // The 10-club schedule is unchanged. A lightweight individual game model
+        // records actual service-date opportunities, not fictional team standings.
+        // The same date may contain multiple farm games; process it only once.
+        public void RecordSangmuDay(DateTime date, InjuryData injuries = null)
+        {
+            date = date.Date;
+            if (date.Year != Current.Year || date < new DateTime(date.Year, 3, 20) ||
+                date > new DateTime(date.Year, 9, 20) || date <= _lastSangmuDay) return;
+            _lastSangmuDay = date;
+            // Take 110 of the ordinary league's 130 match dates, leaving the
+            // remaining dates as rest days for the independent military team.
+            int matchDay = 0, lastDay = -1, selected = -1;
+            foreach (var game in Current.Schedule)
+            {
+                int d = game.Date.DayOfYear;
+                if (d == lastDay) continue;
+                lastDay = d;
+                if (game.Date.Date == date) { selected = matchDay; break; }
+                matchDay++;
+            }
+            if (selected < 0 || (selected + 1) * GamesPerTeam / ScheduleDays == selected * GamesPerTeam / ScheduleDays) return;
+            foreach (var p in _clubs.SelectMany(c => RosterManagement.Players(c.Roster)).Distinct())
+            {
+                if (p.Retired || p.IsForeignPlayer || !p.MilitarySangmu || !MilitaryRules.IsServing(p, date) ||
+                    p.DraftEntrySeason > date.Year || PlayerLifeEvents.IsSuspended(p, date) ||
+                    (injuries != null && injuries.IsUnavailable(p, date))) continue;
+                var r = Current.SangmuRecord(p);
+                var rng = new GameRandom(unchecked(GameRandom.StableHash(p.Name) * 31 + p.MilitaryStart.Year * 137 + p.MilitaryStart.DayOfYear * 11 +
+                    date.Year * 7919 + date.DayOfYear * 101 + p.Growth * 17 + p.DraftOverall * 53 + p.JerseyNumber * 7));
+                float fatigue = Math.Max(0f, p.TrainingFatigue - 50f) / 100f;
+                if (p.IsPitcher)
+                {
+                    bool starter = p.PrimaryPosition == "SP";
+                    if (starter && r != null && (date - r.ClubSplit(SangmuClubId).LastGameDate).Days < 5) continue;
+                    if (rng.NextDouble() >= (starter ? .48 : .33) * (1 - fatigue * .45f)) continue;
+                    var line = SangmuPitch(p, rng, starter);
+                    r = r ?? NewSangmuRecord(p);
+                    r.PitchingGames++; r.Pitching.Add(line);
+                    r.ClubSplit(SangmuClubId).AddPitching(line, date, 0);
+                    AddAppearance(p, new Appearance { Date = date, Pitch = line });
+                    p.TrainingFatigue = Math.Min(100f, p.TrainingFatigue + line.Pitches * .006f);
+                }
+                else
+                {
+                    double chance = Clamp(.69 + (p.Contact * .5 + p.Power * .3 + p.Discipline * .2 - 60) * .004 - fatigue * .3, .42, .87);
+                    if (rng.NextDouble() >= chance) continue;
+                    var line = SangmuBat(p, rng);
+                    r = r ?? NewSangmuRecord(p);
+                    r.BattingGames++; r.Batting.Add(line);
+                    r.ClubSplit(SangmuClubId).AddBatting(line, date, 0);
+                    AddAppearance(p, new Appearance { Date = date, Bat = line });
+                    p.TrainingFatigue = Math.Min(100f, p.TrainingFatigue + line.PA * .055f);
+                }
+            }
+        }
+        private SeasonPlayerRecord NewSangmuRecord(PlayerData p)
+        {
+            var r = new SeasonPlayerRecord { Player = p, FirstAge = p.Age, FirstServiceSeasons = p.ServiceSeasons, LastClubId = SangmuClubId };
+            r.Batting.Player = p; r.Pitching.Player = p;
+            Current.SangmuPlayers.Add(p, r);
+            return r;
+        }
+        private static double Clamp(double value, double low, double high) => Math.Max(low, Math.Min(high, value));
+        private static BattingLine SangmuBat(PlayerData p, GameRandom rng)
+        {
+            var b = new BattingLine { Player = p, Position = p.PrimaryPosition };
+            double walk = Clamp(.08 + (p.Discipline - 60) * .0019, .025, .19);
+            double hit = Clamp(.27 + (p.Contact - 60) * .0032, .15, .42);
+            double homer = Clamp(.08 + (p.Power - 60) * .003, .015, .22); // per hit
+            double strikeout = Clamp(.22 - (p.Contact - 60) * .002, .08, .36);
+            int pa = rng.Next(3, 6);
+            for (int i = 0; i < pa; i++)
+            {
+                b.PA++;
+                if (rng.NextDouble() < walk) { b.BB++; if (rng.NextDouble() < .24) b.R++; continue; }
+                if (rng.NextDouble() < .008) { b.HBP++; if (rng.NextDouble() < .24) b.R++; continue; }
+                b.AB++;
+                if (rng.NextDouble() >= hit)
+                {
+                    if (rng.NextDouble() < strikeout / (1 - hit)) b.K++;
+                    continue;
+                }
+                b.H++;
+                double extra = rng.NextDouble();
+                if (extra < homer) { b.HR++; b.R++; b.RBI += 1 + (rng.NextDouble() < .38 ? 1 : 0) + (rng.NextDouble() < .12 ? 1 : 0); }
+                else
+                {
+                    if (extra < homer + .025 && p.Athleticism >= 60) b.Triples++;
+                    else if (extra < homer + .22) b.Doubles++;
+                    if (rng.NextDouble() < .33) b.R++;
+                    if (rng.NextDouble() < .32) b.RBI++;
+                    if (extra >= homer + .22 && rng.NextDouble() < Clamp((p.Athleticism - 45) * .0025, .005, .15))
+                    {
+                        if (rng.NextDouble() < .74) b.SB++; else b.CS++;
+                    }
+                }
+            }
+            return b;
+        }
+        private static PitchingLine SangmuPitch(PlayerData p, GameRandom rng, bool starter)
+        {
+            var a = new PitchingLine { Player = p, Starts = starter ? 1 : 0 };
+            int target = starter ? Math.Max(6, Math.Min(24, 12 + (p.Stamina - 55) / 7 + rng.Next(-5, 7))) : rng.Next(2, 7);
+            double walk = Clamp(.085 - (p.Control - 60) * .0016, .027, .17);
+            double hit = Clamp(.245 - (p.Stuff * .65 + p.Velocity * .35 - 60) * .0019, .15, .34);
+            double strikeout = Clamp(.28 + (p.Stuff * .7 + p.Velocity * .3 - 60) * .003, .12, .50); // per out
+            double homer = Clamp(.09 - (p.Stuff - 60) * .001, .035, .14); // per hit
+            for (int bf = 0; bf < 48 && a.Outs < target; bf++)
+            {
+                a.Pitches += rng.Next(3, 6);
+                double outcome = rng.NextDouble();
+                if (outcome < walk) a.BB++;
+                else if (outcome < walk + .008) a.HBP++;
+                else if (outcome < walk + .008 + hit)
+                {
+                    a.H++; if (rng.NextDouble() < homer) a.HR++;
+                }
+                else { a.Outs++; if (rng.NextDouble() < strikeout) a.K++; }
+            }
+            a.R = a.HR;
+            for (int i = 0; i < a.H + a.BB + a.HBP - a.HR; i++)
+                if (rng.NextDouble() < .24) a.R++;
+            a.ER = a.R;
+            if (starter)
+            {
+                double result = rng.NextDouble();
+                if (a.Outs >= 15 && result < Clamp(.45 - (a.ERA - 4) * .05, .12, .72)) a.W = 1;
+                else if (result > Clamp(.70 - (a.ERA - 4) * .05, .35, .90)) a.L = 1;
+            }
+            else
+            {
+                double result = rng.NextDouble();
+                if (p.PrimaryPosition == "CP" && a.Outs >= 3 && a.ER == 0 && result < .38) a.Saves = 1;
+                else if (a.ER == 0 && result < .24) a.Holds = 1;
+                else if (result < .07) a.W = 1;
+                else if (a.ER > 0 && result > .87) a.L = 1;
+            }
+            return a;
         }
         private IEnumerable<Appearance> Appearances(PlayerData p, DateTime from, DateTime through)
         {

@@ -20,7 +20,7 @@ namespace BaseballDynasty
             _hallReviewPage=0; _hallOwnOnly=false;
             ShowCareerCenter();
         }
-        private string CareerClub(int id) => id >= 0 && id < _session.League.Clubs.Count ? LeagueName(_session.League.Clubs[id]) : "미소속";
+        private string CareerClub(int id) => id == FuturesLeague.SangmuClubId ? "상무" : id >= 0 && id < _session.League.Clubs.Count ? LeagueName(_session.League.Clubs[id]) : "미소속";
         private void ShowCareerCenter()
         {
             var dialog = RosterDialog("CareerCenter", 0.08f, 0.06f);
@@ -385,7 +385,7 @@ namespace BaseballDynasty
             float careerWar = careerSeasons.Sum(x => new LeagueWarModel(x).War(x.Record(player)));
             var dialog = RosterDialog("PlayerCareer", 0.08f, 0.06f);
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.Career);
-            TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + " · 통산 ~WAR " + careerWar.ToString("0.00") +
+            TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + (futures ? " · 일반 2군 ~WAR " : " · 통산 ~WAR ") + careerWar.ToString("0.00") +
                 (player.LegacyFather != null ? " · 부친 " + player.LegacyFather.Name : player.LegacySon != null ? " · 아들 " + player.LegacySon.Name : ""), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
             TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / " + (away ? overseas.SearchClubLabel : "현역·미계약") : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
                 "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate) + "  ·  인기도 " + PlayerPopularity.Score(player).ToString("0.0") + " / 100 (최고 " + PlayerPopularity.Peak(player).ToString("0.0") + ")", 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
@@ -397,7 +397,7 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform, player.IsPitcher ? "통산 ERA / WHIP" : "통산 AVG / OPS",
                 player.IsPitcher ? (totals.Pitching.Outs == 0 ? "-" : totals.Pitching.ERA.ToString("0.00") + " / " + totals.Pitching.WHIP.ToString("0.00")) :
                 (totals.Batting.PA == 0 ? "-" : totals.Batting.AVG.ToString("0.000") + " / " + totals.Batting.OPS.ToString("0.000")),
-                futures ? "퓨처스 기록 별도 집계" : "MVP " + totals.MvpAwards + "회 / 신인상 " + totals.RookieAwards + "회", 0.725f, 0.70f, 0.965f, 0.84f);
+                futures ? "상무 포함 · 1군과 별도" : "MVP " + totals.MvpAwards + "회 / 신인상 " + totals.RookieAwards + "회", 0.725f, 0.70f, 0.965f, 0.84f);
 
             RuntimeUI.Button(dialog.transform, "1군 정규시즌", !futures ? _session.ClubColor : _panel2, _white,
                 new Vector2(0.035f, 0.63f), new Vector2(0.23f, 0.685f), Vector2.zero, Vector2.zero, () => ShowCareerPlayer(player, false, returnToList));
@@ -421,10 +421,10 @@ namespace BaseballDynasty
             var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
             foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
             {
-                var r = season.Record(player);
-                if (r == null) continue;
-                foreach (var split in r.ClubSplits.Values.OrderByDescending(x => x.LastGameDate))
-                    rows.Add((season.Year, r.FirstAge, split));
+                foreach (var row in CareerData.SeasonRecords(season, player, futures)
+                    .SelectMany(r => r.ClubSplits.Values.Select(split => (Age: r.FirstAge, Split: split)))
+                    .OrderByDescending(x => x.Split.LastGameDate))
+                    rows.Add((season.Year, row.Age, row.Split));
             }
             string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
                 new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };

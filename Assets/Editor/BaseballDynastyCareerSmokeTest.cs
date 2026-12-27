@@ -94,6 +94,57 @@ public static class BaseballDynastyCareerSmokeTest
         Check(s.Career.ReviewHallOfFame(league,DynastyEnding.EndDate)==0,"final review is idempotent");
     }
 
+    private static void VerifySangmuCareer()
+    {
+        var session = new GameSession();
+        var league = session.League;
+        var season = league.Futures.Current;
+        var start = new DateTime(season.Year, 3, 20);
+        var hitter = session.Roster.FirstTeam.First(p => !p.IsPitcher);
+        var pitcher = session.Roster.FirstTeam.First(p => p.IsPitcher);
+        var ordinary = session.Roster.FirstTeam.First(p => !p.IsPitcher && p != hitter);
+        foreach (var p in new[] { hitter, pitcher, ordinary })
+        {
+            p.MilitaryState = MilitaryDuty.Serving;
+            p.MilitarySangmu = p != ordinary;
+            p.IsForeignPlayer = false;
+            p.MilitaryStart = start.AddDays(7);
+            p.MilitaryReturn = start.AddDays(70);
+        }
+        // A player's ordinary minor league career before enlistment remains separate.
+        var game = season.Schedule.First(g => g.Involves(0));
+        (game.Home.Id == 0 ? game.HomeBatters : game.AwayBatters).Add(new BattingLine
+        { Player = hitter, Position = hitter.PrimaryPosition, PA = 4, AB = 4, H = 2 });
+        league.Futures.ApplyResult(game);
+        int games = season.GamesPlayed;
+        for (int day = 0; day < 85; day++) league.Futures.RecordSangmuDay(start.AddDays(day));
+        var bat = season.SangmuRecord(hitter); var arm = season.SangmuRecord(pitcher);
+        Check(bat != null && bat.BattingGames > 0 && arm != null && arm.PitchingGames > 0, "Sangmu batter and pitcher career");
+        Check(season.SangmuRecord(ordinary) == null && season.GamesPlayed == games && season.Record(pitcher) == null,
+            "ordinary service excluded; Sangmu cannot alter the standings or ordinary farm records");
+        var split = bat.ClubSplits[FuturesLeague.SangmuClubId];
+        Check(split.LastGameDate < hitter.MilitaryReturn && bat.BattingGames <= 63 && split.Batting.H == bat.Batting.H,
+            "Sangmu records restricted to service dates");
+        int appearances = bat.BattingGames;
+        league.Futures.RecordSangmuDay(start.AddDays(50));
+        Check(bat.BattingGames == appearances, "repeated or stale fixture date cannot double count");
+        var combined = CareerData.Totals(league, hitter, null, true);
+        Check(combined.Seasons == 1 && combined.BattingGames == appearances + 1 &&
+            combined.Batting.H == bat.Batting.H + 2 &&
+            CareerData.Totals(league, hitter, FuturesLeague.SangmuClubId, true).BattingGames == appearances &&
+            !CareerData.Totals(league, hitter).Played, "mixed club and Sangmu season is counted once; 1군 untouched");
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
+        var restoredHitter = restored.Roster.FirstTeam.First(p => p.Name == hitter.Name && p.JerseyNumber == hitter.JerseyNumber);
+        Check(CareerData.Totals(restored.League, restoredHitter, null, true).BattingGames == combined.BattingGames,
+            "Sangmu record and identity survive save/load");
+        restored.League.Futures.RecordSangmuDay(start.AddDays(50));
+        Check(restored.League.Futures.Current.SangmuRecord(restoredHitter).BattingGames == appearances,
+            "Sangmu date guard survives save/load");
+        var old = GameSaveStore.Decode(GameSaveStore.EncodeV46ForTest(session), 46);
+        Check(old.League.Futures.Current.SangmuPlayers.Count == 0 &&
+            old.League.Futures.Current.Players.Count == season.Players.Count, "v46 save migration preserves existing records");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {
@@ -175,6 +226,7 @@ public static class BaseballDynastyCareerSmokeTest
 
         VerifyHallReview();
         VerifyActiveHall();
+        VerifySangmuCareer();
         // The historical active induction marker uses the existing achievement field.
         var active=session.Roster.FirstTeam.First(p=>!p.Retired);
         session.Career.HallOfFame.Add(new HallInduction{Player=active,Date=session.Calendar.CurrentDate,Achievement=HallInduction.ActivePrefix+"테스트 업적"});
