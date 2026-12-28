@@ -162,15 +162,15 @@ namespace BaseballDynasty
                     // No hidden rank can be inferred by sorting draft prospects.
                     sorted = ByNumber(targets, t => t.Overseas!=null || _session.Draft.UncontractedProspect(t.Player)!=null ?
                         (double?)null : ScoutingStars.Get(_session, t.Player, quality).Potential, _searchDescending); break;
-                case 6: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null : _session.Draft.UncontractedProspect(t.Player)?.ObservationLevel ??
-                    _session.Scouting.Latest(t.Player)?.Depth ?? 0, _searchDescending); break;
+                case 6: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null :
+                    _session.Scouting.ObservationDepth(_session,t.Player), _searchDescending); break;
                 case 7: sorted = ByNumber(targets, t =>
                     {
                         if(t.Overseas!=null)return (double?)null;
                         var prospect=_session.Draft.UncontractedProspect(t.Player);
-                        string confidence=prospect==null?_session.Scouting.Latest(t.Player)?.Confidence:
+                        string confidence=prospect==null?_session.Scouting.Confidence(_session,t.Player,quality):
                             _session.Draft.Confidence(prospect,quality);
-                        return confidence=="높음"?3:confidence=="보통"?2:confidence=="낮음"?1:0;
+                        return confidence=="매우 높음"?4:confidence=="높음"?3:confidence=="보통"||confidence=="보통 이상"?2:confidence=="낮음"?1:0;
                     }, _searchDescending); break;
                 default: sorted = ByText(targets, t => t.Player.Name, _searchDescending); break;
             }

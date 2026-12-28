@@ -78,6 +78,12 @@ namespace BaseballDynasty
             // Check the draft market before any cached pre-update scout report.
             var draft=session.Draft.UncontractedProspect(p);
             if(draft!=null)return session.Draft.StarRating(draft,quality??ScoutingData.FieldEvaluation(session));
+            // Recruitment-market lists and profiles use the same estimate and
+            // observation progress, including observations carried over from old saves.
+            var tryout=session.Scouting.TryoutEvaluation(session.Tryouts.Candidates.FirstOrDefault(c=>c.Player==p));
+            if(tryout!=null)return session.Tryouts.StarRating(tryout,quality??ScoutingData.FieldEvaluation(session));
+            var foreign=session.Scouting.ForeignEvaluation(session.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==p));
+            if(foreign!=null)return session.ForeignMarket.StarRating(foreign,quality??ScoutingData.FieldEvaluation(session));
             var report = session.Scouting.Latest(p);
             if (report != null)
             {

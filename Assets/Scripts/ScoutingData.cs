@@ -91,6 +91,63 @@ namespace BaseballDynasty
             return Watchlist.Select(p => active.FirstOrDefault(t => t.Player == p) ??
                 new ScoutTarget { Player = p, Source = "시장 이탈 / 보관", Market = -1 });
         }
+        // The market candidate keeps its original observation progress and pricing.
+        // Old unified reports also count toward the two-observation cap, so a save
+        // made before the profile integration never charges for already-known info.
+        public int CandidateDepth(PlayerData p, int level) =>
+            Math.Max(0, Math.Min(2, Math.Max(level, Latest(p)?.Depth ?? 0)));
+
+        public TryoutCandidate TryoutEvaluation(TryoutCandidate c)
+        {
+            if (c == null) return null;
+            int depth = CandidateDepth(c.Player, c.ObservationLevel);
+            if (depth == c.ObservationLevel) return c;
+            return new TryoutCandidate { Player = c.Player, Source = c.Source, AskingSalaryEok = c.AskingSalaryEok,
+                ObservationLevel = depth, ScoutSeed = c.ScoutSeed };
+        }
+
+        public ForeignPlayerCandidate ForeignEvaluation(ForeignPlayerCandidate c)
+        {
+            if (c == null) return null;
+            int depth = CandidateDepth(c.Player, c.ObservationLevel);
+            if (depth == c.ObservationLevel) return c;
+            return new ForeignPlayerCandidate { Player = c.Player, SourceLeague = c.SourceLeague, IsAsianQuota = c.IsAsianQuota,
+                AskingTotalUsd = c.AskingTotalUsd, ObservationLevel = depth, ScoutSeed = c.ScoutSeed };
+        }
+
+        public int ObservationDepth(GameSession s, PlayerData p)
+        {
+            var draft = s.Draft.UncontractedProspect(p);
+            if (draft != null) return draft.ObservationLevel;
+            var tryout = TryoutEvaluation(s.Tryouts.Candidates.FirstOrDefault(c => c.Player == p));
+            if (tryout != null) return tryout.ObservationLevel;
+            var foreign = ForeignEvaluation(s.ForeignMarket.Candidates.FirstOrDefault(c => c.Player == p));
+            if (foreign != null) return foreign.ObservationLevel;
+            return Latest(p)?.Depth ?? 0;
+        }
+
+        public string Confidence(GameSession s, PlayerData p, int? quality = null)
+        {
+            int q = quality ?? FieldEvaluation(s);
+            var draft = s.Draft.UncontractedProspect(p);
+            if (draft != null) return s.Draft.Confidence(draft, q);
+            var tryout = TryoutEvaluation(s.Tryouts.Candidates.FirstOrDefault(c => c.Player == p));
+            if (tryout != null) return s.Tryouts.GetCandidateConfidence(tryout, q);
+            var foreign = ForeignEvaluation(s.ForeignMarket.Candidates.FirstOrDefault(c => c.Player == p));
+            if (foreign != null) return s.ForeignMarket.GetConfidence(foreign, q);
+            return Latest(p)?.Confidence ?? "기초";
+        }
+
+        public string ObservationLabel(GameSession s, PlayerData p)
+        {
+            if (s.Overseas.IsAway(p)) return "-";
+            if (s.Draft.UncontractedProspect(p) != null ||
+                s.Tryouts.Candidates.Any(c => c.Player == p) || s.ForeignMarket.Candidates.Any(c => c.Player == p))
+                return ObservationDepth(s, p) + "/2";
+            var report = Latest(p);
+            return report == null ? "-" : (s.Calendar.CurrentDate - report.Date).TotalDays >= RefreshDays ? "갱신 필요" : report.Depth + "/3";
+        }
+
         public static bool Matches(ScoutTarget t, string query) => string.IsNullOrWhiteSpace(query) ||
             (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source + " " + t.SearchTerms)
                 .IndexOf(query.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
@@ -103,6 +160,8 @@ namespace BaseballDynasty
         public float Price(GameSession s, PlayerData p)
         {
             if(s.Draft.UncontractedProspect(p)!=null)return s.Draft.ObservationPriceEok;
+            if(s.Tryouts.Candidates.Any(c=>c.Player==p))return .10f;
+            if(s.ForeignMarket.Candidates.Any(c=>c.Player==p))return .30f;
             float baseCost = .10f * NextDepth(p, s.Calendar.CurrentDate);
             return Math.Max(.01f, (float)Math.Round(baseCost * (1f - s.Facilities.ObservationDiscount(s.Calendar.CurrentDate)), 2));
         }
@@ -112,6 +171,14 @@ namespace BaseballDynasty
             var draft=s.Draft.UncontractedProspect(p);
             if(draft!=null)return s.Draft.ObservationProblem(draft);
             if (p == null || p.Retired || !ActiveTargets(s).Any(t => t.Player == p)) return "현재 관찰할 수 없는 선수입니다.";
+            var tryout=s.Tryouts.Candidates.FirstOrDefault(c=>c.Player==p);
+            var foreign=s.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==p);
+            if(tryout!=null||foreign!=null)
+            {
+                int depth=CandidateDepth(p,tryout!=null?tryout.ObservationLevel:foreign.ObservationLevel);
+                if(depth>=2)return "추가 관찰 완료 (2/2회)";
+                return s.Finance.CashEok+.0001f<Price(s,p)?"관찰 비용을 지출할 현금이 부족합니다.":null;
+            }
             var date = s.Calendar.CurrentDate;
             var last = Latest(p);
             if (last != null && (date - last.Date).TotalDays < (last.Depth >= 3 ? RefreshDays : 14))
@@ -132,6 +199,17 @@ namespace BaseballDynasty
             string reason = CanObserve(s, p);
             if (reason != null) return reason;
             var date = s.Calendar.CurrentDate;
+            var tryout=s.Tryouts.Candidates.FirstOrDefault(c=>c.Player==p);
+            var foreign=s.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==p);
+            if(tryout!=null||foreign!=null)
+            {
+                int depth=CandidateDepth(p,tryout!=null?tryout.ObservationLevel:foreign.ObservationLevel);
+                if(!s.Finance.TrySpend(Price(s,p),date,BudgetCategory.Recruitment,
+                    (tryout!=null?"트라이아웃":"외국인")+" 추가 관찰: "+p.Name))return "관찰 비용 지출 실패";
+                if(tryout!=null)tryout.ObservationLevel=depth+1;
+                else foreign.ObservationLevel=depth+1;
+                return null;
+            }
             var target = ActiveTargets(s).First(t => t.Player == p);
             var previous = Latest(p);
             int depth = NextDepth(p, date);

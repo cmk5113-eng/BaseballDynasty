@@ -72,47 +72,6 @@ namespace BaseballDynasty
                 new Vector2(0.77f, 0.025f), new Vector2(0.95f, 0.10f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowRoster));
         }
 
-        private void ShowPlayerTraining(PlayerData player, Action returnToList = null)
-        {
-            if (!_session.RosterManagement.Owns(player)) return;
-            var dialog = RosterDialog("PlayerTraining");
-            TradeLabel(dialog.transform, player.Name + " 육성 리포트", 35, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
-            TradeLabel(dialog.transform, player.PrimaryPosition + " / " + player.Age + "세  ·  팀 육성 방침: " +
-                RosterManagement.PolicyLabel(_session.RosterManagement.Policy), 24, _muted, 0.05f, 0.79f, 0.95f, 0.88f);
-            AddMetricCard(dialog.transform, "컨디션", RosterManagement.ConditionLabel(player), "일정 진행에 따라 변화", 0.05f, 0.62f, 0.33f, 0.77f);
-            AddMetricCard(dialog.transform, "최근 훈련", player.LatestTrainingReport, "수치 대신 정성 평가", 0.36f, 0.62f, 0.64f, 0.77f);
-            AddMetricCard(dialog.transform, "훈련 중점", RosterManagement.FocusLabel(player), "코치 훈련 배분", 0.67f, 0.62f, 0.95f, 0.77f);
-            TradeLabel(dialog.transform, player.GetVisibleSummary() + "\n" + player.GetScoutingComment() + "\n멘토: " + (TeamCulture.Mentoring(_session.Roster,player)?.Mentor.Name ?? "미지정"), 22, _muted, 0.05f, 0.40f, 0.95f, 0.60f);
-            TradeLabel(dialog.transform,"개인별 훈련 요청",25,_white,.05f,.31f,player.IsPitcher ? .50f : .34f,.39f,true);
-            if(!player.IsPitcher)
-                RuntimeUI.Button(dialog.transform,"수비 훈련",_session.ClubColor,_white,new Vector2(.36f,.31f),new Vector2(.60f,.395f),
-                    Vector2.zero,Vector2.zero,()=>ShowFieldingTraining(player,()=>ShowPlayerTraining(player,returnToList)));
-            SupportButton(dialog.transform,"특별 회복 / 훈련",.61f,.31f,.95f,.39f,()=>ShowPremiumIndividual(player,SupportService.Training,()=>LeavePremiumSupport(()=>ShowPlayerTraining(player,returnToList))));
-            var choices = RosterManagement.FocusOptions(player);
-            for (int i = 0; i < choices.Length; i++)
-            {
-                int focus = i;
-                float x = 0.05f + i * 0.184f;
-                var button = RuntimeUI.Button(dialog.transform, choices[i],
-                    player.TrainingFocus == i ? _session.ClubColor : _panel2, _white,
-                    new Vector2(x, 0.19f), new Vector2(x + 0.168f, 0.30f), Vector2.zero, Vector2.zero,
-                    () => { player.TrainingFocus = focus; AutoSaveReport(); ShowPlayerTraining(player, returnToList); });
-                button.GetComponentInChildren<Text>().fontSize = 22;
-            }
-            RuntimeUI.Button(dialog.transform, "훈련 강도·이력", _panel2, _white,
-                new Vector2(0.05f, 0.04f), new Vector2(0.42f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDevelopmentProgram(player,back:()=>ShowPlayerTraining(player,returnToList)));
-            var move = RuntimeUI.Button(dialog.transform, _session.Roster.FirstTeam.Contains(player) ? "강등 검토 요청" : "승격 검토 요청", _session.ClubColor, _white,
-                new Vector2(0.45f, 0.04f), new Vector2(0.73f, 0.13f), Vector2.zero, Vector2.zero, () =>
-                {
-                    string result = _session.RosterManagement.RequestPlayerMove(player, _session.Calendar.CurrentDate);
-                    ShowPlayerTraining(player, returnToList);
-                    ShowModal("감독 결정", result, "확인");
-                });
-            move.GetComponentInChildren<Text>().fontSize = 22;
-            RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, returnToList ?? (Action)(() => ShowPlayerDetail(player,tab:3)));
-        }
-
         private void ShowFieldingTraining(PlayerData p,Action back,string notice="")
         {
             var s=_session;var management=s.RosterManagement;

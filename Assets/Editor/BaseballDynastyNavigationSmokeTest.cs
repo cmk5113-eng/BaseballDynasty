@@ -27,6 +27,12 @@ public static class BaseballDynastyNavigationSmokeTest
         var profileTabs=(string[])typeof(BaseballDynastyApp).GetField("PlayerProfileTabs",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
         Check(profileTabs,new[]{"개요","능력","기록","훈련","메디컬","심리·관계","계약","병역","해외 진출","이력"});
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var app=typeof(BaseballDynastyApp);
+        if(app.GetMethod("ShowDevelopmentProgram",flags)==null||app.GetMethod("ShowPlayerDetail",flags)==null)
+            throw new InvalidOperationException("Unified profile or development programme missing");
+        foreach(var old in new[]{"ShowScoutingDetail","ShowTryoutCandidate","ShowForeignCandidate","ShowPlayerTraining"})
+            if(app.GetMethod(old,flags)!=null)throw new InvalidOperationException("Obsolete separate profile/report screen: "+old);
         Debug.Log("Baseball Dynasty navigation smoke test passed.");
     }
 

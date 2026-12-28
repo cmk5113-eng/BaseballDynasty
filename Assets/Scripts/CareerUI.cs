@@ -190,7 +190,7 @@ namespace BaseballDynasty
             {
                 var record = ordered[i]; var p = record.Player; var b = record.Batting; var a = record.Pitching;
                 string name = p.Name + (p.Retired ? " (은퇴)" : "");
-                var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowCareerPlayer(p, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
+                var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowPlayerDetail(p, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, pitching ?
                     new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W.ToString(), a.L.ToString(),
                         a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :

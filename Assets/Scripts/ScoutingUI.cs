@@ -133,13 +133,14 @@ namespace BaseballDynasty
                 }, _searchSort, _searchDescending);
             for (int i = 0; i < visible.Count; i++)
             {
-                var target = visible[i]; var p = target.Player; var report = data.Latest(p);
+                var target = visible[i]; var p = target.Player;
                 var prospect=s.Draft.UncontractedProspect(p);
-                var row = LeagueRow(content, i, data.IsWatched(p), () => ShowScoutingDetail(target));
+                Action profile=()=>ShowPlayerDetail(p,()=>RefreshPagePreservingScroll(ShowScoutingCenter));
+                var row = LeagueRow(content, i, data.IsWatched(p), profile);
                 LeagueColumns(row.transform, new[] { p.Name + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
                     "", "",
-                    target.Overseas!=null?"-":prospect!=null?prospect.ObservationLevel+"/2":report == null ? "-" : (date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "갱신 필요" : report.Depth + "/3",
-                    target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):report?.Confidence ?? "기초" }, bounds);
+                    data.ObservationLabel(s,p),
+                    target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):data.Confidence(s,p) }, bounds);
                 if (target.Overseas == null)
                 {
                     var rating = ScoutingStars.Get(s, p);
@@ -153,12 +154,12 @@ namespace BaseballDynasty
                 }
                 ScoutRowAction(row.transform, prospect!=null?"자료":"보기", bounds[8], bounds[9], () =>
                 {
-                    if(prospect!=null)ShowScoutingDetail(target);
+                    if(prospect!=null)profile();
                     else ShowCareerPlayer(p,false,CloseModal);
                 });
                 if (watchlist)
                 {
-                    if(prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                    if(target.Market==1&&prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
                     else TradeLabel(row.transform,"-",18,_muted,bounds[9]+.01f,0,bounds[10]-.01f,1);
                 }
             }
@@ -168,7 +169,7 @@ namespace BaseballDynasty
             var next = RuntimeUI.Button(dialog.transform, "다음", _panel2, _white, new Vector2(.19f, .025f), new Vector2(.335f, .09f), Vector2.zero, Vector2.zero,
                 () => { _scoutingPage++; ShowScoutingCenter(); });
             prev.interactable = _scoutingPage > 0; next.interactable = _scoutingPage + 1 < pages;
-            TradeLabel(dialog.transform, watchlist ? "트레이드 요청: 상대 선수 미리 선택" : "선수를 눌러 관찰 · 관심 등록 · 성적 분석", 19, _muted, .35f, .025f, .77f, .09f);
+            TradeLabel(dialog.transform, watchlist ? "관심 선수 프로필 · 상대 구단만 트레이드 가능" : "선수 프로필에서 관찰 · 관심 등록 · 성적 확인", 19, _muted, .35f, .025f, .77f, .09f);
             RuntimeUI.Button(dialog.transform, "홈", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .09f), Vector2.zero, Vector2.zero, ShowHome);
         }
         private void ScoutRowAction(Transform parent, string title, float left, float right, Action action)
@@ -179,58 +180,5 @@ namespace BaseballDynasty
             text.fontSize = 20; text.resizeTextForBestFit = true; text.resizeTextMinSize = 12; text.resizeTextMaxSize = 20;
         }
 
-        private void ShowScoutingDetail(ScoutTarget target, string notice = "")
-        {
-            var s = _session; var data = s.Scouting; var p = target.Player; var date = s.Calendar.CurrentDate;
-            if (target.Overseas != null)
-            {
-                ShowOverseasDetail(p,target.Overseas,()=>RefreshPagePreservingScroll(ShowScoutingCenter));
-                return;
-            }
-            var prospect=s.Draft.UncontractedProspect(p);
-            if(prospect!=null)
-            {
-                ShowDraftProspect(prospect,()=>RefreshPagePreservingScroll(ShowScoutingCenter),false);
-                return;
-            }
-            var report = data.Latest(p);
-            var dialog = RosterDialog("ScoutDetail", .10f, .065f);
-            TradeLabel(dialog.transform, p.Name + "  ·  " + p.PrimaryPosition + "  ·  " + p.Age + "세", 36, _white, .035f, .91f, .965f, .985f, true);
-            TradeLabel(dialog.transform, target.Source + " / " + p.HandednessLabel + "  ·  통합 보고서는 기존 시장 평가와 별도의 관찰 기록입니다.", 21, _muted, .035f, .85f, .965f, .91f);
-            var rating = ScoutingStars.Get(s, p);
-            StarCard(dialog.transform, "현재 기량 추정", rating.Current, "정확한 능력치 비공개", .035f, .70f, .32f, .84f);
-            StarCard(dialog.transform, "잠재력 추정", rating.Potential, "미래 성적 보장 아님", .355f, .70f, .64f, .84f);
-            AddMetricCard(dialog.transform, "평가 신뢰도", report?.Confidence ?? "미평가", report == null ? "관찰 필요" : "관찰 " + report.Depth + "/3", .675f, .70f, .965f, .84f);
-            string body = report == null ? "기초 추정치입니다. 추가 관찰로 신뢰도를 높일 수 있습니다." :
-                "보고일: " + report.Date.ToString("yyyy.MM.dd") + " / " + report.Source + " / " + report.Scout + " · " + report.Analyst
-                + ((date - report.Date).TotalDays >= ScoutingData.RefreshDays ? "  [갱신 필요]" : "")
-                + "\n" + report.Tools + "\n" + report.Traits;
-            TradeLabel(dialog.transform, body + "\n특수능력: " + p.SpecialSkillText, 23, _white, .035f, .47f, .965f, .69f);
-            string analysis = "[공개 경기 기록 · 현재 시즌]\n1군: " + ScoutingData.Performance(s.League.Current, p)
-                + "\n2군: " + ScoutingData.Performance(s.League.Futures.ForYear(date.Year), p)
-                + "\n백분위는 해당 리그 내 비교이며 높을수록 우수합니다. 1·2군 성적은 합산하지 않습니다.";
-            TradeLabel(dialog.transform, analysis, 21, _muted, .035f, .24f, .965f, .46f);
-            string reason = data.CanObserve(s, p);
-            TradeLabel(dialog.transform, string.IsNullOrEmpty(notice) ? (reason ?? "추가 관찰은 영입·스카우팅 예산에 기록됩니다.") : notice, 19, _muted, .035f, .115f, .965f, .235f);
-            var observe = RuntimeUI.Button(dialog.transform, "관찰 " + Money2(data.Price(s, p)), s.ClubColor, _white,
-                new Vector2(.035f, .025f), new Vector2(.21f, .105f), Vector2.zero, Vector2.zero, () =>
-                {
-                    string error = data.Observe(s, p);
-                    ShowScoutingDetail(target, error ?? ("관찰 보고서 갱신" + AutoSaveReport()));
-                });
-            observe.interactable = reason == null;
-            RuntimeUI.Button(dialog.transform, data.IsWatched(p) ? "관심 해제" : "관심 등록", _panel2, _white,
-                new Vector2(.22f, .025f), new Vector2(.39f, .105f), Vector2.zero, Vector2.zero, () =>
-                {
-                    bool ok = data.ToggleWatch(p);
-                    ShowScoutingDetail(target, ok ? "관심 목록 갱신" + AutoSaveReport() : "관심 목록은 최대 50명입니다.");
-                });
-            RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white, new Vector2(.40f, .025f), new Vector2(.57f, .105f), Vector2.zero, Vector2.zero,
-                () => ShowRecentPlayerGames(p, 0, () => ShowScoutingDetail(target, notice)));
-            RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
-                new Vector2(.58f, .025f), new Vector2(.75f, .105f), Vector2.zero, Vector2.zero,
-                () => ShowCareerPlayer(p, false, () => ShowScoutingDetail(target, notice)));
-            RuntimeUI.Button(dialog.transform, "목록으로", _panel2, _white, new Vector2(.76f, .025f), new Vector2(.965f, .105f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowScoutingCenter));
-        }
     }
 }

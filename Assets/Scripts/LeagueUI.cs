@@ -354,7 +354,7 @@ namespace BaseballDynasty
                         Rate(LeagueAnalytics.Babip(b), LeagueAnalytics.BallsInPlay(b) > 0, "0.000"),
                         Rate(LeagueAnalytics.Ratio(b.BB, b.PA), pa, "0.0%"), Rate(LeagueAnalytics.Ratio(b.K, b.PA), pa, "0.0%"),
                         pa ? analytics.WrcPlus(b).ToString() : "-", Rate(war.BattingWar(r), LeagueWarModel.HasBatting(r)) };
-                LeagueColumns(LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, season.IsFutures)).transform, values, bounds);
+                LeagueColumns(LeagueRow(content, i, r.LastClubId == 0, () => ShowPlayerDetail(r.Player)).transform, values, bounds);
             }
             if (rows.Count == 0) TradeLabel(content, _qualifiedLeagueStats ? "규정을 충족한 선수가 없습니다." : "아직 집계된 경기 기록이 없습니다.", 24, _muted, .025f, .83f, .95f, .99f);
         }
@@ -425,7 +425,7 @@ namespace BaseballDynasty
             {
                 var x=rows[i]; var p=x.Player;
                 bool futures = !x.Club.Roster.FirstTeam.Contains(p);
-                LeagueColumns(LeagueRow(content,i,x.Club.Id==0,()=>ShowCareerPlayer(p,futures)).transform,
+                LeagueColumns(LeagueRow(content,i,x.Club.Id==0,()=>ShowPlayerDetail(p)).transform,
                     new[]{ranks[p].ToString(),p.Name,LeagueName(x.Club) + (futures ? " (2군)" : ""),
                         PlayerPopularity.Score(p).ToString("0.0"),PlayerPopularity.Peak(p).ToString("0.0"),
                         p.Popularity?.LastChangeDate > DateTime.MinValue ? p.Popularity.LastChange.ToString("+0.00;-0.00;0.00") : "-",
@@ -468,7 +468,7 @@ namespace BaseballDynasty
             for(int i=0;i<rows.Count;i++)
             {
                 var x=rows[i];var r=x.Record;
-                LeagueColumns(LeagueRow(content,i,r.LastClubId==0,()=>ShowCareerPlayer(r.Player,season.IsFutures)).transform,
+                LeagueColumns(LeagueRow(content,i,r.LastClubId==0,()=>ShowPlayerDetail(r.Player)).transform,
                     new[]{(i+1).ToString(),r.Player.Name,LeagueName(_session.League.Clubs[r.LastClubId]),r.Player.PrimaryPosition,
                     r.Batting.PA.ToString(),r.Pitching.IP,LeagueWarModel.HasFielding(r)?war.FieldingRuns(r).ToString("+0.0;-0.0;0.0"):"-",LeagueWarModel.HasBatting(r)?x.Batting.ToString("0.00"):"-",
                     LeagueWarModel.HasPitching(r)?x.Pitching.ToString("0.00"):"-",(x.Batting+x.Pitching).ToString("0.00")},bounds);
@@ -507,7 +507,7 @@ namespace BaseballDynasty
             for(int i=0;i<rows.Count;i++)
             {
                 var r=rows[i]; var f=r.Batting.Defense;
-                var row=LeagueRow(content,i,r.LastClubId==0,()=>ShowCareerPlayer(r.Player,season.IsFutures));
+                var row=LeagueRow(content,i,r.LastClubId==0,()=>ShowPlayerDetail(r.Player));
                 LeagueColumns(row.transform,new[]{r.Player.Name,LeagueName(_session.League.Clubs[r.LastClubId]),Position(r),
                     f.Chances.ToString(),f.Converted.ToString(),f.OutsAboveExpected.ToString("+0.0;-0.0;0.0"),
                     f.SecondaryChances>0?f.SecondarySuccesses+"/"+f.SecondaryChances:"-",

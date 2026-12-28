@@ -71,8 +71,52 @@ public static class BaseballDynastyScoutingSmokeTest
             recent[0].Pitching.ER == 1, "appearance aggregates actual game lines");
         Check(RecentPlayerGames.Find(s.League, p, game.Date, 2).Count == 0, "futures scope");
         Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
+        RunUnifiedProfileScouting();
         Debug.Log("Baseball Dynasty scouting and recent games smoke test passed.");
     }
+    [MenuItem("Baseball Dynasty/Tests/Unified Profile Scouting")]
+    public static void RunUnifiedProfileScouting()
+    {
+        var s=new GameSession();
+        var data=s.Scouting;
+        s.Finance.CashEok=100f;
+        var own=s.Roster.FirstTeam[0];
+        var rival=s.League.Clubs[1].Roster.FirstTeam[0];
+        Check(data.ToggleWatch(own)&&data.ToggleWatch(rival)&&
+            data.Targets(s,6).Any(t=>t.Player==own&&t.Market==0)&&data.Targets(s,6).Any(t=>t.Player==rival&&t.Market==1),
+            "own and rival players share the same watchlist");
+        var tryout=s.Tryouts.Candidates.First(c=>c.ObservationLevel==0);
+        var foreign=s.ForeignMarket.Candidates.First(c=>c.ObservationLevel<2);
+        // Legacy search observation and market observation must not be purchased twice.
+        data.Reports.Add(new ScoutReport{Player=tryout.Player,Date=s.Calendar.CurrentDate,Depth=1,Seed=1});
+        Check(data.ObservationDepth(s,tryout.Player)==1&&data.TryoutEvaluation(tryout).ObservationLevel==1&&tryout.ObservationLevel==0,
+            "legacy paid observation credited without mutating the saved candidate on read");
+        int reports=data.Reports.Count;
+        float cash=s.Finance.CashEok;
+        Check(Math.Abs(data.Price(s,tryout.Player)-.10f)<.0001f&&data.Observe(s,tryout.Player)==null&&
+            tryout.ObservationLevel==2&&data.ObservationLabel(s,tryout.Player)=="2/2"&&
+            Math.Abs(s.Finance.CashEok-cash+.10f)<.001f&&data.Reports.Count==reports,"single shared tryout observation and charge");
+        cash=s.Finance.CashEok;
+        Check(data.Observe(s,tryout.Player)!=null&&Math.Abs(s.Finance.CashEok-cash)<.001f,"two-observation cap");
+        int foreignDepth=foreign.ObservationLevel;
+        Check(Math.Abs(data.Price(s,foreign.Player)-.30f)<.0001f&&data.Observe(s,foreign.Player)==null&&
+            foreign.ObservationLevel==foreignDepth+1&&Math.Abs(s.Finance.CashEok-cash+.30f)<.001f&&
+            data.Reports.Count==reports,"single shared foreign observation and charge");
+        int quality=ScoutingData.FieldEvaluation(s);
+        Check(ScoutingStars.Get(s,tryout.Player).Current==s.Tryouts.StarRating(data.TryoutEvaluation(tryout),quality).Current&&
+            ScoutingStars.Get(s,foreign.Player).Current==s.ForeignMarket.StarRating(data.ForeignEvaluation(foreign),quality).Current,
+            "market and profile use identical rating");
+        Check(data.ToggleWatch(tryout.Player)&&data.ToggleWatch(foreign.Player),"candidate favorites");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var loadedTryout=restored.Tryouts.Candidates.First(c=>c.Player.Name==tryout.Player.Name);
+        var loadedForeign=restored.ForeignMarket.Candidates.First(c=>c.Player.Name==foreign.Player.Name);
+        Check(restored.Scouting.IsWatched(restored.Roster.FirstTeam[0])&&restored.Scouting.IsWatched(loadedTryout.Player)&&
+            restored.Scouting.IsWatched(loadedForeign.Player)&&restored.Scouting.ObservationDepth(restored,loadedTryout.Player)==2&&
+            restored.Scouting.ObservationDepth(restored,loadedForeign.Player)==foreignDepth+1,"favorites and observation persist with shared identity");
+        Check(data.ToggleWatch(own)&&!data.IsWatched(own),"own player can be unfavorited");
+        Debug.Log("Unified profile scouting passed.");
+    }
+
     private static void Check(bool ok, string label)
     { if (!ok) throw new InvalidOperationException("Scouting test: " + label); }
 }

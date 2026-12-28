@@ -89,10 +89,18 @@ namespace BaseballDynasty
                    "  운동 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3);
         }
 
+        public ScoutStarRating StarRating(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            var p=candidate.Player;
+            var values=ScoutingStars.CoreValues(p);
+            int current=(int)Math.Round(values.Select((v,i)=>Estimate(candidate,v,scoutEvaluation,i)).Average());
+            var potential=ScoutingStars.EstimateRating(p,scoutEvaluation,candidate.ObservationLevel,candidate.ScoutSeed).Potential;
+            return new ScoutStarRating(ScoutingStars.Tier(current),potential);
+        }
+
         public string GetDetailedReport(TryoutCandidate candidate, int scoutEvaluation)
         {
             var p = candidate.Player;
-            string confidence = GetCandidateConfidence(candidate, scoutEvaluation);
             string abilities;
 
             if (p.IsPitcher)
@@ -114,16 +122,21 @@ namespace BaseballDynasty
                     "\n수비 적성  " + p.PositionSkillText;
             }
 
-            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText +
-                   "\n\n평가 신뢰도: " + confidence +
-                   "\n멘탈 추정: " + EstimateMental(candidate, scoutEvaluation) +
+            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText + "\n\n평가 신뢰도: " +
+                GetCandidateConfidence(candidate, scoutEvaluation) + "\n" + ObservationTraits(candidate, scoutEvaluation);
+        }
+
+        public string ObservationTraits(TryoutCandidate candidate, int scoutEvaluation)
+        {
+            var p=candidate.Player;
+            return "멘탈 추정: " + EstimateMental(candidate, scoutEvaluation) +
                    "\n성장 여지: " + EstimateTrait(candidate, p.Growth, scoutEvaluation, 11) +
                    "\n내구성: " + EstimateTrait(candidate, p.Durability, scoutEvaluation, 12) +
                    "\n프로의식: " + EstimateTrait(candidate, p.Professionalism, scoutEvaluation, 13) +
                    "\n\n※ 트라이아웃 평가는 실제 능력과 차이가 날 수 있습니다. 추가 관찰 또는 우수한 스카우트팀장이 오차를 줄입니다.";
         }
 
-        private string GetCandidateConfidence(TryoutCandidate candidate, int scoutEvaluation)
+        public string GetCandidateConfidence(TryoutCandidate candidate, int scoutEvaluation)
         {
             int score = scoutEvaluation + candidate.ObservationLevel * 12;
             if (score >= 100) return "매우 높음";

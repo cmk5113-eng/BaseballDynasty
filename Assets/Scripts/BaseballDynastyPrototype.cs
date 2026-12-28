@@ -1188,7 +1188,7 @@ namespace BaseballDynasty
 
             var row = RuntimeUI.Button(content, "", rowColor, _white,
                 new Vector2(0, 1), new Vector2(1, 1),
-                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowTryoutCandidate(candidate));
+                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowPlayerDetail(candidate.Player, () => RefreshPagePreservingScroll(ShowTryoutMarket)));
 
             var blank = row.GetComponentInChildren<Text>();
             if (blank != null)
@@ -1204,70 +1204,9 @@ namespace BaseballDynasty
                 new Vector2(0.44f, 0), new Vector2(0.51f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, FormatMoney(candidate.AskingSalaryEok), 18, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.52f, 0), new Vector2(0.63f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, _session.Tryouts.GetVisibleSummary(candidate, scoutEval), 17,
+            RuntimeUI.Label(row.transform, _session.Tryouts.GetVisibleSummary(_session.Scouting.TryoutEvaluation(candidate), scoutEval), 17,
                 new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.65f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
-        }
-
-        private void ShowTryoutCandidate(TryoutCandidate candidate)
-        {
-            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = ScoutingData.FieldEvaluation(_session);
-            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
-
-            float salary = _session.Tryouts.GetNegotiatedSalary(candidate, negotiation);
-            float signingBonus = salary * 0.20f;
-            string detail = _session.Tryouts.GetDetailedReport(candidate, scoutEval);
-
-            CloseModal();
-            _modalLayer.GetComponent<Image>().raycastTarget = true;
-            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
-
-            var dialog = RuntimeUI.Panel(_modalLayer.transform, "TryoutDialog", new Color(0.075f, 0.093f, 0.13f, 1f),
-                new Vector2(0.16f, 0.07f), new Vector2(0.84f, 0.93f), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(dialog.transform, candidate.Player.Name + "  ·  " + candidate.Player.PrimaryPosition,
-                37, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-
-            string reportText = candidate.Source + "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
-                "\n요구연봉 " + FormatMoney(candidate.AskingSalaryEok) +
-                "  →  협상 제안 " + FormatMoney(salary) + "  ·  계약금 " + FormatMoney(signingBonus) + "\n\n" + detail;
-            DrawCandidatePortrait(dialog.transform,candidate.Player,.045f,.40f,.30f,.84f);
-            var report = RuntimeUI.ScrollArea(dialog.transform,"TryoutCandidateReport",new Vector2(.33f,.18f),new Vector2(.95f,.84f),
-                Vector2.zero,Vector2.zero,Mathf.Max(580f,reportText.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/38f)))*30f));
-            RuntimeUI.Label(report,reportText,21,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
-
-            bool canObserve = candidate.ObservationLevel < 2;
-            var observe = RuntimeUI.Button(dialog.transform,
-                canObserve ? "추가 관찰 0.1억" : "관찰 완료",
-                _panel2, _white,
-                new Vector2(0.42f, 0.045f), new Vector2(0.61f, 0.13f), Vector2.zero, Vector2.zero,
-                canObserve ? () => ObserveTryoutCandidate(candidate) : null);
-            observe.interactable = canObserve;
-
-            RuntimeUI.Button(dialog.transform, "계약", _session.ClubColor, Color.white,
-                new Vector2(0.63f, 0.045f), new Vector2(0.78f, 0.13f), Vector2.zero, Vector2.zero,
-                () => SignTryoutCandidate(candidate));
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.80f, 0.045f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
-        }
-
-        private void ObserveTryoutCandidate(TryoutCandidate candidate)
-        {
-            const float cost = 0.1f;
-            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "트라이아웃 추가 관찰"))
-            {
-                ShowModal("추가 관찰 실패", "추가 관찰 비용 0.1억을 지불할 현금이 부족합니다.", "확인");
-                return;
-            }
-
-            candidate.ObservationLevel++;
-            RefreshPagePreservingScroll(ShowTryoutMarket);
-            ShowModal("추가 관찰 완료",
-                candidate.Player.Name + "에 대한 스카우팅 정보가 더 정확해졌습니다.\n관찰 비용: 0.1억",
-                "확인");
         }
 
         private void RefreshTryoutMarket()
@@ -1286,10 +1225,10 @@ namespace BaseballDynasty
                 "확인");
         }
 
-        private void SignTryoutCandidate(TryoutCandidate candidate)
+        private void SignTryoutCandidate(TryoutCandidate candidate, Action<string> onFailure = null)
         {
             string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
-            if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
+            if (error != null) { if(onFailure!=null)onFailure(error);else ShowModal("계약 불가", error, "확인"); return; }
             string saved = QueueRecruitmentAutoSave();
             RefreshPagePreservingScroll(ShowTryoutMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
@@ -1404,7 +1343,7 @@ namespace BaseballDynasty
 
             var row = RuntimeUI.Button(content, "", rowColor, _white,
                 new Vector2(0, 1), new Vector2(1, 1),
-                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowForeignCandidate(candidate));
+                new Vector2(0, yTop - 58f), new Vector2(0, yTop), () => ShowPlayerDetail(candidate.Player, () => RefreshPagePreservingScroll(ShowForeignPlayerMarket)));
 
             var blank = row.GetComponentInChildren<Text>();
             if (blank != null)
@@ -1423,87 +1362,9 @@ namespace BaseballDynasty
                 new Vector2(0.48f, 0), new Vector2(0.55f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, FormatUsd(candidate.AskingTotalUsd), 17, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
                 new Vector2(0.56f, 0), new Vector2(0.66f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, _session.ForeignMarket.GetVisibleSummary(candidate, scoutEval), 16,
+            RuntimeUI.Label(row.transform, _session.ForeignMarket.GetVisibleSummary(_session.Scouting.ForeignEvaluation(candidate), scoutEval), 16,
                 new Color(0.70f, 0.78f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.68f, 0), new Vector2(0.98f, 1), Vector2.zero, Vector2.zero);
-        }
-
-        private void ShowForeignCandidate(ForeignPlayerCandidate candidate)
-        {
-            var scout = _session.Staff.GetByRole(StaffRole.ScoutingDirector);
-            int scoutEval = ScoutingData.FieldEvaluation(_session);
-            var gm = _session.Staff.GetByRole(StaffRole.GeneralManager);
-            int negotiation = _session.Owner.EffectiveNegotiation(gm?.Negotiation ?? 50);
-
-            int negotiatedTotalUsd = _session.ForeignMarket.GetNegotiatedTotalUsd(candidate, negotiation);
-            int signingBonusUsd = (int)Math.Round(negotiatedTotalUsd * 0.20);
-            int salaryUsd = negotiatedTotalUsd - signingBonusUsd;
-            float signingBonusEok = ForeignPlayerMarket.UsdToEok(signingBonusUsd);
-
-            string eligibility;
-            bool canSign = _session.ForeignMarket.CanSign(candidate, _session.Roster,
-                ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate), negotiatedTotalUsd, out eligibility);
-
-            CloseModal();
-            _modalLayer.GetComponent<Image>().raycastTarget = true;
-            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
-
-            var dialog = RuntimeUI.Panel(_modalLayer.transform, "ForeignCandidateDialog",
-                new Color(0.075f, 0.093f, 0.13f, 1f),
-                new Vector2(0.14f, 0.055f), new Vector2(0.86f, 0.945f), Vector2.zero, Vector2.zero);
-
-            RuntimeUI.Label(dialog.transform,
-                candidate.Player.Name + "  ·  " + candidate.Player.PrimaryPosition + "  ·  " + candidate.QuotaLabel,
-                36, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.05f, 0.87f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-
-            string body =
-                candidate.Player.Nationality + "  ·  " + candidate.SourceLeague +
-                "  ·  " + candidate.Player.Age + "세  ·  " + candidate.Player.HandednessLabel +
-                "\n\n[계약 요구]\n요구 총액 " + FormatUsd(candidate.AskingTotalUsd) +
-                "  →  협상 총액 " + FormatUsd(negotiatedTotalUsd) +
-                "\n연봉 " + FormatUsd(salaryUsd) + " (" + FormatMoney(ForeignPlayerMarket.UsdToEok(salaryUsd)) + ")" +
-                "\n계약금 " + FormatUsd(signingBonusUsd) + " (" + FormatMoney(signingBonusEok) + ")" +
-                "\n슬롯 판정: " + eligibility +
-                "\n\n" + _session.ForeignMarket.GetDetailedReport(candidate, scoutEval) +
-                "\n\n※ 환율은 프로토타입에서 1달러=1,400원으로 고정 환산합니다.";
-
-            DrawCandidatePortrait(dialog.transform,candidate.Player,.045f,.40f,.30f,.85f);
-            var report = RuntimeUI.ScrollArea(dialog.transform,"ForeignCandidateReport",new Vector2(.33f,.18f),new Vector2(.95f,.85f),
-                Vector2.zero,Vector2.zero,Mathf.Max(580f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/38f)))*30f));
-            RuntimeUI.Label(report,body,21,_muted,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
-
-            bool canObserve = candidate.ObservationLevel < 2;
-            var observe = RuntimeUI.Button(dialog.transform,
-                canObserve ? "추가 관찰 0.3억" : "관찰 완료",
-                _panel2, _white,
-                new Vector2(0.42f, 0.04f), new Vector2(0.61f, 0.125f), Vector2.zero, Vector2.zero,
-                canObserve ? () => ObserveForeignCandidate(candidate) : null);
-            observe.interactable = canObserve;
-
-            var sign = RuntimeUI.Button(dialog.transform, "계약", _session.ClubColor, Color.white,
-                new Vector2(0.63f, 0.04f), new Vector2(0.78f, 0.125f), Vector2.zero, Vector2.zero,
-                canSign ? () => SignForeignCandidate(candidate) : null);
-            sign.interactable = canSign;
-
-            RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
-                new Vector2(0.80f, 0.04f), new Vector2(0.95f, 0.125f), Vector2.zero, Vector2.zero, CloseModal);
-        }
-
-        private void ObserveForeignCandidate(ForeignPlayerCandidate candidate)
-        {
-            const float cost = 0.3f;
-            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "해외 스카우팅"))
-            {
-                ShowModal("추가 관찰 실패", "해외 스카우팅 비용 0.3억을 지불할 현금이 부족합니다.", "확인");
-                return;
-            }
-
-            candidate.ObservationLevel++;
-            RefreshPagePreservingScroll(ShowForeignPlayerMarket);
-            ShowModal("해외 스카우팅 보고 갱신",
-                candidate.Player.Name + "의 평가 신뢰도가 상승했습니다.\n비용: 0.3억",
-                "확인");
         }
 
         private void RefreshForeignMarket()
@@ -1522,10 +1383,10 @@ namespace BaseballDynasty
                 "확인");
         }
 
-        private void SignForeignCandidate(ForeignPlayerCandidate candidate)
+        private void SignForeignCandidate(ForeignPlayerCandidate candidate, Action<string> onFailure = null)
         {
             string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
-            if (error != null) { ShowModal("계약 불가", error, "확인"); return; }
+            if (error != null) { if(onFailure!=null)onFailure(error);else ShowModal("계약 불가", error, "확인"); return; }
             string saved = QueueRecruitmentAutoSave();
             RefreshPagePreservingScroll(ShowForeignPlayerMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
@@ -2193,7 +2054,7 @@ namespace BaseballDynasty
         private static readonly string[] PlayerProfileTabs = { "개요", "능력", "기록", "훈련", "메디컬", "심리·관계", "계약", "병역", "해외 진출", "이력" };
         private const int PlayerProfileDevTab = 10;
 
-        private void ShowPlayerDetail(PlayerData player, Action returnToList = null, int tab = 0, bool readOnly = false)
+        private void ShowPlayerDetail(PlayerData player, Action returnToList = null, int tab = 0, bool readOnly = false, string notice = "")
         {
             if (player == null) return;
             var draftProspect=_session.Draft.UncontractedProspect(player);
@@ -2208,6 +2069,9 @@ namespace BaseballDynasty
             tab = Mathf.Clamp(tab, 0, PlayerProfileTabs.Length - 1);
 #endif
             bool own = _session.RosterManagement.Owns(player) && !player.Retired;
+            var tryout = _session.Tryouts.Candidates.FirstOrDefault(c=>c.Player==player);
+            var foreign = _session.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==player);
+            var scoutData = _session.Scouting;
             var club = _session.League.Clubs.FirstOrDefault(c => RosterManagement.Players(c.Roster).Contains(player));
             var date = _session.Calendar.CurrentDate;
             var rating = ScoutingStars.Get(_session, player);
@@ -2232,6 +2096,30 @@ namespace BaseballDynasty
 #endif
 
             DrawPlayerAppearanceCard(dialog.transform,player,club?.Id ?? -1);
+            // Player-level actions stay in the same place on every profile tab.
+            // A favorite is independent of club membership, contract or market.
+            var watched = scoutData.IsWatched(player);
+            var watch = RuntimeUI.Button(dialog.transform,watched?"★ 관심 해제":"☆ 관심 등록",
+                watched?_session.ClubColor:_panel2,_white,new Vector2(.05f,.12f),new Vector2(.30f,.185f),Vector2.zero,Vector2.zero,()=>
+                {
+                    bool ok=scoutData.ToggleWatch(player);
+                    ShowPlayerDetail(player,returnToList,tab,readOnly,ok?(watched?"관심 선수 해제":"관심 선수 등록")+AutoSaveReport():"관심 목록은 최대 50명입니다.");
+                });
+            watch.GetComponentInChildren<Text>().fontSize=23;
+            if(!own)
+            {
+                string reason=scoutData.CanObserve(_session,player);
+                var observe=RuntimeUI.Button(dialog.transform,reason==null?"관찰 "+Money2(scoutData.Price(_session,player)):"관찰 불가",
+                    _session.ClubColor,_white,new Vector2(.05f,.035f),new Vector2(.30f,.105f),Vector2.zero,Vector2.zero,()=>
+                    {
+                        string error=scoutData.Observe(_session,player);
+                        ShowPlayerDetail(player,returnToList,1,readOnly,error??("관찰 정보 갱신"+AutoSaveReport()));
+                    });
+                observe.interactable=reason==null;
+                var label=observe.GetComponentInChildren<Text>();
+                label.resizeTextForBestFit=true;label.resizeTextMinSize=16;label.resizeTextMaxSize=23;
+                if(reason!=null)label.text=scoutData.ObservationLabel(_session,player)=="2/2"?"관찰 완료":"관찰 불가 · 능력 탭";
+            }
             if (overseas?.Away==true)
             {
                 AddMetricCard(dialog.transform,"해외 활동",overseas.Accepted?.LeagueLabel??"해외","해외 경기 미집계",.325f,.755f,.625f,.85f);
@@ -2272,6 +2160,7 @@ namespace BaseballDynasty
             {
                 case 0:
                     if(club!=null)AddAction("유니폼 보기",()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
+                    if(tryout!=null||foreign!=null)AddAction("계약 조건 보기",()=>ShowPlayerDetail(player,returnToList,6,readOnly));
                     break;
                 case 2:
                     AddAction("연도별·통산 기록",()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
@@ -2280,8 +2169,7 @@ namespace BaseballDynasty
                 case 3:
                     if(manage)
                     {
-                        AddAction("훈련 중점·이동",()=>ShowPlayerTraining(player,RememberModalScroll(back)));
-                        AddAction("훈련 강도·이력",()=>ShowDevelopmentProgram(player,back:RememberModalScroll(back)));
+                        AddAction("개인 육성 프로그램",()=>ShowDevelopmentProgram(player,back:RememberModalScroll(back)));
                         if(!player.IsPitcher)AddAction("수비 훈련",()=>ShowFieldingTraining(player,RememberModalScroll(back)));
                         AddAction("특별 훈련",()=>{var ret=RememberModalScroll(back);ShowPremiumIndividual(player,SupportService.Training,()=>LeavePremiumSupport(ret));});
                     }
@@ -2300,7 +2188,16 @@ namespace BaseballDynasty
                     }
                     break;
                 case 6:
-                    if(manage)
+                    if(!readOnly&&tryout!=null)
+                        AddAction("트라이아웃 계약",()=>SignTryoutCandidate(tryout,error=>ShowPlayerDetail(player,returnToList,6,readOnly,error)));
+                    else if(!readOnly&&foreign!=null)
+                    {
+                        int negotiation=_session.Owner.EffectiveNegotiation(_session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation??50);
+                        int total=_session.ForeignMarket.GetNegotiatedTotalUsd(foreign,negotiation);
+                        bool canSign=_session.ForeignMarket.CanSign(foreign,_session.Roster,ForeignPlayerMarket.ContractSeason(date),total,out _);
+                        AddAction("외국인 계약",()=>SignForeignCandidate(foreign,error=>ShowPlayerDetail(player,returnToList,6,readOnly,error)),canSign);
+                    }
+                    else if(manage)
                     {
                         AddAction("계약 상세·옵션",()=>ShowPlayerContract(player,RememberModalScroll(back)));
                         AddAction("재계약 협상",()=>ShowPlayerRenewal(player,returnToList:RememberModalScroll(back),profileOrigin:true),player.RenewalPendingSeason>0);
@@ -2331,6 +2228,7 @@ namespace BaseballDynasty
                     label.resizeTextForBestFit=true;label.resizeTextMinSize=15;label.resizeTextMaxSize=23;
                 }
             }
+            if(!string.IsNullOrEmpty(notice))TradeLabel(dialog.transform,notice,18,_muted,.325f,.035f,.78f,.12f);
             RuntimeUI.Button(dialog.transform,"닫기",_accent,Color.white,new Vector2(.79f,.035f),new Vector2(.955f,.12f),
                 Vector2.zero,Vector2.zero,close);
             if (own) RecordTutorial(TutorialAction.PlayerDetail);
@@ -2342,12 +2240,41 @@ namespace BaseballDynasty
             void Add(string title,string body) => sections.Add((title,string.IsNullOrWhiteSpace(body)?"기록 없음":body));
             var season = _session.League.Current;
             var date = _session.Calendar.CurrentDate;
-            var report = _session.Scouting.Latest(p);
+            var scouting = _session.Scouting;
+            var report = scouting.Latest(p);
+            var tryout = scouting.TryoutEvaluation(_session.Tryouts.Candidates.FirstOrDefault(c=>c.Player==p));
+            var foreign = scouting.ForeignEvaluation(_session.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==p));
+            var target = ScoutingData.ActiveTargets(_session).FirstOrDefault(t=>t.Player==p);
             var overseas = _session.Overseas.Active(p);
+            int scoutEval = ScoutingData.FieldEvaluation(_session);
+            string CandidateContract()
+            {
+                int negotiation=_session.Owner.EffectiveNegotiation(_session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation??50);
+                if(tryout!=null)
+                {
+                    float salary=_session.Tryouts.GetNegotiatedSalary(tryout,negotiation);
+                    return "트라이아웃 · "+tryout.Source+" · 1년 계약\n희망 연봉 "+FormatMoney(tryout.AskingSalaryEok)+
+                        " → 제안 "+FormatMoney(salary)+" · 계약금 "+FormatMoney(salary*.20f);
+                }
+                if(foreign!=null)
+                {
+                    int total=_session.ForeignMarket.GetNegotiatedTotalUsd(foreign,negotiation);
+                    int bonus=(int)Math.Round(total*.20);
+                    // The real market instance, not the evaluation copy, is used for eligibility checks.
+                    var original=_session.ForeignMarket.Candidates.First(c=>c.Player==p);
+                    _session.ForeignMarket.CanSign(original,_session.Roster,ForeignPlayerMarket.ContractSeason(date),total,out string eligibility);
+                    return foreign.QuotaLabel+" · "+foreign.SourceLeague+" · 1년 계약\n희망 총액 "+FormatUsd(foreign.AskingTotalUsd)+
+                        " → 협상 총액 "+FormatUsd(total)+"\n연봉 "+FormatUsd(total-bonus)+" ("+FormatMoney(ForeignPlayerMarket.UsdToEok(total-bonus))+")"+
+                        " · 계약금 "+FormatUsd(bonus)+" ("+FormatMoney(ForeignPlayerMarket.UsdToEok(bonus))+")\n"+eligibility;
+                }
+                return null;
+            }
             var labels = p.IsPitcher ? new[]{"구위","제구","구속","체력"} : new[]{"컨택","파워","선구안","운동능력"};
             string ScoutTools()
             {
-                if (report != null && !string.IsNullOrEmpty(report.Tools)) return report.Tools + "\n관찰일 " + report.Date.ToString("yyyy.MM.dd") + " · 신뢰도 " + report.Confidence;
+                if (tryout!=null) return _session.Tryouts.GetVisibleSummary(tryout,scoutEval);
+                if (foreign!=null) return _session.ForeignMarket.GetVisibleSummary(foreign,scoutEval);
+                if (report != null && !string.IsNullOrEmpty(report.Tools)) return report.Tools;
                 int error = ScoutingStars.Error(ScoutingData.FieldEvaluation(_session),0);
                 var values = ScoutingStars.CoreValues(p);
                 return string.Join("  /  ", labels.Select((label,i)=>label+" "+p.GetGrade(ScoutingStars.Estimate(values[i],ScoutingStars.Seed(p),i,error)))) +
@@ -2360,13 +2287,17 @@ namespace BaseballDynasty
                     {
                         var thought=PlayerThoughts.ForOwned(_session,p)?.Primary;
                         if(thought!=null)Add("현재 생각 · "+PlayerThoughts.MoodLabel(thought.Mood),
-                            thought.Text+"\n"+thought.Reason+"\n관리 탭에서 다른 생각과 상태를 확인할 수 있습니다.");
+                            thought.Text+"\n"+thought.Reason+"\n심리·관계 탭에서 다른 생각과 상태를 확인할 수 있습니다.");
                     }
                     Add("기본 정보",p.Age+"세 · "+p.HandednessLabel+" · "+p.PrimaryPosition+
                         (string.IsNullOrWhiteSpace(p.Nationality)?"":" · "+p.Nationality)+"\n"+
-                        (overseas?.Away==true ? overseas.SearchClubLabel+" · "+overseas.StatusLabel+"\n국내 경기 기록만 집계" : "연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 계약":"미계약"))+
+                        (overseas?.Away==true ? overseas.SearchClubLabel+" · "+overseas.StatusLabel+"\n국내 경기 기록만 집계" :
+                            tryout!=null||foreign!=null?"영입 후보 · 미계약":"연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 계약":"미계약"))+
                         "\n"+MilitaryRules.Label(p));
-                    Add("현재 시즌 성적",ScoutingData.Performance(season,p));
+                    if(target!=null)Add("소속 / 출처",target.Source);
+                    if(tryout!=null||foreign!=null)Add("계약 요구",CandidateContract());
+                    Add("현재 시즌 성적", "1군: "+ScoutingData.Performance(season,p)+
+                        "\n2군: "+ScoutingData.Performance(_session.League.Futures.ForYear(date.Year),p));
                     Add("스카우트 기량",ScoutTools());
                     Add("인기도 / 소속",PlayerPopularity.Display(p)+" · 최고 "+PlayerPopularity.Peak(p).ToString("0.0")+
                         "\n소속 "+TeamCulture.Tenure(p,date).ToString("0.0")+"년"+(p.ClubIdentity?.EstimatedTenure==true?" (추정)":"")+" · "+TeamCulture.FranchiseLabel(p,date));
@@ -2379,7 +2310,16 @@ namespace BaseballDynasty
                         (own&&FieldingAptitude.HasTraining(p)?"\n"+p.FieldingTrainingPosition+" 훈련 중 · "+FieldingAptitude.NextGrade(p,p.FieldingTrainingPosition)+"까지 "+FieldingAptitude.ProgressPercent(p,p.FieldingTrainingPosition)+"%":""));
                     Add("특수능력 "+PlayerSkillRules.Count(p)+"/"+PlayerSkillRules.MaxSkills,p.SpecialSkillDescription+
                         "\nB 기준 효과 · C ×0.70 / A ×1.30 / S ×1.60");
-                    Add("스카우팅 보고",report!=null?report.Traits:own?p.GetScoutingComment():"추가 관찰로 성향과 히든 능력의 추정 정보를 확인할 수 있습니다.");
+                    if(tryout!=null)Add("관찰된 성향",_session.Tryouts.ObservationTraits(tryout,scoutEval));
+                    else if(foreign!=null)Add("관찰된 성향",_session.ForeignMarket.ObservationTraits(foreign,scoutEval));
+                    else Add("스카우터 소견",report!=null?report.Traits:own?p.GetScoutingComment():"추가 관찰로 성향과 히든 능력의 추정 정보를 확인할 수 있습니다.");
+                    if(!own)
+                    {
+                        string problem=scouting.CanObserve(_session,p);
+                        string info="평가 신뢰도 "+scouting.Confidence(_session,p,scoutEval)+" · 관찰 "+scouting.ObservationLabel(_session,p);
+                        if(report!=null)info+="\n기존 관찰일 "+report.Date.ToString("yyyy.MM.dd")+" · "+report.Scout+" / "+report.Analyst;
+                        sections.Insert(1,("관찰 상태",info+"\n"+(problem??"다음 관찰 비용 "+Money2(scouting.Price(_session,p)))));
+                    }
 
                     break;
                 case 2:
@@ -2454,6 +2394,11 @@ namespace BaseballDynasty
                     else Add("공개 성향",ClubhouseData.PersonalityLabel(p)+" · "+PlayerLifeEvents.ReputationDisplay(p));
                     break;
                 case 6:
+                    if(tryout!=null||foreign!=null)
+                    {
+                        Add("영입 계약 조건",CandidateContract());
+                        break;
+                    }
                     Add("계약 현황","연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 남음":"계약 만료 · 미계약")+
                         (p.IsForeignPlayer?"":"\nFA 인정 "+p.ServiceSeasons+"/"+FAMarket.RequiredService(p)+"년\n대표팀 FA 잔여 포상 "+p.NationalFAPoints+"일"));
                     if(own)

@@ -394,6 +394,15 @@ namespace BaseballDynasty
                    "  운동 " + EstimateGrade(candidate, p.Athleticism, scoutEvaluation, 3);
         }
 
+        public ScoutStarRating StarRating(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        {
+            var p=candidate.Player;
+            var values=ScoutingStars.CoreValues(p);
+            int current=(int)Math.Round(values.Select((v,i)=>Estimate(candidate,v,scoutEvaluation,i)).Average());
+            var potential=ScoutingStars.EstimateRating(p,scoutEvaluation,candidate.ObservationLevel,candidate.ScoutSeed).Potential;
+            return new ScoutStarRating(ScoutingStars.Tier(current),potential);
+        }
+
         public string GetDetailedReport(ForeignPlayerCandidate candidate, int scoutEvaluation)
         {
             var p = candidate.Player;
@@ -418,16 +427,21 @@ namespace BaseballDynasty
                     "\n수비 적성  " + p.PositionSkillText;
             }
 
-            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText +
-                   "\n\n평가 신뢰도: " + GetConfidence(candidate, scoutEvaluation) +
-                   "\n멘탈: " + EstimateTrait(candidate, p.Mental, scoutEvaluation, 9) +
+            return "[스카우팅 평가]\n" + abilities + "\n특수능력: " + p.SpecialSkillText + "\n\n평가 신뢰도: " +
+                GetConfidence(candidate, scoutEvaluation) + "\n" + ObservationTraits(candidate, scoutEvaluation);
+        }
+
+        public string ObservationTraits(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        {
+            var p=candidate.Player;
+            return "멘탈: " + EstimateTrait(candidate, p.Mental, scoutEvaluation, 9) +
                    "\n내구성: " + EstimateTrait(candidate, p.Durability, scoutEvaluation, 10) +
                    "\n적응력: " + EstimateTrait(candidate, p.Adaptability, scoutEvaluation, 11) +
                    "\n일관성: " + EstimateTrait(candidate, p.Consistency, scoutEvaluation, 12) +
                    "\n\n※ 해외리그 성적과 환경 차이 때문에 평가가 빗나갈 수 있습니다. 추가 관찰로 오차가 감소합니다.";
         }
 
-        private string GetConfidence(ForeignPlayerCandidate candidate, int scoutEvaluation)
+        public string GetConfidence(ForeignPlayerCandidate candidate, int scoutEvaluation)
         {
             int score = scoutEvaluation + candidate.ObservationLevel * 12;
             if (score >= 100) return "매우 높음";
