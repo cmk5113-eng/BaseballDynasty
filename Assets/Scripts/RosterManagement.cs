@@ -396,6 +396,7 @@ namespace BaseballDynasty
 
         public static float AskingSalary(PlayerData p, int season)
         {
+            if (!p.IsForeignPlayer) return SalaryNegotiationData.DomesticAsking(p,season);
             float strength = Math.Max(0f, Ability(p) - 55f);
             float market = MinimumSalaryEok + strength * strength * 0.006f * (p.IsForeignPlayer ? 1f : LeagueEconomy.SalaryIndex(season));
             float use = p.LastSeasonRegistrationDays >= RegistrationDaysPerSeason ? 1.1f :

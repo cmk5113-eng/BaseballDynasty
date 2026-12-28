@@ -525,7 +525,8 @@ namespace BaseballDynasty
             return result == 0 ? "A" : result == 1 ? "B" : "C";
         }
 
-        private void Declare(List<(PlayerData Player, TradeClub Club)> selected, DateTime? expiration = null)
+        private void Declare(List<(PlayerData Player, TradeClub Club)> selected, DateTime? expiration = null,
+            LeagueSimulation league=null, Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
         {
             var leagueRanks = Teams().SelectMany(c => Players(Roster(c))).Where(IsRanked)
                 .OrderByDescending(RankingSalary).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
@@ -548,11 +549,10 @@ namespace BaseballDynasty
                     int local = localRanks.TryGetValue(p, out int rank) ? rank : int.MaxValue;
                     grade = FirstGrade(local, overall);
                 }
-                float wageIndex = LeagueEconomy.SalaryIndex(WindowYear);
-                float annual = Round(Math.Max(0.8f * wageIndex, p.SalaryEok * 0.8f + Math.Max(0f, Ability(p) - 55f) * 0.20f * wageIndex));
-                int years = p.Age >= 35 ? 2 : p.Age >= 32 ? 3 : 4;
+                int years = SalaryNegotiationData.RecommendedFAYears(p);
                 ContractRules.EnsureAmbition(p);
                 if (ContractRules.Ambition(p) == PlayerAmbitionKind.BigLeague && p.Age <= 31) years = Math.Min(2,years);
+                float annual = SalaryNegotiationData.FAAnnualSalary(p,WindowYear,years,league,batch);
                 var offer = new FAOffer { Years = years, SalaryEok = annual, BonusEok = Round(annual * years * 0.32f), OptionEok = Round(annual * 0.15f), Terms = ContractRules.Recommend(p,annual) };
                 var preferences = new[] { "보장액 우선", "장기 계약", "원소속 선호", "즉시전력 대우" };
                 int style = (p.Teamwork + p.Age + p.Professionalism) % preferences.Length;
@@ -935,7 +935,7 @@ namespace BaseballDynasty
                     int originId = c.Origin == null ? 0 : (league?.Clubs.FirstOrDefault(team => team.Rival == c.Origin)?.Id ?? -1);
                     if (career != null && league != null && career.TryRetireUnattached(c.Player, originId, c.Player.JerseyNumber, league, date)) Candidates.Remove(c);
                 }
-                Declare(newlyEligible, date);
+                Declare(newlyEligible,date,league,renewalAnalytics);
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억" +

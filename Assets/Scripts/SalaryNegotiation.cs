@@ -41,6 +41,128 @@ namespace BaseballDynasty
             return analytics;
         }
 
+        // Salary valuation is an absolute market target, not a multiplier on last
+        // year's salary. Future contract years age along the same curve as the
+        // player's physical career (including the existing MLB title delay).
+        public static float AgeValue(PlayerData p, int futureYears = 0)
+        {
+            int age = p.Age + Math.Max(0, futureYears) -
+                (PlayerTitles.HasMajorLeaguer(p) ? PlayerAging.MajorLeaguerDelayYears : 0);
+            int decline = Math.Max(0, age - 30);
+            return Clip(1f - .035f * Math.Min(4, decline) - .055f * Math.Max(0, decline - 4), .40f, 1f);
+        }
+
+        public static int RecommendedFAYears(PlayerData p)
+        {
+            int age = p.Age - (PlayerTitles.HasMajorLeaguer(p) ? PlayerAging.MajorLeaguerDelayYears : 0);
+            int years = age <= 30 ? 4 : age <= 33 ? 3 : age <= 36 ? 2 : 1;
+            return Math.Min(years, Math.Max(1, 44 - p.Age));
+        }
+
+        private struct DomesticMarket
+        {
+            public float Value, LatestWorkload, LatestQuality;
+            public bool HasLatest, PlayedLatest, LatestMvp, HasHistory;
+        }
+
+        private static DomesticMarket Market(PlayerData p, int year, LeagueSimulation league,
+            Dictionary<LeagueSeason, LeagueAnalytics> batch)
+        {
+            float min = RosterManagement.MinimumSalaryEok, wage = LeagueEconomy.SalaryIndex(year);
+            float ability = p.IsPitcher ? (p.Stuff+p.Control+p.Velocity+p.Stamina)/4f :
+                (p.Contact+p.Power+p.Discipline+p.Athleticism)/4f;
+            float strength = Clip(ability-55f,0f,45f);
+            float talent = min + strength*strength*.0045f*wage;
+            var result = new DomesticMarket();
+            float weighted = 0f, weights = 0f;
+            // Explicitly include zero-production seasons when the player was already
+            // a professional. Skipping them would treat an injured or demoted player
+            // as though their last good year had just happened.
+            if (league != null)
+                for (int age = 1; age <= 2; age++)
+                {
+                    int recordYear = year-age;
+                    var season = league.Seasons.LastOrDefault(x=>x.Year==recordYear&&x.Complete);
+                    if (season==null || p.DraftEntrySeason>recordYear) continue;
+                    var record=season.Record(p);
+                    float workload=0f,quality=0f,role=3.3f;
+                    bool mvp=season.Awards?.Mvp?.Player==p;
+                    if (p.IsPitcher && record!=null && record.Pitching.Outs>0)
+                    {
+                        var a=record.Pitching;
+                        bool starter=record.PitchingGames>0 ? a.Starts*2>=record.PitchingGames : p.PrimaryPosition=="SP";
+                        workload=Clip(a.Outs/(starter?450f:150f),0f,1.2f);
+                        role=starter?3.8f:2.0f;
+                        var analytics=Analytics(season,batch);
+                        quality=analytics.LeagueEra>0f?Clip(1f-analytics.EraMinus(a)/100f,-.75f,1f):0f;
+                    }
+                    else if (!p.IsPitcher && record!=null && record.Batting.PA>0)
+                    {
+                        workload=Clip(record.Batting.PA/500f,0f,1.2f);
+                        quality=Clip(Analytics(season,batch).WrcPlus(record.Batting)/100f-1f,-.75f,1f);
+                    }
+                    float production=min+(role*workload*Clip(1f+1.25f*quality,.25f,2.25f)+(mvp?1.5f:0f))*wage;
+                    float weight=age==1?1f:.45f;
+                    weighted+=production*weight;weights+=weight;
+                    if (age==1)
+                    {
+                        result.HasLatest=true;result.PlayedLatest=workload>0f;result.LatestMvp=mvp;
+                        result.LatestWorkload=workload;result.LatestQuality=quality;
+                    }
+                }
+            result.HasHistory=weights>0f;
+            if (result.HasHistory)
+                result.Value=.35f*talent+.65f*(weighted/weights);
+            else
+            {
+                // Opening rosters lack historical box scores; use the conservative
+                // registration estimate and limit the first renewal's increase.
+                float use=Clip(p.LastSeasonRegistrationDays/(float)RosterManagement.RegistrationDaysPerSeason,0f,1f);
+                result.Value=min+(talent-min)*(.45f+.55f*use);
+            }
+            return result;
+        }
+
+        // The 25% existing domestic salary cut floor is preserved. Full-season
+        // breakouts may receive a larger increase, but never an exponential jump
+        // driven just by hidden ability, age, or an agent.
+        public static float DomesticAsking(PlayerData p,int year,LeagueSimulation league=null,
+            Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
+        {
+            var market=Market(p,year,league,batch);
+            float min=RosterManagement.MinimumSalaryEok, previous=Math.Max(min,p.SalaryEok);
+            float age=AgeValue(p);
+            float target=Math.Max(min,market.Value*age*PlayerAgent.RenewalPremium(p));
+            float desired=previous+(target-previous)*(target>=previous?.50f:.60f);
+            bool exceptional=market.LatestMvp || market.LatestWorkload>=.9f&&market.LatestQuality>=.45f;
+            bool standout=exceptional || market.LatestWorkload>=.65f&&market.LatestQuality>=.25f;
+            float rate=!market.HasLatest?.10f:!market.PlayedLatest?0f:exceptional?.30f:standout?.25f:.15f;
+            float ageRaise=.60f+.40f*age;
+            float raise=previous*rate;
+            float wage=LeagueEconomy.SalaryIndex(year);
+            // Low-paid, proven young breakouts can catch up in absolute currency
+            // rather than being trapped forever near the minimum salary.
+            if (market.PlayedLatest&&standout&&previous<2f*wage)
+                raise=Math.Max(raise,(exceptional?.75f:.40f)*wage);
+            float ceiling=(float)(Math.Floor((previous+raise*ageRaise)*100d+.0001d)/100d);
+            float floor=Up(Math.Max(min,p.SalaryEok*.75f));
+            return Math.Max(floor,Math.Min(ceiling,Up(Clip(desired,min,1000f))));
+        }
+
+        // Free-agent value is projected across the guaranteed years, with a
+        // market premium and modest prior-pay anchor. Price the entire guarantee
+        // (salary + the existing 32% signing bonus), not salary alone.
+        public static float FAAnnualSalary(PlayerData p,int year,int years,LeagueSimulation league=null,
+            Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
+        {
+            var market=Market(p,year,league,batch);
+            int term=Math.Max(1,years);
+            float projection=Enumerable.Range(0,term).Average(i=>AgeValue(p,i));
+            float annualPackage=(.25f*Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)+
+                .75f*market.Value*1.35f)*projection;
+            return Math.Max(.4f,(float)Math.Round(annualPackage/1.32f,1));
+        }
+
         // Recent observed production. Shrink small samples; evaluate starters and relievers
         // against different workloads. A batch lives only for the current operation.
         public static float RecentPerformance(PlayerData p, LeagueSimulation league, int year,
@@ -169,10 +291,13 @@ namespace BaseballDynasty
                 quality = Clip(wrc / 100f - 1f, -.8f, .8f);
                 evidence = season.Year + "년 1군 " + line.PA + "PA / OPS " + line.OPS.ToString("0.000") + " / wRC+ " + wrc;
             }
-            float factor = season == null ? .85f : Clip(.72f + .28f * workload + .75f * quality * workload, .50f, 1.65f);
+            float factor = season == null ? .85f : Clip(.72f + .28f * workload + .40f * quality * workload, .50f, 1.40f);
             if (season != null && record != null)
-                factor = Clip(factor * (.96f + .12f * RecentPerformance(p, league, p.RenewalPendingSeason, batch)), .50f, 1.70f);
-            factor = Clip(factor * PlayerAgent.RenewalPremium(p), .50f, 1.75f);
+                factor *= .98f + .08f * RecentPerformance(p, league, p.RenewalPendingSeason, batch);
+            float ageValue=AgeValue(p);
+            float growthCap=workload>=.85f&&quality>=.35f?.25f:.15f;
+            factor = Clip(factor * PlayerAgent.RenewalPremium(p) * (.65f+.35f*ageValue), .45f, 1f+growthCap*(.6f+.4f*ageValue));
+            evidence += " · 연령 가치 "+Math.Round(ageValue*100f)+"%";
             float bonusShare = Clip(.12f + .08f * workload + .15f * quality * workload, .10f, .35f);
             float previousTotal = ForeignPlayerMarket.UsdToEok(ForeignPlayerMarket.PreviousContractUsd(p));
             float total = (float)Math.Round(Clip(previousTotal * factor, RosterManagement.MinimumSalaryEok + .01f, 1000f), 2);
@@ -196,11 +321,10 @@ namespace BaseballDynasty
         public SalaryQuote Quote(PlayerData p, LeagueSimulation league, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
             if (p.IsForeignPlayer) return ForeignQuote(p, league, negotiation, batch);
-            float baseline = RosterManagement.AskingSalary(p);
-            float form = RecentPerformance(p, league, p.RenewalPendingSeason, batch);
-            float adjustment = 1f + .38f * form;
+            int year=p.RenewalPendingSeason>0?p.RenewalPendingSeason:Math.Max(LeagueEconomy.BaseYear,p.SalaryEffectiveSeason);
+            float form = RecentPerformance(p, league, year, batch);
             string evidence = "직전 시즌 1군 기록 없음 · 기존 연봉 및 등록일 기준";
-            var season = league?.Seasons.FirstOrDefault(s => s.Year == p.RenewalPendingSeason - 1 && s.Complete);
+            var season = league?.Seasons.FirstOrDefault(s => s.Year == year - 1 && s.Complete);
             var record = season?.Record(p);
             if (record != null && p.IsPitcher && record.Pitching.Outs > 0)
             {
@@ -213,12 +337,12 @@ namespace BaseballDynasty
                 int wrc = Analytics(season, batch).WrcPlus(line);
                 evidence = season.Year + "년 " + line.PA + "PA / OPS " + line.OPS.ToString("0.000") + " / wRC+ " + wrc;
             }
-            else if (season != null && p.ServiceSeasons > 0 && p.LastSeasonRegistrationDays < 60)
-                adjustment *= .88f;
-            if (season != null) evidence += " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
-            if (season?.Awards?.Mvp?.Player == p) adjustment += .08f;
-            adjustment *= PlayerAgent.RenewalPremium(p);
-            float asking = Up(Clip(Math.Max(p.SalaryEok * .75f, baseline * adjustment), RosterManagement.MinimumSalaryEok, 1000f));
+            if (season != null)
+                evidence += record == null || (p.IsPitcher ? record.Pitching.Outs == 0 : record.Batting.PA == 0)
+                    ? " · 직전 시즌 출전 없음: 인상 제한" : " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
+            float asking = DomesticAsking(p,year,league,batch);
+            evidence += " · 연령 가치 "+Math.Round(AgeValue(p)*100f)+"% / 전년 대비 "+
+                (100f*(asking/Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)-1f)).ToString("+0.0;-0.0;0.0")+"%";
             int rejects = Rejections(p);
             float discount = NegotiationDiscount(p, negotiation, rejects);
             float floor = Up(Math.Max(RosterManagement.MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, asking * (1f - discount))));

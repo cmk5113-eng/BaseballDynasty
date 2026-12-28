@@ -95,6 +95,52 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Annual foreign contract expiry, renewal, release, cap and save migration passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Domestic Salary Aging and Raise Limits")]
+    public static void RunDomesticAgeSalaryQuotes()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        season.Schedule.Clear();
+        int year = season.Year + 1;
+        PlayerData Fixture(string name, int age, float salary, int pa, int hits)
+        {
+            var p = new PlayerData { Name = name, Type = PlayerType.Batter, PrimaryPosition = "1B",
+                Age = age, SalaryEok = salary, RenewalPendingSeason = year, DraftEntrySeason = season.Year,
+                Contact = 95, Power = 95, Discipline = 95, Athleticism = 95 };
+            var record = new SeasonPlayerRecord { Player = p };
+            record.Batting.PA = pa; record.Batting.AB = pa * 9 / 10;
+            record.Batting.BB = pa / 10; record.Batting.H = hits; record.Batting.HR = hits / 5; record.Batting.R = hits / 2;
+            season.Players.Add(p, record);
+            return p;
+        }
+        var young = Fixture("전성기", 28, 5f, 500, 170);
+        var old = Fixture("고령", 40, 5f, 500, 170);
+        var inactive = Fixture("미출전", 28, 5f, 0, 0);
+        var weak = Fixture("부진", 28, 5f, 500, 65);
+        var breakout = Fixture("저연봉 활약", 25, .5f, 550, 220);
+        var data = new SalaryNegotiationData();
+        SalaryQuote Quote(PlayerData p) => data.Quote(p, s.League, 70);
+        Check(SalaryNegotiationData.AgeValue(young) == 1f &&
+            SalaryNegotiationData.AgeValue(old) < .60f, "Age value declines beyond peak");
+        Check(Quote(young).AskingEok > Quote(old).AskingEok &&
+            Quote(young).AskingEok > Quote(weak).AskingEok, "Production and age matter for identical ability and prior pay");
+        Check(Quote(young).AskingEok <= 6.50f && Quote(old).AskingEok >= 3.75f &&
+            Quote(inactive).AskingEok <= 5f, "Raise caps, no-play freeze and existing cut floor");
+        Check(Quote(breakout).AskingEok > .5f && Quote(breakout).AskingEok <= .5f + .75f * LeagueEconomy.SalaryIndex(year) + .001f,
+            "Limited low-pay breakout exception");
+        Check(SalaryNegotiationData.DomesticAsking(young, year) <= 5.50f, "Missing league history caps rise at 10%");
+        Check(SalaryNegotiationData.RecommendedFAYears(young) == 4 && SalaryNegotiationData.RecommendedFAYears(old) == 1 &&
+            SalaryNegotiationData.FAAnnualSalary(young, year, 4, s.League) >
+                SalaryNegotiationData.FAAnnualSalary(old, year, 1, s.League), "FA term and projected contract value");
+        Check(SalaryNegotiationData.AgeValue(old, 3) < SalaryNegotiationData.AgeValue(old), "Future years age");
+        float before = SalaryNegotiationData.AgeValue(old);
+        PlayerTitles.GrantMajorLeaguer(old, new DateTime(season.Year, 1, 1), 0);
+        Check(SalaryNegotiationData.AgeValue(old) > before, "MLB longevity title is respected");
+        Check(young.SalaryEok == 5f && old.SalaryEok == 5f && breakout.SalaryEok == .5f && data.Offers.Count == 0,
+            "Quotes never rewrite existing contracts");
+        Debug.Log("Domestic salary aging, market values and raise limits passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
     public static void RunForeignPerformanceQuotes()
     {
@@ -228,6 +274,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(ReferenceEquals(restored.RosterManagement.RenewalLeague, restored.League), "league reference");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
+        RunDomesticAgeSalaryQuotes();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
         RunRosterRenewalVisibility();
