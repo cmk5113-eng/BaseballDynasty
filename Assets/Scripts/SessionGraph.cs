@@ -45,6 +45,7 @@ namespace BaseballDynasty
         {
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
+            if (version < 49 && type == typeof(LeagueSimulation) && field.Name == nameof(LeagueSimulation.MatchSupport)) return false;
             if (version < 48 && ((type == typeof(PlayerData) && field.Name == nameof(PlayerData.CapRegistrationSeasons)) ||
                 (type == typeof(RosterData) && field.Name.StartsWith("FranchiseCap", StringComparison.Ordinal)))) return false;
             if (version < 47 && ((type == typeof(LeagueSeason) && field.Name == nameof(LeagueSeason.SangmuPlayers)) ||
@@ -465,6 +466,7 @@ namespace BaseballDynasty
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
                 if (value is PlayerData appearancePlayer) AppearanceRules.Ensure(appearancePlayer);
+                if (_version < 49 && value is LeagueSimulation oldMatchSupport) oldMatchSupport.MatchSupport = new MatchSupportData();
                 if (_version < 48 && value is RosterData oldFranchiseCap) oldFranchiseCap.FranchiseCapClubId = -1;
                 if (_version < 47 && value is LeagueSeason oldSangmu) oldSangmu.SangmuPlayers = new Dictionary<PlayerData, SeasonPlayerRecord>();
                 if (_version < 46 && value is OverseasCase oldCase) oldCase.MajorSeasons = new List<OverseasSeasonResult>();

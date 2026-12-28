@@ -341,6 +341,7 @@ namespace BaseballDynasty
         public BusinessData Business { get; set; }
         public FacilityData Facilities { get; set; }
         public InjuryData Injuries { get; set; }
+        public MatchSupportData MatchSupport = new();
         private readonly StaffData _staff;
         private readonly Dictionary<PlayerData, DateTime> _lastStart = new(), _lastPitch = new();
         private readonly Dictionary<PlayerData, int> _lastPitches = new();
@@ -444,7 +445,7 @@ namespace BaseballDynasty
             public PitchingLine Active;
             public ManagerPlan Plan;
             public ManagerGameReport Report;
-            public float Preparation, Chemistry;
+            public float Preparation, Chemistry, MatchPreparation;
             public readonly Dictionary<PlayerData, float> Form = new();
             public bool AceStarter, HigherRankOpponent, RivalryMatch, ClosingAssignment, Postseason;
         }
@@ -834,6 +835,9 @@ namespace BaseballDynasty
             }
             away.AceStarter = awayAce; home.AceStarter = homeAce;
             away.Postseason = home.Postseason = !game.IsFutures && game.PostseasonStage >= 0;
+            float matchSupport = MatchSupport?.Consume(game) ?? 0f;
+            if (away.Club.Id == 0) away.MatchPreparation = matchSupport;
+            if (home.Club.Id == 0) home.MatchPreparation = matchSupport;
             // Capture pre-game context once (not per plate appearance). Unplayed standings
             // cannot manufacture a higher-ranked opponent on opening day.
             bool TeamHas(TeamGame team, PlayerSpecialSkill skill) =>
@@ -1040,6 +1044,9 @@ namespace BaseballDynasty
                 float platoon = batter.BatSide == "양" || batter.BatSide != pitcher.ThrowHand ? 0.012f : -0.006f;
                 float k = PlateAppearanceModel.StrikeoutChance(stuff, contact, discipline, batter, pitcher);
                 float bb = PlateAppearanceModel.WalkChance(discipline, command - fatigue, environment.WalkFactor, batter, pitcher);
+                float singleShift = MatchSupportData.SingleShift(offense.MatchPreparation, defense.MatchPreparation, inning, battingLead, scoringPosition);
+                float walkShift = MatchSupportData.WalkShift(offense.MatchPreparation, defense.MatchPreparation, inning, battingLead, scoringPosition);
+                if (walkShift != 0f) bb = Clamp(bb + walkShift, .001f, Math.Max(.001f, 1f - k - .12f));
                 float hp = 0.008f;
                 float hr = Clamp(Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f)*environment.EffectiveHR, .004f, .10f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f)*environment.EffectiveTriples;
@@ -1080,10 +1087,14 @@ namespace BaseballDynasty
                 var hits = PlateAppearanceModel.ContactHits(k, bb, hp, hr, contact, stuff, actualFit,
                     batter.Athleticism, platoon, home, dbl, triple, environment.EffectiveHits);
                 float bip = Math.Max(.0001f, 1f - k - bb - hp - hr);
-                float expectedOut = Clamp(1f - (expectedHits.Single + expectedHits.Double + expectedHits.Triple) / bip, 0f, 1f);
-                bool converted = roll >= hits.Triple && roll - hits.Triple >= hits.Double && roll - hits.Triple - hits.Double >= hits.Single;
+                float expectedSingle = singleShift == 0f ? expectedHits.Single :
+                    Clamp(expectedHits.Single + singleShift, 0f, Math.Max(0f,bip-expectedHits.Double-expectedHits.Triple));
+                float single = singleShift == 0f ? hits.Single :
+                    Clamp(hits.Single + singleShift, 0f, Math.Max(0f,bip-hits.Double-hits.Triple));
+                float expectedOut = Clamp(1f - (expectedSingle + expectedHits.Double + expectedHits.Triple) / bip, 0f, 1f);
+                bool converted = roll >= hits.Triple && roll - hits.Triple >= hits.Double && roll - hits.Triple - hits.Double >= single;
                 fielder.FieldingRecord().RecordRange(converted, expectedOut);
-                float single = hits.Single; dbl = hits.Double; triple = hits.Triple;
+                dbl = hits.Double; triple = hits.Triple;
                 if (roll < triple)
                 {
                     b.AB++; b.H++; b.Triples++; p.H++;

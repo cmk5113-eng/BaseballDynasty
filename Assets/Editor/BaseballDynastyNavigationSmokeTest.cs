@@ -24,6 +24,9 @@ public static class BaseballDynastyNavigationSmokeTest
         Check(NavigationCatalog.Sections(MainSection.Settings), new[] { "저장 / 불러오기" });
         Check(NavigationCatalog.Sections(MainSection.Home), Array.Empty<string>());
         Check(NavigationCatalog.Sections(MainSection.Search), Array.Empty<string>());
+        var profileTabs=(string[])typeof(BaseballDynastyApp).GetField("PlayerProfileTabs",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
+        Check(profileTabs,new[]{"개요","능력","기록","훈련","메디컬","심리·관계","계약","병역","해외 진출","이력"});
         Debug.Log("Baseball Dynasty navigation smoke test passed.");
     }
 

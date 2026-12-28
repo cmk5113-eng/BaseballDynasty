@@ -29,7 +29,7 @@ namespace BaseballDynasty
         {
             var card = RuntimeUI.Panel(parent, name, _panel, new Vector2(x1, y1),
                 new Vector2(x2, y2), Vector2.zero, Vector2.zero);
-            TradeLabel(card.transform, title, 30, _white, .05f, .80f, .68f, .96f, true);
+            TradeLabel(card.transform, title, 30, _white, .05f, .80f, name=="NextMatch"?.40f:.68f, .96f, true);
             if (onClick != null)
             {
                 var b = RuntimeUI.Button(card.transform, action, _panel2, _white,
@@ -50,6 +50,8 @@ namespace BaseballDynasty
                 36, _white, .035f, .90f, .965f, .985f, true);
             var nextCard = DashboardCard(page.transform, "NextMatch", "다음 경기", .035f, .50f, .49f, .885f,
                 "일정", OpenLeagueSchedule);
+            SupportButton(nextCard.transform,"특별지원",.42f,.82f,.69f,.95f,
+                ()=>OpenPremiumSupportCenter(3,()=>{CloseModal();ShowHome();}));
             var resultCard = DashboardCard(page.transform, "RecentResults", "최근 경기 결과", .51f, .50f, .965f, .885f,
                 "경기 기록", OpenLeagueSchedule);
             var eventsCard = DashboardCard(page.transform, "UpcomingEvents", "주요 일정", .035f, .055f, .49f, .475f,

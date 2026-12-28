@@ -77,7 +77,56 @@ public static class BaseballDynastyPremiumSupportSmokeTest
         if(excluded!=null)Check(!rd.Effect(excluded,rd.Camp.Start,rd.Camp.End,30,restored.Injuries).Applied,"unbooked player gets no benefit");
         rd.Prune(rd.Camp.End);
         Check(rd.Personal.Count==0&&rd.Camp.Participants.Count==0&&rd.Camp.OriginalCount>0,"expired support releases references but retains season lock");
+        RunMatchSupport();
         Debug.Log("Baseball Dynasty premium support smoke test passed.");
     }
+
+    [MenuItem("Baseball Dynasty/Tests/Match Preparation Support")]
+    public static void RunMatchSupport()
+    {
+        var s=new GameSession();
+        s.Finance.CashEok=100f;
+        var date=s.Calendar.CurrentDate;
+        var support=s.League.MatchSupport;
+        var all=s.League.Current.Schedule.Where(g=>g.Involves(0)).OrderBy(g=>g.Date).ToList();
+        var first=all.First();
+        var rival=s.League.Current.Schedule.First(g=>!g.Involves(0));
+        var futures=s.League.Futures.Current.Schedule.First(g=>g.Involves(0));
+        var p=s.Roster.FirstTeam[0];int contact=p.Contact;float salary=p.SalaryEok;
+        int payments=s.Finance.Budget.Payments.Count;
+        var q=support.Quote(s,5);
+        Check(q.Available&&q.GameLimit==7&&Near(q.CostEok,15f)&&Near(q.TargetMargin,3f),"seven scheduled games and tier price");
+        Check(support.Plan==null&&s.Finance.CashEok==100f,"quote is pure");
+        Check(support.Buy(s,5,out _) == null&&Near(s.Finance.CashEok,85f)&&s.Finance.Budget.Payments.Count==payments+1,
+            "one operating expense");
+        Check(p.Contact==contact&&p.SalaryEok==salary,"no permanent player or salary change");
+        Check(support.Buy(s,1,out _)!=null&&Near(s.Finance.CashEok,85f),"overlapping purchase blocked");
+        Check(Near(support.ForGame(first),1f)&&support.ForGame(all[7])==0f&&support.ForGame(rival)==0f&&support.ForGame(futures)==0f,
+            "only the reserved first-team games");
+        Check(MatchSupportData.SingleShift(1,0,9,0,true)>MatchSupportData.SingleShift(1,0,2,0,false)&&
+            Near(MatchSupportData.SingleShift(1,0,9,0,true),-MatchSupportData.SingleShift(0,1,9,0,true)),
+            "close late pressure and symmetrical offense/defense rate shifts");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
+        var restoredFirst=restored.League.Current.Schedule.First(g=>g.Involves(0)&&g.Date==first.Date);
+        var restoredSupport=restored.League.MatchSupport;
+        Check(restoredSupport.Plan.RegularGames.Contains(restoredFirst)&&Near(restoredSupport.ForGame(restoredFirst),1f),
+            "save roundtrip preserves booked game reference");
+        Check(Near(support.Consume(first),1f)&&support.Consume(first)==0f&&support.Plan.AppliedGames.Count==1,
+            "single consumption per game");
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV48ForTest(s),48);
+        Check(legacy.League.MatchSupport!=null&&legacy.League.MatchSupport.Plan==null,"v48 migration");
+        // Simulate the normal opening-day path, not an artificial score adjustment.
+        restored.RosterManagement.AutoRenewAll(date);
+        restored.League.Advance(date,restoredFirst.Date.AddDays(1),false);
+        Check(restoredFirst.Played&&(restoredFirst.Forfeit?!restoredSupport.Plan.AppliedGames.Contains(restoredFirst):
+            restoredSupport.Plan.AppliedGames.Contains(restoredFirst)),"match engine consumes support on actual non-forfeited game");
+        // Postseason games are generated dynamically; only the booked stage has a benefit.
+        var post=new MatchSupportData{Plan=new MatchSupportEnrollment{Season=date.Year,Stage=3,Tier=5,GameLimit=7,Start=new DateTime(date.Year,10,1)}};
+        var final=new BallGame{Date=new DateTime(date.Year,10,25),Home=s.League.Clubs[0],Away=s.League.Clubs[1],PostseasonStage=3};
+        var other=new BallGame{Date=final.Date,Home=final.Home,Away=final.Away,PostseasonStage=2};
+        Check(post.ForGame(other)==0f&&Near(post.Consume(final),1f)&&post.Consume(final)==0f,"series-stage binding and replay protection");
+        Debug.Log("Match support purchases, scope, save migration and match execution passed.");
+    }
+
 }
 #endif

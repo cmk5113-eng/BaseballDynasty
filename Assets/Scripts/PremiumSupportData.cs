@@ -247,4 +247,128 @@ namespace BaseballDynasty
             if(Camp!=null&&Camp.End<=through)Camp.Participants.Clear();
         }
     }
+
+    // A prepaid legal preparation programme: scouting, mental coaching, rest
+    // and nutrition. It never edits a player's ratings, contracts or injuries.
+    public sealed class MatchSupportEnrollment
+    {
+        public int Season, Stage, Tier, GameLimit;
+        public DateTime Start;
+        public float CostEok;
+        public readonly List<BallGame> RegularGames = new();
+        public readonly List<BallGame> AppliedGames = new();
+    }
+
+    public sealed class MatchSupportQuote
+    {
+        public int Season, Stage, Tier, GameLimit;
+        public DateTime Start;
+        public float CostEok, TargetMargin;
+        public string Scope, Error;
+        public List<BallGame> RegularGames = new();
+        public bool Available => string.IsNullOrEmpty(Error);
+    }
+
+    public sealed class MatchSupportData
+    {
+        private static readonly float[] Prices = { 1f, 3f, 5f, 10f, 15f };
+        private static readonly float[] Targets = { .7f, 1.4f, 2.1f, 2.7f, 3f };
+        public static readonly string[] Names = { "집중 분석", "경기 준비 강화", "종합 컨디션 지원", "프리미엄 시리즈 지원", "최정예 시리즈 지원" };
+        public MatchSupportEnrollment Plan;
+        public static float Target(int tier) => tier>=1&&tier<=5?Targets[tier-1]:0f;
+        public static float Strength(int tier) => Target(tier)/3f;
+        private static int SeriesLimit(int stage) => stage==3?7:stage==0?2:5;
+
+        public MatchSupportQuote Quote(GameSession s, int tier)
+        {
+            var date=s.Calendar.CurrentDate.Date;
+            var season=s.League.Current;
+            var q=new MatchSupportQuote{Season=season.Year,Stage=-1,Tier=tier,Start=date,Scope="다음 정규시즌 경기"};
+            if(tier<1||tier>5){q.Error="잘못된 지원 단계입니다.";return q;}
+            var series=season.Postseason?.Current;
+            if(season.Complete)
+            {
+                if(series==null||series.Complete||series.NextGame==null||!series.NextGame.Involves(0)||series.NextGame.Date<date)
+                {q.Error="현재 우리 구단의 확정된 포스트시즌 시리즈가 없습니다.";return q;}
+                q.Stage=series.Stage;q.Scope=series.Name;q.Start=series.NextGame.Date;
+                q.GameLimit=Math.Max(1,SeriesLimit(series.Stage)-series.Games.Count);
+                if(Plan!=null&&Plan.Season==q.Season&&Plan.Stage==q.Stage)
+                    q.Error="이 시리즈의 특별지원은 이미 신청했습니다.";
+            }
+            else
+            {
+                q.RegularGames=season.Schedule.Where(g=>!g.Played&&!g.IsFutures&&g.Involves(0)&&g.Date>=date)
+                    .OrderBy(g=>g.Date).Take(7).ToList();
+                q.GameLimit=q.RegularGames.Count;
+                if(q.GameLimit==0){q.Error="지원 가능한 정규시즌 경기가 없습니다.";return q;}
+                q.Start=q.RegularGames[0].Date;
+                if(Plan!=null&&Plan.Season==q.Season&&Plan.Stage==-1&&Plan.RegularGames.Any(g=>!g.Played))
+                    q.Error="이미 예약된 경기 특별지원이 진행 중입니다.";
+            }
+            // Shortened series / late bookings use the same per-game price,
+            // but there is no refund if a series ends early.
+            q.CostEok=(float)Math.Round(Prices[tier-1]*q.GameLimit/7f,2,MidpointRounding.AwayFromZero);
+            q.TargetMargin=Targets[tier-1]*q.GameLimit/7f;
+            if(q.Error==null&&s.Finance.CashEok+.0001f<q.CostEok)q.Error="보유 현금이 부족합니다.";
+            return q;
+        }
+
+        public string Buy(GameSession s,int tier,out string result)
+        {
+            result=null;
+            var q=Quote(s,tier);
+            if(!q.Available)return q.Error;
+            if(!s.Finance.TrySpend(q.CostEok,s.Calendar.CurrentDate,BudgetCategory.GameOperations,"경기 특별지원 · "+q.Scope+" · "+Names[tier-1]))
+                return "보유 현금이 부족합니다.";
+            Plan=new MatchSupportEnrollment{Season=q.Season,Stage=q.Stage,Tier=tier,Start=q.Start,
+                GameLimit=q.GameLimit,CostEok=q.CostEok};
+            Plan.RegularGames.AddRange(q.RegularGames);
+            result=q.Scope+" · 최대 "+q.GameLimit+"경기 · "+Names[tier-1]+" · "+q.CostEok.ToString("0.00")+"억 지출";
+            return null;
+        }
+
+        // Regular games are booked by reference. Postseason games are generated
+        // one at a time, so bind them to the current season and series stage.
+        public float ForGame(BallGame game)
+        {
+            var p=Plan;
+            if(p==null||game==null||game.Played||game.IsFutures||!game.Involves(0)||
+                game.Date.Year!=p.Season||game.Date<p.Start||game.PostseasonStage!=p.Stage||
+                p.AppliedGames.Count>=p.GameLimit||p.AppliedGames.Contains(game))return 0f;
+            if(p.Stage==-1&&!p.RegularGames.Contains(game))return 0f;
+            return Strength(p.Tier);
+        }
+
+        public float Consume(BallGame game)
+        {
+            float strength=ForGame(game);
+            if(strength>0f)Plan.AppliedGames.Add(game);
+            return strength;
+        }
+
+        // Max-tier target is ~3 runs of net margin over seven full games, not
+        // awarded runs. Close late innings and runners in scoring position get
+        // a modest extra preparation benefit; blowouts get less.
+        public static float Pressure(int inning,int lead,bool scoringPosition)
+        {
+            int gap=Math.Abs(lead);
+            if(gap>=5)return .55f;
+            return (inning>=7&&gap<=1?1.35f:.85f)+(scoringPosition&&gap<=2?.10f:0f);
+        }
+        public static float SingleShift(float offense,float defense,int inning,int lead,bool scoringPosition) =>
+            .0065f*(offense-defense)*Pressure(inning,lead,scoringPosition);
+        public static float WalkShift(float offense,float defense,int inning,int lead,bool scoringPosition) =>
+            .0007f*(offense-defense)*Pressure(inning,lead,scoringPosition);
+
+        public string Status(GameSession s)
+        {
+            var p=Plan;
+            if(p==null||p.Season!=s.League.Current.Year)return "신청 내역 없음";
+            string scope=p.Stage<0?"정규시즌":p.Stage==0?"와일드카드":p.Stage==1?"준플레이오프":p.Stage==2?"플레이오프":"한국시리즈";
+            var series=s.League.Current.Postseason?.Current;
+            bool ended=p.Stage<0?!p.RegularGames.Any(g=>!g.Played):series==null||series.Complete||series.Stage!=p.Stage;
+            return scope+" · "+Names[p.Tier-1]+" · "+p.AppliedGames.Count+"/"+p.GameLimit+"경기 적용"+(ended||p.AppliedGames.Count>=p.GameLimit?" · 종료":" · 예약/진행 중");
+        }
+    }
+
 }

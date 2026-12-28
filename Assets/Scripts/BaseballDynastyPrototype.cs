@@ -2160,7 +2160,7 @@ namespace BaseballDynasty
             }
             RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.025f),new Vector2(.965f,.105f),Vector2.zero,Vector2.zero,CloseModal);
         }
-        private void ShowMilitaryPlayer(PlayerData p)
+        private void ShowMilitaryPlayer(PlayerData p, Action back = null)
         {
             var dialog=RosterDialog("MilitaryPlayer",.18f,.13f);
             TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.84f,.96f,.97f,true);
@@ -2185,12 +2185,13 @@ namespace BaseballDynasty
             exam.interactable=can;
             var enlist=RuntimeUI.Button(dialog.transform,"일반 입대",_panel2,_white,new Vector2(.67f,.22f),new Vector2(.96f,.33f),Vector2.zero,Vector2.zero,()=>Choose(MilitaryDecision.Enlist,"일반 입대"));
             enlist.interactable=can;
-            RuntimeUI.Button(dialog.transform,"병역 목록",_panel2,_white,new Vector2(.04f,.045f),new Vector2(.40f,.15f),Vector2.zero,Vector2.zero,ShowMilitaryCenter);
-            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.045f),new Vector2(.96f,.15f),Vector2.zero,Vector2.zero,CloseModal);
+            RuntimeUI.Button(dialog.transform,back==null?"병역 목록":"선수 프로필",_panel2,_white,new Vector2(.04f,.045f),new Vector2(.40f,.15f),Vector2.zero,Vector2.zero,back??(Action)ShowMilitaryCenter);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.045f),new Vector2(.96f,.15f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
 
         // Keep the player's identity and portrait fixed while changing the information tab.
-        private static readonly string[] PlayerProfileTabs = { "개요", "능력", "성적", "계약", "관리", "이력" };
+        private static readonly string[] PlayerProfileTabs = { "개요", "능력", "기록", "훈련", "메디컬", "심리·관계", "계약", "병역", "해외 진출", "이력" };
+        private const int PlayerProfileDevTab = 10;
 
         private void ShowPlayerDetail(PlayerData player, Action returnToList = null, int tab = 0, bool readOnly = false)
         {
@@ -2202,7 +2203,7 @@ namespace BaseballDynasty
                 return;
             }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            tab = Mathf.Clamp(tab, 0, 6);
+            tab = Mathf.Clamp(tab, 0, PlayerProfileDevTab);
 #else
             tab = Mathf.Clamp(tab, 0, PlayerProfileTabs.Length - 1);
 #endif
@@ -2225,16 +2226,12 @@ namespace BaseballDynasty
                 player.Age + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
                 .045f,.845f,.73f,.895f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            RuntimeUI.Button(dialog.transform, tab == 6 ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
+            RuntimeUI.Button(dialog.transform, tab == PlayerProfileDevTab ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
                 new Vector2(.76f,.875f),new Vector2(.955f,.96f),Vector2.zero,Vector2.zero,
-                () => ShowPlayerDetail(player, returnToList, tab == 6 ? 1 : 6, readOnly));
+                () => ShowPlayerDetail(player, returnToList, tab == PlayerProfileDevTab ? 1 : PlayerProfileDevTab, readOnly));
 #endif
 
             DrawPlayerAppearanceCard(dialog.transform,player,club?.Id ?? -1);
-            if (club != null)
-                RuntimeUI.Button(dialog.transform,"유니폼",_panel2,_white,new Vector2(.05f,.14f),new Vector2(.30f,.19f),
-                    Vector2.zero,Vector2.zero,()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
-
             if (overseas?.Away==true)
             {
                 AddMetricCard(dialog.transform,"해외 활동",overseas.Accepted?.LeagueLabel??"해외","해외 경기 미집계",.325f,.755f,.625f,.85f);
@@ -2245,45 +2242,94 @@ namespace BaseballDynasty
                 StarCard(dialog.transform,"종합 기량",rating.Current,"스카우터 추정",.325f,.755f,.625f,.85f);
                 StarCard(dialog.transform,"잠재력",rating.Potential,"스카우터 추정",.65f,.755f,.955f,.85f);
             }
+            var injury = _session.Injuries.Active(player,date);
+            bool manage = own && !readOnly;
+            // All information and actions use the same ten destinations. A second
+            // tab row keeps labels readable alongside the existing portrait.
             for (int i = 0; i < PlayerProfileTabs.Length; i++)
             {
                 int index = i;
-                float x = .325f + i * .105f;
-                var button = RuntimeUI.Button(dialog.transform,PlayerProfileTabs[i],tab == i ? _session.ClubColor : _panel2,_white,
-                    new Vector2(x,.685f),new Vector2(x+.10f,.745f),Vector2.zero,Vector2.zero,
+                float x = .325f + (i % 5) * .126f;
+                float y = i < 5 ? .685f : .62f;
+                bool attention = index==4&&injury!=null ||
+                    manage&&(index==6&&player.RenewalPendingSeason>0 || index==7&&MilitaryRules.CanDecide(player) ||
+                    index==5&&ClubhouseData.ReadProfile(player).TradeRequest);
+                var label = PlayerProfileTabs[i]+(attention?" !":"");
+                var button = RuntimeUI.Button(dialog.transform,label,tab == i ? _session.ClubColor : _panel2,_white,
+                    new Vector2(x,y),new Vector2(x+.12f,y+.06f),Vector2.zero,Vector2.zero,
                     ()=>ShowPlayerDetail(player,returnToList,index,readOnly));
-                button.GetComponentInChildren<Text>().fontSize = 21;
+                var text=button.GetComponentInChildren<Text>();
+                text.resizeTextForBestFit=true;text.resizeTextMinSize=15;text.resizeTextMaxSize=22;
+                if(attention&&tab!=i)text.color=new Color(1f,.78f,.38f);
             }
             DrawProfileSections(dialog, PlayerProfileSections(player, tab, own));
 
-            // Detailed records and management actions are kept separate from the information tabs.
-            RuntimeUI.Button(dialog.transform,"커리어",_panel2,_white,new Vector2(.325f,.15f),new Vector2(.475f,.216f),
-                Vector2.zero,Vector2.zero,()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
-            RuntimeUI.Button(dialog.transform,"최근 경기",_panel2,_white,new Vector2(.485f,.15f),new Vector2(.635f,.216f),
-                Vector2.zero,Vector2.zero,()=>ShowRecentPlayerGames(player,0,RememberModalScroll(back)));
-            if (overseas?.Away==true)
-                RuntimeUI.Button(dialog.transform,"해외 계약",_panel2,_white,new Vector2(.645f,.15f),new Vector2(.955f,.216f),
-                    Vector2.zero,Vector2.zero,()=>ShowOverseasDetail(player,overseas,RememberModalScroll(back)));
-            if (own && !readOnly)
+            // Each action is located inside its relevant tab; no miscellaneous
+            // buttons below the portrait compete with the information navigation.
+            var actions=new List<(string Name,Action Click,bool Enabled)>();
+            void AddAction(string label,Action action,bool enabled=true)=>actions.Add((label,action,enabled));
+            switch(tab)
             {
-                RuntimeUI.Button(dialog.transform,"심리 / 면담",_panel2,_white,new Vector2(.645f,.15f),new Vector2(.795f,.216f),
-                    Vector2.zero,Vector2.zero,()=>ShowClubhousePlayer(player,returnToList:RememberModalScroll(back)));
-                RuntimeUI.Button(dialog.transform,"계약 상세",_panel2,_white,new Vector2(.805f,.15f),new Vector2(.955f,.216f),
-                    Vector2.zero,Vector2.zero,()=>ShowPlayerContract(player,RememberModalScroll(back)));
-                var injury = _session.Injuries.Active(player,date);
-                RuntimeUI.Button(dialog.transform,MilitaryRules.CanDecide(player)||MilitaryRules.IsServing(player)?"병역 관리":injury==null?"육성 / 이동":"재활 관리",
-                    _panel2,_white,new Vector2(.045f,.035f),new Vector2(.25f,.12f),Vector2.zero,Vector2.zero,()=>{
-                        if(MilitaryRules.CanDecide(player)||MilitaryRules.IsServing(player)) ShowMilitaryPlayer(player);
-                        else if(injury==null) ShowPlayerTraining(player,RememberModalScroll(back)); else ShowInjuryDetail(injury);
-                    });
-                var renew = RuntimeUI.Button(dialog.transform,"재계약",_panel2,_white,new Vector2(.26f,.035f),new Vector2(.44f,.12f),
-                    Vector2.zero,Vector2.zero,()=>ShowPlayerRenewal(player,returnToList:RememberModalScroll(back)));
-                renew.interactable = player.RenewalPendingSeason > 0;
-                RuntimeUI.Button(dialog.transform,"방출",new Color(.45f,.12f,.15f),_white,new Vector2(.45f,.035f),new Vector2(.60f,.12f),
-                    Vector2.zero,Vector2.zero,()=>ConfirmPlayerRelease(player));
-                if(!player.IsForeignPlayer)
-                    RuntimeUI.Button(dialog.transform,"해외 진출",_panel2,_white,new Vector2(.61f,.035f),new Vector2(.78f,.12f),
-                        Vector2.zero,Vector2.zero,()=>ShowOverseasDetail(player,_session.Overseas.Active(player),RememberModalScroll(back)));
+                case 0:
+                    if(club!=null)AddAction("유니폼 보기",()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
+                    break;
+                case 2:
+                    AddAction("연도별·통산 기록",()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
+                    AddAction("최근 경기 기록",()=>ShowRecentPlayerGames(player,0,RememberModalScroll(back)));
+                    break;
+                case 3:
+                    if(manage)
+                    {
+                        AddAction("훈련 중점·이동",()=>ShowPlayerTraining(player,RememberModalScroll(back)));
+                        AddAction("훈련 강도·이력",()=>ShowDevelopmentProgram(player,back:RememberModalScroll(back)));
+                        if(!player.IsPitcher)AddAction("수비 훈련",()=>ShowFieldingTraining(player,RememberModalScroll(back)));
+                        AddAction("특별 훈련",()=>{var ret=RememberModalScroll(back);ShowPremiumIndividual(player,SupportService.Training,()=>LeavePremiumSupport(ret));});
+                    }
+                    break;
+                case 4:
+                    var episode=injury??_session.Injuries.PlayerHistory(player).LastOrDefault();
+                    if(episode!=null && (manage || !own))
+                        AddAction(injury!=null?"재활 상세":"최근 부상 상세",()=>ShowInjuryDetail(episode,RememberModalScroll(back)));
+                    if(manage)AddAction("특별 회복",()=>{var ret=RememberModalScroll(back);ShowPremiumIndividual(player,SupportService.Recovery,()=>LeavePremiumSupport(ret));});
+                    break;
+                case 5:
+                    if(manage)
+                    {
+                        AddAction("개인 면담",()=>ShowClubhousePlayer(player,returnToList:RememberModalScroll(back)));
+                        AddAction("인간관계",()=>ShowPlayerRelationships(player,RememberModalScroll(back)));
+                    }
+                    break;
+                case 6:
+                    if(manage)
+                    {
+                        AddAction("계약 상세·옵션",()=>ShowPlayerContract(player,RememberModalScroll(back)));
+                        AddAction("재계약 협상",()=>ShowPlayerRenewal(player,returnToList:RememberModalScroll(back),profileOrigin:true),player.RenewalPendingSeason>0);
+                        AddAction("방출",()=>ConfirmPlayerRelease(player));
+                    }
+                    break;
+                case 7:
+                    if(manage && !player.IsForeignPlayer)
+                        AddAction("병역 관리",()=>ShowMilitaryPlayer(player,RememberModalScroll(back)),MilitaryRules.CanDecide(player)||MilitaryRules.IsServing(player));
+                    break;
+                case 8:
+                    if(overseas?.Away==true || manage&&!player.IsForeignPlayer)
+                        AddAction(overseas?.Away==true?"해외 계약 상세":"해외 진출 관리",()=>ShowOverseasDetail(player,overseas,RememberModalScroll(back)));
+                    break;
+                case 9:
+                    AddAction("커리어·명전 심사",()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
+                    break;
+            }
+            if(actions.Count>0)
+            {
+                float width=.63f/actions.Count;
+                for(int i=0;i<actions.Count;i++)
+                {
+                    var action=actions[i];float x=.325f+i*width;
+                    var button=RuntimeUI.Button(dialog.transform,action.Name,action.Name=="방출"?new Color(.45f,.12f,.15f):_panel2,_white,
+                        new Vector2(x,.15f),new Vector2(x+width-.006f,.216f),Vector2.zero,Vector2.zero,action.Click);
+                    button.interactable=action.Enabled;var label=button.GetComponentInChildren<Text>();
+                    label.resizeTextForBestFit=true;label.resizeTextMinSize=15;label.resizeTextMaxSize=23;
+                }
             }
             RuntimeUI.Button(dialog.transform,"닫기",_accent,Color.white,new Vector2(.79f,.035f),new Vector2(.955f,.12f),
                 Vector2.zero,Vector2.zero,close);
@@ -2334,7 +2380,7 @@ namespace BaseballDynasty
                     Add("특수능력 "+PlayerSkillRules.Count(p)+"/"+PlayerSkillRules.MaxSkills,p.SpecialSkillDescription+
                         "\nB 기준 효과 · C ×0.70 / A ×1.30 / S ×1.60");
                     Add("스카우팅 보고",report!=null?report.Traits:own?p.GetScoutingComment():"추가 관찰로 성향과 히든 능력의 추정 정보를 확인할 수 있습니다.");
-                    if(own) Add("훈련 및 습득",p.LatestTrainingReport+SkillLearningEvents.RecentHistory(_session,p));
+
                     break;
                 case 2:
                     var r=season.Record(p);
@@ -2370,12 +2416,51 @@ namespace BaseballDynasty
                     if(season.Postseason!=null&&season.Postseason.Players.TryGetValue(p,out var playoff)) Add("포스트시즌",ChampionshipAwards.Summary(playoff));
                     break;
                 case 3:
+                    if(own)
+                    {
+                        var development=_session.RosterManagement.Development;
+                        Add("컨디션 및 육성 요청",RosterManagement.ConditionLabel(p)+" · "+RosterManagement.FocusLabel(p)+
+                            "\n요청 강도 "+DevelopmentData.Label(development.Requested(p))+" / 실제 "+DevelopmentData.Label(development.Effective(p))+
+                            "\n최근 훈련 "+p.LatestTrainingReport);
+                        Add("멘토 및 특수능력 습득",(TeamCulture.Mentoring(_session.Roster,p)?.Mentor.Name??"멘토 미지정")+SkillLearningEvents.RecentHistory(_session,p));
+                        if(!p.IsPitcher)Add("수비 적성",p.PositionSkillText+(FieldingAptitude.HasTraining(p)?
+                            "\n"+p.FieldingTrainingPosition+" 훈련 · 진척 "+FieldingAptitude.ProgressPercent(p,p.FieldingTrainingPosition)+"%":""));
+                        Add("등록 및 선수 이동",p.LastRosterMovement+" / 등록 "+p.RegistrationDays+"일");
+                        Add("특별 훈련",development.Support.Status(p,date,SupportService.Training));
+                    }
+                    else Add("훈련 정보","타구단 선수의 개인 훈련 계획은 공개되지 않습니다.");
+                    break;
+                case 4:
+                    var injury=_session.Injuries.Active(p,date);
+                    Add("현재 메디컬 상태",_session.Injuries.Status(p,date)+(injury==null?"":" / "+injury.Diagnosis+
+                        "\n복귀 예정 "+injury.ExpectedReturn.ToString("yyyy-MM-dd")+" · 진행률 "+Math.Round(injury.Progress*100f)+"%"+
+                        "\n"+InjuryData.PlanLabel(injury.Plan))+(own?"\n재부상 위험 "+_session.Injuries.RecurrenceRiskLabel(p,date):""));
+                    var history=_session.Injuries.PlayerHistory(p);
+                    Add("부상 이력 · "+history.Count+"건",history.Count==0?"기록 없음":
+                        string.Join("\n",history.Reverse().Take(12).Select(x=>x.Start.ToString("yyyy.MM.dd")+" · "+x.Diagnosis+" · "+
+                            InjuryData.SeverityLabel(x.Severity)+" / "+(x.ActualReturn.HasValue?"복귀 "+x.ActualReturn.Value.ToString("yyyy.MM.dd"):"복귀 예정 "+x.ExpectedReturn.ToString("yyyy.MM.dd")))));
+                    if(own)Add("특별 회복",_session.RosterManagement.Development.Support.Status(p,date,SupportService.Recovery));
+                    break;
+                case 5:
+                    if(own)
+                    {
+                        var thoughts=PlayerThoughts.ForOwned(_session,p);
+                        if(thoughts!=null)Add("현재 생각 및 관심사",thoughts.Summary);
+                        var psych=ClubhouseData.Profile(p);
+                        Add("심리와 관계","멘탈 "+p.Mental+" / 100\n"+ClubhouseData.PersonalityLabel(p)+" / 사기 "+ClubhouseData.MoraleLabel(psych.Morale)+
+                            " / 감독 관계 "+ClubhouseData.TrustLabel(psych.ManagerTrust)+" / "+ClubhouseData.ConcernLabel(psych));
+                        Add("최근 면담·평가",psych.LastReport);
+                    }
+                    else Add("공개 성향",ClubhouseData.PersonalityLabel(p)+" · "+PlayerLifeEvents.ReputationDisplay(p));
+                    break;
+                case 6:
                     Add("계약 현황","연봉 "+p.SalaryLabel+" / "+(p.ContractYears>0?p.ContractYears+"년 남음":"계약 만료 · 미계약")+
                         (p.IsForeignPlayer?"":"\nFA 인정 "+p.ServiceSeasons+"/"+FAMarket.RequiredService(p)+"년\n대표팀 FA 잔여 포상 "+p.NationalFAPoints+"일"));
                     if(own)
                     {
                         Add("선수 야망",ContractRules.AmbitionLabel(p)+" · 만족도 "+ContractRules.AmbitionStatus(p));
                         if(p.ContractDetails?.Terms!=null) Add("계약 세부 조건",ContractRules.TermsText(p.ContractDetails.Terms));
+                        Add("재계약 상태",p.RenewalPendingSeason>0?p.RenewalPendingSeason+"년 연봉 협상 대기":"협상 대기 아님");
                     }
                     if(!p.IsForeignPlayer)
                     {
@@ -2387,26 +2472,19 @@ namespace BaseballDynasty
                             Add("프랜차이즈 예외 자격", "해당 구단 등록 "+years+" / 7시즌"+(years>=7?" · 지정 가능":" · "+(7-years)+"시즌 남음")+
                                 "\n구단당 1명 · 보수 50% 샐러리캡 제외 (실제 지급액 유지)");
                         }
-                        Add("해외 진출",_session.Overseas.PlayerSummary(p,date));
                     }
                     break;
-                case 4:
-                    if(own)
-                    {
-                        var thoughts=PlayerThoughts.ForOwned(_session,p);
-                        if(thoughts!=null)Add("현재 생각 및 관심사",thoughts.Summary);
-                        var psych=ClubhouseData.Profile(p);
-                        Add("심리와 관계","멘탈 "+p.Mental+" / 100\n"+ClubhouseData.PersonalityLabel(p)+" / 사기 "+ClubhouseData.MoraleLabel(psych.Morale)+
-                            " / 감독 관계 "+ClubhouseData.TrustLabel(psych.ManagerTrust)+" / "+ClubhouseData.ConcernLabel(psych));
-                        Add("선수단 운영",RosterManagement.ConditionLabel(p)+" / "+p.LatestTrainingReport+"\n"+p.LastRosterMovement+
-                            " / 등록일수 "+p.RegistrationDays+"일 / 훈련 "+RosterManagement.FocusLabel(p));
-                    }
-                    var injury=_session.Injuries.Active(p,date);
-                    Add("메디컬",_session.Injuries.Status(p,date)+(injury==null?"":" / "+injury.Diagnosis+"\n복귀 예정 "+injury.ExpectedReturn.ToString("yyyy-MM-dd"))+
-                        "\n부상 이력 "+_session.Injuries.PlayerHistory(p).Count+"건"+(own?" / 재부상 위험 "+_session.Injuries.RecurrenceRiskLabel(p,date):""));
-                    Add("병역",MilitaryRules.Label(p));
+                case 7:
+                    Add("병역 상태",MilitaryRules.Label(p));
+                    if(own&&!p.IsForeignPlayer&&MilitaryRules.CanDecide(p))
+                        Add("가능한 결정","입영 연기 "+MilitaryRules.DeferChance(p)+"% · 상무 시험 "+MilitaryRules.ExamChance(p)+"% · 일반 입대");
                     break;
-                case 5:
+                case 8:
+                    Add("해외 진출 현황",p.IsForeignPlayer?"외국인 선수의 국내 계약은 계약 탭에서 확인합니다.":_session.Overseas.PlayerSummary(p,date));
+                    if(overseas?.Away==true)Add("해외 계약",(overseas.Accepted?.LeagueLabel??"해외")+" · "+overseas.StatusLabel+
+                        "\n계약 종료 "+overseas.ContractEnd.ToString("yyyy.MM.dd"));
+                    break;
+                case 9:
                     Add("입단 / 소속",(p.DraftEntrySeason>0?p.DraftEntrySeason+"년 드래프트 "+p.DraftRound+"R / "+p.DraftOverall+"순위\n":"")+
                         TeamCulture.Tenure(p,date).ToString("0.0")+"년 · "+TeamCulture.FranchiseLabel(p,date)+
                         (_session.League.Clubs.Any(c=>c.Roster.Culture?.Captain==p)?" · 주장":""));
@@ -2430,7 +2508,7 @@ namespace BaseballDynasty
                     if(p.Popularity?.LastChangeDate>DateTime.MinValue) Add("인기도 최근 변동",p.Popularity.LastChangeDate.ToString("MM.dd")+" "+p.Popularity.LastChange.ToString("+0.00;-0.00;0.00")+" · "+p.Popularity.LastReason);
                     break;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                case 6:
+                case PlayerProfileDevTab:
                     var raw=ScoutingStars.CoreValues(p);
                     Add("DEV · 실제 원본 수치","종합(4개 평균) "+raw.Average().ToString("0.00")+" / 잠재 상한 "+(p.PotentialOverall>0?p.PotentialOverall.ToString():"0 (미설정)")+
                         "\n"+string.Join("  /  ",labels.Select((label,i)=>label+" "+raw[i]))+
@@ -2456,7 +2534,7 @@ namespace BaseballDynasty
                 generationExtents=new Vector2(width,0f),pivot=new Vector2(0,1) };
             using var generator=new TextGenerator();
             var heights=sections.Select(x=>Mathf.Max(100f,generator.GetPreferredHeight(x.Body,settings)+66f)).ToArray();
-            var content=RuntimeUI.ScrollArea(dialog.transform,"PlayerReport",new Vector2(.325f,.23f),new Vector2(.955f,.67f),
+            var content=RuntimeUI.ScrollArea(dialog.transform,"PlayerReport",new Vector2(.325f,.23f),new Vector2(.955f,.605f),
                 Vector2.zero,Vector2.zero,Mathf.Max(1f,heights.Sum()+sections.Count*9f));
             float y=0;
             for(int i=0;i<sections.Count;i++)

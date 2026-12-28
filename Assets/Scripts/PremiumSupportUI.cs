@@ -29,15 +29,16 @@ namespace BaseballDynasty
             back=back??OpenDevelopmentCenter;
             var s=_session;var date=s.Calendar.CurrentDate;
             var dialog=RosterDialog("PremiumSupport",.08f,.055f);
-            TradeLabel(dialog.transform,"특별 선수 지원",36,_white,.04f,.90f,.56f,.98f,true);
+            TradeLabel(dialog.transform,tab==3?"경기 특별지원":"특별 선수 지원",36,_white,.04f,.90f,.56f,.98f,true);
             TradeLabel(dialog.transform,"보유 현금 "+SupportMoney(s.Finance.CashEok),24,_muted,.56f,.90f,.96f,.98f);
-            string[] tabs={"특별 회복","특별 훈련","전지훈련 패키지"};
+            string[] tabs={"특별 회복","특별 훈련","전지훈련","경기 특별지원"};
             for(int i=0;i<tabs.Length;i++)
             {
-                int choice=i;float x=.04f+i*.31f;
-                SupportButton(dialog.transform,tabs[i],x,.81f,x+.30f,.89f,()=>OpenPremiumSupportCenter(choice,back),selected:tab==i);
+                int choice=i;float x=.04f+i*.232f;
+                SupportButton(dialog.transform,tabs[i],x,.81f,x+.224f,.89f,()=>OpenPremiumSupportCenter(choice,back),selected:tab==i);
             }
-            if(tab==2)DrawCampPackages(dialog.transform,back);
+            if(tab==3)DrawMatchSupportPackages(dialog.transform,back);
+            else if(tab==2)DrawCampPackages(dialog.transform,back);
             else
             {
                 var kind=tab==0?SupportService.Recovery:SupportService.Training;
@@ -148,6 +149,44 @@ namespace BaseballDynasty
                     if(error!=null)ShowModal("예약 실패",error,"확인");
                 });
         }
+        private void DrawMatchSupportPackages(Transform dialog,Action back)
+        {
+            var s=_session;
+            var data=s.League.MatchSupport;
+            var quote=data.Quote(s,1);
+            TradeLabel(dialog,quote.Scope+" · 최대 "+quote.GameLimit+"경기 / "+data.Status(s),23,_white,.04f,.73f,.96f,.80f,true);
+            TradeLabel(dialog,"전력분석·심리 코칭·컨디션 관리 · 1군 경기 한정 · 접전에서 집중력 보정\n예상 득실차는 7경기 기준의 설계 목표이며 실제 승리나 득점을 보장하지 않습니다.",19,_muted,.04f,.63f,.96f,.73f);
+            for(int i=0;i<5;i++)
+            {
+                int tier=i+1;
+                var q=data.Quote(s,tier);
+                float top=.62f-i*.098f;
+                var row=RuntimeUI.Panel(dialog,"MatchSupportTier"+tier,i%2==0?_panel2:_bg,new Vector2(.04f,top-.09f),new Vector2(.96f,top),Vector2.zero,Vector2.zero);
+                TradeLabel(row.transform,MatchSupportData.Names[i],22,_white,.02f,0,.40f,1,true);
+                TradeLabel(row.transform,"기대 득실차 목표 +"+q.TargetMargin.ToString("0.0")+"점",20,_green,.40f,0,.66f,1);
+                TradeLabel(row.transform,SupportMoney(q.CostEok),22,_white,.67f,0,.80f,1);
+                SupportButton(row.transform,q.Available?"신청":"불가",.81f,.08f,.98f,.92f,
+                    ()=>ConfirmMatchSupport(tier,back),q.Available,q.Available);
+            }
+            TradeLabel(dialog,quote.Error??"예약 경기 중복 불가 · 정규시즌 최대 7경기 / 포스트시즌 현재 시리즈 1회 · 조기 종료 시 환불 없음",
+                19,_muted,.04f,.11f,.74f,.14f);
+        }
+
+        private void ConfirmMatchSupport(int tier,Action back)
+        {
+            var s=_session;var data=s.League.MatchSupport;
+            var q=data.Quote(s,tier);
+            if(!q.Available){OpenPremiumSupportCenter(3,back);return;}
+            ConfirmPremiumPayment(q.Scope+" · "+MatchSupportData.Names[tier-1],
+                q.Start.ToString("MM.dd")+"부터 최대 "+q.GameLimit+"경기\n기대 득실차 목표 +"+q.TargetMargin.ToString("0.0")+"점 · 일시적 경기 준비 효과",
+                q.CostEok,()=>OpenPremiumSupportCenter(3,back),()=>{
+                    string error=data.Buy(s,tier,out _);
+                    if(error==null)QueueRecruitmentAutoSave();
+                    OpenPremiumSupportCenter(3,back);
+                    if(error!=null)ShowModal("신청 실패",error,"확인");
+                });
+        }
+
         private void ConfirmPremiumPayment(string title,string detail,float cost,Action cancel,Action confirm)
         {
             var dialog=RosterDialog("PremiumPayment",.22f,.22f);

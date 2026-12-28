@@ -26,7 +26,7 @@ namespace BaseballDynasty
             SupportButton(dialog.transform,"특별 회복 · 훈련 · 전지훈련",.37f,.025f,.73f,.10f,()=>OpenPremiumSupportCenter(1,OpenDevelopmentCenter));
             RuntimeUI.Button(dialog.transform, "선수단 운영", _panel2, _white, new Vector2(.75f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, ShowRosterControl);
         }
-        private void ShowDevelopmentProgram(PlayerData p, string notice = "")
+        private void ShowDevelopmentProgram(PlayerData p, string notice = "", Action back = null)
         {
             var s = _session; var roster = s.RosterManagement; if (!roster.Owns(p)) { OpenDevelopmentCenter(); return; }
             var d = roster.Development; var dialog = RosterDialog("DevelopmentProgram", .08f, .06f);
@@ -41,7 +41,7 @@ namespace BaseballDynasty
                     new Vector2(x, .74f), new Vector2(x + .225f, .82f), Vector2.zero, Vector2.zero, () =>
                     {
                         string error = d.Set(roster, p, intensity, s.Calendar.CurrentDate);
-                        ShowDevelopmentProgram(p, error ?? ("훈련 요청 반영" + AutoSaveReport()));
+                        ShowDevelopmentProgram(p, error ?? ("훈련 요청 반영" + AutoSaveReport()),back);
                     });
             }
             TradeLabel(dialog.transform, "집중: 성장↑ 피로↑ / 회복: 성장↓ 피로↓ / 자동: 나이·피로에 맞춰 조절. 부상 기간에는 훈련하지 않습니다.\n" + notice, 19, _muted, .035f, .64f, .965f, .73f);
@@ -55,15 +55,15 @@ namespace BaseballDynasty
                 LeagueColumns(row.transform, new[] { item.To.ToString("yy.MM.dd"), item.Intensity, item.HealthyDays.ToString(), item.Assessment,
                     item.Before == item.After ? "등급 유지" : "등급 변동" }, bounds);
             }
-            RuntimeUI.Button(dialog.transform, "육성 센터", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.26f, .10f), Vector2.zero, Vector2.zero, OpenDevelopmentCenter);
+            RuntimeUI.Button(dialog.transform, back==null?"육성 센터":"돌아가기", _panel2, _white, new Vector2(.035f, .025f), new Vector2(.26f, .10f), Vector2.zero, Vector2.zero, back??(Action)OpenDevelopmentCenter);
             if(!p.IsPitcher)
             {
-                SupportButton(dialog.transform,"특별 지원",.28f,.025f,.49f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
+                SupportButton(dialog.transform,"특별 지원",.28f,.025f,.49f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p,back:back))));
                 RuntimeUI.Button(dialog.transform,"수비 훈련",s.ClubColor,_white,new Vector2(.50f,.025f),new Vector2(.72f,.10f),Vector2.zero,Vector2.zero,
-                    ()=>ShowFieldingTraining(p,()=>ShowDevelopmentProgram(p)));
+                    ()=>ShowFieldingTraining(p,()=>ShowDevelopmentProgram(p,back:back)));
             }
-            else SupportButton(dialog.transform,"특별 회복 / 훈련",.28f,.025f,.72f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p))));
-            RuntimeUI.Button(dialog.transform, "훈련 중점", _panel2, _white, new Vector2(.74f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(p));
+            else SupportButton(dialog.transform,"특별 회복 / 훈련",.28f,.025f,.72f,.10f,()=>ShowPremiumIndividual(p,SupportService.Training,()=>LeavePremiumSupport(()=>ShowDevelopmentProgram(p,back:back))));
+            RuntimeUI.Button(dialog.transform, "훈련 중점", _panel2, _white, new Vector2(.74f, .025f), new Vector2(.965f, .10f), Vector2.zero, Vector2.zero, () => ShowPlayerTraining(p,back??(Action)(()=>ShowDevelopmentProgram(p))));
         }
     }
 }

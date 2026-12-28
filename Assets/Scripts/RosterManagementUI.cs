@@ -100,7 +100,7 @@ namespace BaseballDynasty
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
             RuntimeUI.Button(dialog.transform, "훈련 강도·이력", _panel2, _white,
-                new Vector2(0.05f, 0.04f), new Vector2(0.42f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDevelopmentProgram(player));
+                new Vector2(0.05f, 0.04f), new Vector2(0.42f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDevelopmentProgram(player,back:()=>ShowPlayerTraining(player,returnToList)));
             var move = RuntimeUI.Button(dialog.transform, _session.Roster.FirstTeam.Contains(player) ? "강등 검토 요청" : "승격 검토 요청", _session.ClubColor, _white,
                 new Vector2(0.45f, 0.04f), new Vector2(0.73f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -110,7 +110,7 @@ namespace BaseballDynasty
                 });
             move.GetComponentInChildren<Text>().fontSize = 22;
             RuntimeUI.Button(dialog.transform, "선수 상세", _panel2, _white,
-                new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowPlayerDetail(player, returnToList));
+                new Vector2(0.75f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, returnToList ?? (Action)(() => ShowPlayerDetail(player,tab:3)));
         }
 
         private void ShowFieldingTraining(PlayerData p,Action back,string notice="")
@@ -211,7 +211,7 @@ namespace BaseballDynasty
         private ContractTerms _renewalTerms;
         private float? _renewalSalaryDraft;
 
-        private void ShowPlayerRenewal(PlayerData player, string message = null, Action returnToList = null)
+        private void ShowPlayerRenewal(PlayerData player, string message = null, Action returnToList = null, bool profileOrigin = false)
         {
             if(_renewalTermsPlayer!=player){_renewalTermsPlayer=player;_renewalTerms=new ContractTerms();_renewalSalaryDraft=null;}
             var management = _session.RosterManagement;
@@ -249,9 +249,9 @@ namespace BaseballDynasty
             }
             if(!foreign) RuntimeUI.Button(dialog.transform,"계약 세부 조건",_panel2,_white,new Vector2(.51f,.55f),new Vector2(.95f,.64f),Vector2.zero,Vector2.zero,()=>
             {
-                if(!ReadOffer(out float amount,out _)){ShowPlayerRenewal(player,"유효한 연봉을 먼저 입력하세요.",returnToList);return;}
+                if(!ReadOffer(out float amount,out _)){ShowPlayerRenewal(player,"유효한 연봉을 먼저 입력하세요.",returnToList,profileOrigin);return;}
                 _renewalSalaryDraft=amount;
-                ShowContractTermsEditor(player,_renewalTerms,amount,0f,1,t=>{_renewalTerms=t;ShowPlayerRenewal(player,null,returnToList);},()=>ShowPlayerRenewal(player,null,returnToList));
+                ShowContractTermsEditor(player,_renewalTerms,amount,0f,1,t=>{_renewalTerms=t;ShowPlayerRenewal(player,null,returnToList,profileOrigin);},()=>ShowPlayerRenewal(player,null,returnToList,profileOrigin));
             });
             var preview = TradeLabel(dialog.transform, "", 20, _muted, foreign ? 0.05f : 0.51f, foreign ? 0.28f : 0.39f, 0.95f, foreign ? 0.42f : 0.55f);
             Action update = () =>
@@ -282,7 +282,7 @@ namespace BaseballDynasty
                 new Vector2(0.05f, 0.045f), new Vector2(0.34f, 0.14f), Vector2.zero, Vector2.zero, () =>
                 {
                     if (!ReadOffer(out float salary, out float bonus))
-                    { ShowPlayerRenewal(player, "유효한 계약 조건을 입력하세요.", returnToList); return; }
+                    { ShowPlayerRenewal(player, "유효한 계약 조건을 입력하세요.", returnToList,profileOrigin); return; }
                     ShowConfirmModal(foreign ? "외국인 재계약 제안" : "연봉 제안", player.Name + " 선수에게 연봉 " + ExactEok(salary) +
                         (foreign ? "\n계약금 " + ExactEok(bonus) + " · 총액 " + ExactEok(salary + bonus) : "\n"+ContractRules.TermsText(_renewalTerms)) + "을 제안합니다.", "제안", () =>
                     {
@@ -292,7 +292,8 @@ namespace BaseballDynasty
                         if(result==null){_renewalTermsPlayer=null;_renewalTerms=null;}
                         string saved = result == null || management.SalaryNegotiations.Offers.Count != offersBefore
                             ? QueueRecruitmentAutoSave() : PendingRecruitmentSaveReport();
-                        if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList); return; }
+                        if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList,profileOrigin); return; }
+                        if(profileOrigin&&returnToList!=null){returnToList();return;}
                         if (player.IsForeignPlayer) RefreshPagePreservingScroll(ShowForeignPlayerMarket);
                         else RefreshPagePreservingScroll(ShowRoster);
                         ShowModal("재계약 완료", player.Name + " / 연봉 " + ExactEok(salary) + (foreign ? " / 계약금 " + ExactEok(bonus) : "") + saved, "확인");
@@ -301,11 +302,11 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, player.IsForeignPlayer ? "재계약 포기" : "선수 상세", _panel2, _white,
                 new Vector2(0.38f, 0.045f), new Vector2(0.65f, 0.14f), Vector2.zero, Vector2.zero, () =>
                 {
-                    if (!player.IsForeignPlayer) { ShowPlayerDetail(player, returnToList); return; }
+                    if (!player.IsForeignPlayer) { if(profileOrigin&&returnToList!=null)returnToList();else ShowPlayerDetail(player,returnToList,tab:6); return; }
                     ShowConfirmModal("외국인 재계약 포기", player.Name + " 선수의 계약을 종료하고 슬롯을 비웁니다. 추가 정산금 없음.", "포기", () =>
                     {
                         string result = management.DeclineForeignRenewal(player, _session.Calendar.CurrentDate);
-                        if (result != null) { ShowPlayerRenewal(player, result, returnToList); return; }
+                        if (result != null) { ShowPlayerRenewal(player, result, returnToList,profileOrigin); return; }
                         string saved = QueueRecruitmentAutoSave();
                         RefreshPagePreservingScroll(ShowForeignPlayerMarket);
                         ShowModal("계약 종료", player.Name + " 재계약 포기 · 외국인 슬롯 해제" + saved, "확인");

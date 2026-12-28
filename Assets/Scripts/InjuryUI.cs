@@ -57,7 +57,7 @@ namespace BaseballDynasty
                 new Vector2(0.79f, 0.025f), new Vector2(0.96f, 0.095f), Vector2.zero, Vector2.zero, () => SetRosterLevel(RosterLevel.FirstTeam));
         }
 
-        private void ShowInjuryDetail(InjuryEpisode episode)
+        private void ShowInjuryDetail(InjuryEpisode episode, Action back = null)
         {
             DateTime date = _session.Calendar.CurrentDate;
             var medical = _session.Injuries;
@@ -85,15 +85,15 @@ namespace BaseballDynasty
                 float x = 0.05f + i * 0.305f;
                 var button = RuntimeUI.Button(dialog.transform, InjuryData.PlanLabel(plan), episode.Plan == plan ? _session.ClubColor : _panel2, _white,
                     new Vector2(x, 0.29f), new Vector2(x + 0.285f, 0.38f), Vector2.zero, Vector2.zero,
-                    () => { if (medical.TrySetPlan(episode.Player, plan, date, out string reason)) ShowInjuryDetail(episode);
+                    () => { if (medical.TrySetPlan(episode.Player, plan, date, out string reason)) { AutoSaveReport(); ShowInjuryDetail(episode,back); }
                             else ShowModal("방침 변경 불가", reason, "확인"); });
                 button.interactable = manageable;
                 TradeLabel(dialog.transform, descriptions[i], 18, _muted, x, 0.20f, x + 0.285f, 0.29f);
             }
             TradeLabel(dialog.transform, manageable ? "부상자 명단 기간이 끝나도 치료가 남으면 출전할 수 없습니다. 복귀 후 1군 편성은 감독이 결정합니다." :
                 "치료가 종료되었거나 소속 선수가 아니므로 재활 방침을 변경할 수 없습니다.", 19, _muted, 0.05f, 0.11f, 0.95f, 0.19f);
-            RuntimeUI.Button(dialog.transform, "메디컬 목록", _session.ClubColor, _white,
-                new Vector2(0.74f, 0.025f), new Vector2(0.95f, 0.105f), Vector2.zero, Vector2.zero, () => RefreshPagePreservingScroll(ShowInjuryCenter));
+            RuntimeUI.Button(dialog.transform, back==null?"메디컬 목록":"선수 프로필", _session.ClubColor, _white,
+                new Vector2(0.74f, 0.025f), new Vector2(0.95f, 0.105f), Vector2.zero, Vector2.zero, back??(Action)(() => RefreshPagePreservingScroll(ShowInjuryCenter)));
         }
     }
 }
