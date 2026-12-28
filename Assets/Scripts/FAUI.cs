@@ -20,6 +20,9 @@ namespace BaseballDynasty
         private void OpenFAMarket()
         {
             _faFilter = 0;
+            // Reprice unsigned players in existing saves when returning to the market.
+            // A tab switch or typing an offer never rerolls the market.
+            _session.FreeAgents.RefreshMarketQuotes(_session.Calendar.CurrentDate, _session.League);
             ShowFAMarket();
         }
 
@@ -152,7 +155,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "야망: " + ContractRules.AmbitionLabel(c.Player) + " · " + c.Preference + " / 희망 " + c.Asking.Years + "년 · 최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
 
             var bid = market.BestRivalBid(_session.Calendar.CurrentDate, c);
-            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 확인된 제안 없음" : bid.Club.Name + " 제안: " + bid.Offer.Years + "년 / 최대 " + FormatMoney(bid.Offer.Maximum);
+            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 예상 제안 없음" : bid.Club.Name + " 예상 제안: " + bid.Offer.Years + "년 / 보장 " + FormatMoney(bid.Offer.Guaranteed);
             TradeLabel(dialog.transform, bidText + "\n특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
                 21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
             TradeLabel(dialog.transform, open ? "계약 조건 제안  (단위: 억 원)" : "희망 계약 조건  (열람 전용 · 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);

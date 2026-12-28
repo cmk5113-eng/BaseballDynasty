@@ -60,7 +60,7 @@ public static class BaseballDynastySalarySmokeTest
         float offer = renewal.AskingEok, bonus = renewal.AskingBonusEok;
         float beforeCash = s.Finance.CashEok;
         Check(bonus > 0f && management.Renew(keep, offer, bonus, 70, opening) != null, "foreign renewal closed at opening");
-        Check(management.ReviewRenewal(keep, offer, 0f, 70, deadline) != null && s.Finance.CashEok == beforeCash, "insufficient signing bonus rejected without payment");
+        Check(management.ReviewRenewal(keep, (float)Math.Round(renewal.MinimumEok + renewal.MinimumBonusEok - .01f, 2), 0f, 70, deadline) != null && s.Finance.CashEok == beforeCash, "insufficient guaranteed total rejected without payment");
         Check(management.Renew(keep, offer, bonus, 70, deadline) == null && keep.ContractYears == 1 &&
             keep.RenewalPendingSeason == 0 && keep.ForeignRenewals == renewalCount + 1, "explicit Asian-quota renewal for one season");
         Check(Math.Abs(s.Finance.CashEok - (beforeCash - bonus)) < .001f &&
@@ -124,11 +124,11 @@ public static class BaseballDynastySalarySmokeTest
             SalaryNegotiationData.AgeValue(old) < .60f, "Age value declines beyond peak");
         Check(Quote(young).AskingEok > Quote(old).AskingEok &&
             Quote(young).AskingEok > Quote(weak).AskingEok, "Production and age matter for identical ability and prior pay");
-        Check(Quote(young).AskingEok <= 6.50f && Quote(old).AskingEok >= 3.75f &&
+        Check(Quote(young).AskingEok <= 5.90f && Quote(old).AskingEok >= 3.75f &&
             Quote(inactive).AskingEok <= 5f, "Raise caps, no-play freeze and existing cut floor");
-        Check(Quote(breakout).AskingEok > .5f && Quote(breakout).AskingEok <= .5f + .75f * LeagueEconomy.SalaryIndex(year) + .001f,
+        Check(Quote(breakout).AskingEok > .5f && Quote(breakout).AskingEok <= .5f + .45f * LeagueEconomy.SalaryIndex(year) + .001f,
             "Limited low-pay breakout exception");
-        Check(SalaryNegotiationData.DomesticAsking(young, year) <= 5.50f, "Missing league history caps rise at 10%");
+        Check(SalaryNegotiationData.DomesticAsking(young, year) <= 5.25f, "Missing league history caps rise at 5%");
         Check(SalaryNegotiationData.RecommendedFAYears(young) == 4 && SalaryNegotiationData.RecommendedFAYears(old) == 1 &&
             SalaryNegotiationData.FAAnnualSalary(young, year, 4, s.League) >
                 SalaryNegotiationData.FAAnnualSalary(old, year, 1, s.League), "FA term and projected contract value");
@@ -138,7 +138,62 @@ public static class BaseballDynastySalarySmokeTest
         Check(SalaryNegotiationData.AgeValue(old) > before, "MLB longevity title is respected");
         Check(young.SalaryEok == 5f && old.SalaryEok == 5f && breakout.SalaryEok == .5f && data.Offers.Count == 0,
             "Quotes never rewrite existing contracts");
-        Debug.Log("Domestic salary aging, market values and raise limits passed.");
+        var negotiated = Quote(breakout);
+        Check(negotiated.MinimumEok < negotiated.AskingEok && negotiated.CounterEok < negotiated.AskingEok,
+            "A low-paid breakout leaves genuine room below the asking price");
+        var easy = new ContractTerms();
+        easy.Incentives.Add(new ContractIncentive { Metric = ContractMetric.Hits, Threshold = 100f, AmountEok = 1f });
+        var hard = new ContractTerms();
+        hard.Incentives.Add(new ContractIncentive { Metric = ContractMetric.Hits, Threshold = 300f, AmountEok = 1f });
+        float easyValue = SalaryNegotiationData.ValuedAnnualOptions(young, s.League, year, easy);
+        float hardValue = SalaryNegotiationData.ValuedAnnualOptions(young, s.League, year, hard);
+        Check(easyValue > .75f && easyValue > hardValue * 2f && easyValue <= 1f,
+            "Achievable incentives are credited close to their actual value but unlikely ones are discounted");
+        var extension = new ContractTerms { Extension = ContractExtensionKind.Player, ExtensionSalaryEok = 5f };
+        float playerValue = SalaryNegotiationData.ValuedExtension(young, s.League, year, extension, 5f);
+        extension.Extension = ContractExtensionKind.Club;
+        Check(playerValue > 4f && SalaryNegotiationData.ValuedExtension(young, s.League, year, extension, 5f) < 2f,
+            "Player-controlled extension matters more than the club's unilateral option");
+        Debug.Log("Domestic salary aging, market values, negotiation and raise limits passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/FA Market Price Discovery")]
+    public static void RunFAMarketPriceDiscovery()
+    {
+        var s = new GameSession();
+        var market = s.FreeAgents;
+        var date = new DateTime(market.WindowYear, 1, 1);
+        var club = s.Trades.Clubs[0];
+        club.Roster.FirstTeam.Clear(); club.Roster.SecondTeam.Clear();
+        club.PriorityPosition = "1B"; club.CashEok = 200f; club.PayrollBudgetEok = 100f;
+        foreach (var other in s.Trades.Clubs.Skip(1)) other.PayrollBudgetEok = 0f;
+        var p = new PlayerData { Name = "FA 시장 테스트", Type = PlayerType.Batter, PrimaryPosition = "1B",
+            Age = 28, SalaryEok = 4f, ContractYears = 0, Contact = 95, Power = 95, Discipline = 95, Athleticism = 95,
+            LastSeasonRegistrationDays = RosterManagement.RegistrationDaysPerSeason };
+        var candidate = new FACandidate { Player = p, Grade = "C", Origin = null, PreviousSalaryEok = p.SalaryEok,
+            Asking = new FAOffer { Years = 3, SalaryEok = 20f, BonusEok = 15f }, Preference = "보장액 우선",
+            PreviousContractEnd = FAMarket.OpeningDate(market.WindowYear - 1) };
+        market.RestoreReturnedCandidate(candidate);
+        int count = market.Candidates.Count;
+        var bid = market.BestRivalBid(date, candidate);
+        Check(bid != null && bid.Club == club && bid.Offer.SalaryEok < 20f, "Only the funded, interested club submits a bid");
+        float initialBid = bid.Offer.SalaryEok;
+        candidate.Asking.SalaryEok = 50f;
+        Check(market.BestRivalBid(date, candidate).Offer.SalaryEok == initialBid,
+            "AI bids do not rise in response to an inflated agent demand");
+        market.RefreshMarketQuotes(date, s.League);
+        float competitiveAsk = candidate.Asking.SalaryEok;
+        Check(competitiveAsk >= initialBid && competitiveAsk < 50f, "Opening demand tracks the competing bid");
+        market.RefreshMarketQuotes(date, s.League);
+        Check(candidate.Asking.SalaryEok == competitiveAsk, "Repeated market refresh does not compound price cuts");
+        club.PayrollBudgetEok = 0f;
+        market.RefreshMarketQuotes(FAMarket.DeadlineDate(market.WindowYear), s.League);
+        Check(market.BestRivalBid(date, candidate) == null && candidate.Asking.SalaryEok < competitiveAsk,
+            "No affordable rival offer reduces an unsigned player's demand");
+        Check(market.Candidates.Count == count && p.ContractYears == 0 && p.SalaryEok == 4f &&
+            club.Roster.FirstTeam.Count == 0 && club.CashEok == 200f && market.OwnAcquisitions == 0,
+            "Virtual price discovery does not consume cash, roster slots or acquisitions");
+        Debug.Log("Independent FA bids, falling unsigned demand and pure price discovery passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
@@ -275,6 +330,7 @@ public static class BaseballDynastySalarySmokeTest
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
         RunDomesticAgeSalaryQuotes();
+        RunFAMarketPriceDiscovery();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
         RunRosterRenewalVisibility();

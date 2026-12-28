@@ -212,19 +212,34 @@ namespace BaseballDynasty
             if (newSeason) LastStrategySeason = completedYear;
         }
 
-        public static float FAInterest(TradeClub club, FACandidate candidate)
+        // Maximum willingness relative to an independent performance-based benchmark,
+        // never the agent's asking price. An AI with no role for the player can pass.
+        public static float FAInterest(TradeClub club, FACandidate candidate) =>
+            FAInterest(club, candidate, candidate.Asking.Years);
+
+        public static float FAInterest(TradeClub club, FACandidate candidate, int years)
         {
             var p = candidate.Player;
-            if (club == candidate.Origin) return 1.02f;
-            bool need = Role(p) == club.PriorityPosition;
-            float interest = need ? 1.06f : .84f;
+            string role = Role(p);
+            var depth = Players(club).Where(x => !x.Retired && !MilitaryRules.IsServing(x) &&
+                (x.ContractYears > 0 || x.RenewalPendingSeason > 0) && Role(x) == role)
+                .Select(x => Estimate(x, club)).OrderByDescending(x => x).ToList();
+            bool shortage = depth.Count < MinRole(role);
+            bool need = role == club.PriorityPosition || shortage;
+            bool original = club == candidate.Origin;
+            int slots = StarterSlots(role);
+            float incumbent = depth.Count == 0 ? 50f : depth[Math.Min(slots, depth.Count) - 1];
+            float upgrade = Estimate(p, club) - incumbent;
+            if (!need && upgrade < (original ? -8f : -3f)) return 0f;
+            if (shortage && upgrade < -12f && !original) return 0f;
+            float interest = original ? .98f : need ? .95f : .75f;
+            interest += Clamp(upgrade * .012f, -.18f, .15f);
             if (club.Strategy == "우승 도전") interest += .05f;
-            if (club.Strategy == "리빌딩") interest += p.Age <= 28 ? .07f : p.Age >= 33 ? -.17f : -.05f;
+            if (club.Strategy == "리빌딩") interest += p.Age <= 28 ? .04f : p.Age >= 33 ? -.17f : -.05f;
             if (club.CashEok < 45f) interest -= .10f;
-            if (club.Strategy == "리빌딩" && p.Age >= 32 && candidate.Asking.Years >= 3) interest -= .08f;
-            if (club.PayrollBudgetEok - Payroll(club) < candidate.Asking.SalaryEok) interest -= .10f;
-            if (RoleCount(club, Role(p)) < MinRole(Role(p))) interest += .07f;
-            return Clamp(interest, .65f, 1.20f);
+            if (club.Strategy == "리빌딩" && p.Age >= 32 && years >= 3) interest -= .08f;
+            if (shortage) interest += .06f;
+            return Clamp(interest + (club.Negotiation - 70) * .001f, .45f, 1.15f);
         }
 
         // Called only after the player's current contract and prior-season obligations have expired.

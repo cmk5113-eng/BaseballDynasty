@@ -133,17 +133,17 @@ namespace BaseballDynasty
             float min=RosterManagement.MinimumSalaryEok, previous=Math.Max(min,p.SalaryEok);
             float age=AgeValue(p);
             float target=Math.Max(min,market.Value*age*PlayerAgent.RenewalPremium(p));
-            float desired=previous+(target-previous)*(target>=previous?.50f:.60f);
+            float desired=previous+(target-previous)*(target>=previous?.35f:.65f);
             bool exceptional=market.LatestMvp || market.LatestWorkload>=.9f&&market.LatestQuality>=.45f;
             bool standout=exceptional || market.LatestWorkload>=.65f&&market.LatestQuality>=.25f;
-            float rate=!market.HasLatest?.10f:!market.PlayedLatest?0f:exceptional?.30f:standout?.25f:.15f;
+            float rate=!market.HasLatest?.05f:!market.PlayedLatest?0f:exceptional?.18f:standout?.12f:market.LatestQuality>=0f?.08f:.03f;
             float ageRaise=.60f+.40f*age;
             float raise=previous*rate;
             float wage=LeagueEconomy.SalaryIndex(year);
             // Low-paid, proven young breakouts can catch up in absolute currency
             // rather than being trapped forever near the minimum salary.
             if (market.PlayedLatest&&standout&&previous<2f*wage)
-                raise=Math.Max(raise,(exceptional?.75f:.40f)*wage);
+                raise=Math.Max(raise,(exceptional?.45f:.25f)*wage);
             float ceiling=(float)(Math.Floor((previous+raise*ageRaise)*100d+.0001d)/100d);
             float floor=Up(Math.Max(min,p.SalaryEok*.75f));
             return Math.Max(floor,Math.Min(ceiling,Up(Clip(desired,min,1000f))));
@@ -159,7 +159,7 @@ namespace BaseballDynasty
             int term=Math.Max(1,years);
             float projection=Enumerable.Range(0,term).Average(i=>AgeValue(p,i));
             float annualPackage=(.25f*Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)+
-                .75f*market.Value*1.35f)*projection;
+                .75f*market.Value*1.18f)*projection;
             return Math.Max(.4f,(float)Math.Round(annualPackage/1.32f,1));
         }
 
@@ -214,8 +214,8 @@ namespace BaseballDynasty
                 if (ContractRules.IsAward(metric)) return .08f;
                 float typical = ContractRules.DefaultThreshold(metric, p);
                 float ratio = ContractRules.LowIsBetter(metric) ? threshold / Math.Max(.01f, typical) : typical / Math.Max(.01f, threshold);
-                return ratio >= 1f ? Clip(.35f + .22f * (ratio - 1f), .35f, .65f) :
-                    Clip(.35f * ratio * ratio * ratio, .02f, .35f);
+                return ratio >= 1f ? Clip(.50f + .30f * (ratio - 1f), .50f, .85f) :
+                    Clip(.50f * ratio * ratio, .02f, .50f);
             }
             float total = 0f, weights = 0f;
             foreach (var season in records)
@@ -232,17 +232,17 @@ namespace BaseballDynasty
                     float v = actual.Value;
                     float ratio = ContractRules.LowIsBetter(metric)
                         ? threshold / Math.Max(.01f, v) : v / Math.Max(.01f, threshold);
-                    chance = ratio >= 1f ? Clip(.65f + .40f * (ratio - 1f), .65f, .95f) :
-                        Clip(.65f * ratio * ratio * ratio, .02f, .65f);
+                    chance = ratio >= 1f ? Clip(.80f + .40f * (ratio - 1f), .80f, .98f) :
+                        Clip(.80f * ratio * ratio, .02f, .80f);
                 }
                 total += chance * weight; weights += weight;
             }
-            return Clip(total / Math.Max(1f, weights), .02f, .95f);
+            return Clip(total / Math.Max(1f, weights), .02f, .98f);
         }
 
         public static float ExpectedAnnualOptions(PlayerData p, LeagueSimulation league, int contractYear, ContractTerms terms, float baseOption = 0f)
         {
-            float registrationChance = Clip(.18f + .75f * p.LastSeasonRegistrationDays / RosterManagement.RegistrationDaysPerSeason, .18f, .93f);
+            float registrationChance = Clip(.25f + .72f * p.LastSeasonRegistrationDays / RosterManagement.RegistrationDaysPerSeason, .25f, .97f);
             float expected = Math.Max(0f, baseOption) * registrationChance;
             if (terms != null)
                 foreach (var option in terms.Incentives)
@@ -251,12 +251,29 @@ namespace BaseballDynasty
         }
 
         public static float ValuedAnnualOptions(PlayerData p, LeagueSimulation league, int year, ContractTerms terms, float baseOption = 0f)
-            => ExpectedAnnualOptions(p, league, year, terms, baseOption) * (.60f + .60f * PlayerAgent.OptionWeight(p));
+            => ExpectedAnnualOptions(p, league, year, terms, baseOption) * (.90f + .16f * PlayerAgent.OptionWeight(p));
+
+        // Options are evaluated by who controls the additional year. An achievable
+        // automatic extension or player option is worth more than a club option.
+        // Cap salary credit relative to the guaranteed annual pay so an inflated
+        // optional year cannot replace the guaranteed base of the contract.
+        public static float ValuedExtension(PlayerData p, LeagueSimulation league, int year,
+            ContractTerms terms, float salary)
+        {
+            if (terms == null || terms.Extension == ContractExtensionKind.None) return 0f;
+            float chance = terms.Extension == ContractExtensionKind.Player ? .85f :
+                terms.Extension == ContractExtensionKind.Club ? .25f :
+                terms.Extension == ContractExtensionKind.Mutual ? .50f :
+                .85f * ConditionProbability(p, league, year, terms.ExtensionMetric, terms.ExtensionThreshold);
+            return Math.Min(terms.ExtensionSalaryEok, salary * 1.4f) * chance;
+        }
+
+        private static float Counter(float asking, float floor) =>
+            Math.Min(asking, Up(floor + (asking - floor) * .40f));
 
         private static float NegotiationDiscount(PlayerData p, int negotiation, int rejects)
         {
-            if (rejects >= 3) return 0f;
-            float discount = .055f + (Clip(negotiation, 0, 100) - 50f) * .0012f + PlayerAgent.RenewalDiscount(p);
+            float discount = .16f + (Clip(negotiation, 0, 100) - 50f) * .002f + PlayerAgent.RenewalDiscount(p);
             var mood = p.Psychology;
             if (mood != null)
             {
@@ -264,7 +281,7 @@ namespace BaseballDynasty
                 if (mood.TradeRequest) discount -= .025f;
                 if (mood.Personality == PlayerPersonality.Loyal) discount += .015f;
             }
-            return Math.Max(0f, Clip(discount, .015f, .15f) - rejects * .025f);
+            return Math.Max(.05f, Clip(discount, .07f, .28f) - Math.Min(3, rejects) * .025f);
         }
 
         private SalaryQuote ForeignQuote(PlayerData p, LeagueSimulation league, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch)
@@ -295,7 +312,7 @@ namespace BaseballDynasty
             if (season != null && record != null)
                 factor *= .98f + .08f * RecentPerformance(p, league, p.RenewalPendingSeason, batch);
             float ageValue=AgeValue(p);
-            float growthCap=workload>=.85f&&quality>=.35f?.25f:.15f;
+            float growthCap=workload>=.85f&&quality>=.35f?.15f:.08f;
             factor = Clip(factor * PlayerAgent.RenewalPremium(p) * (.65f+.35f*ageValue), .45f, 1f+growthCap*(.6f+.4f*ageValue));
             evidence += " · 연령 가치 "+Math.Round(ageValue*100f)+"%";
             float bonusShare = Clip(.12f + .08f * workload + .15f * quality * workload, .10f, .35f);
@@ -309,8 +326,8 @@ namespace BaseballDynasty
             float floorSalary = Math.Min(salary, Up(Math.Max(RosterManagement.MinimumSalaryEok, salary * (1f - discount))));
             float floorBonus = Math.Min(bonus, Up(bonus * (1f - discount)));
             return new SalaryQuote {
-                AskingEok = salary, MinimumEok = floorSalary, CounterEok = Math.Min(salary, Up(Math.Max(floorSalary, salary * .98f))),
-                AskingBonusEok = bonus, MinimumBonusEok = floorBonus, CounterBonusEok = Math.Min(bonus, Up(Math.Max(floorBonus, bonus * .98f))),
+                AskingEok = salary, MinimumEok = floorSalary, CounterEok = Counter(salary, floorSalary),
+                AskingBonusEok = bonus, MinimumBonusEok = floorBonus, CounterBonusEok = Counter(bonus, floorBonus),
                 Rejections = rejects, Evidence = evidence
             };
         }
@@ -347,8 +364,7 @@ namespace BaseballDynasty
             float discount = NegotiationDiscount(p, negotiation, rejects);
             float floor = Up(Math.Max(RosterManagement.MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, asking * (1f - discount))));
             floor = Math.Min(asking, floor);
-            if (rejects >= 3) floor = asking;
-            return new SalaryQuote { AskingEok = asking, MinimumEok = floor, CounterEok = Math.Min(asking, Up(Math.Max(floor, asking * 0.98f))), Rejections = rejects, Evidence = evidence };
+            return new SalaryQuote { AskingEok = asking, MinimumEok = floor, CounterEok = Counter(asking, floor), Rejections = rejects, Evidence = evidence };
         }
 
         public void Record(PlayerData p, DateTime date, float offer, SalaryQuote quote, string outcome, float bonus = 0f, float valuedOffer = -1f)

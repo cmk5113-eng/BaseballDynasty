@@ -422,8 +422,7 @@ namespace BaseballDynasty
             {
                 p.ContractYears = 1;
                 p.RenewalPendingSeason = season;
-                float next = league == null ? AskingSalary(p, season) :
-                    new SalaryNegotiationData().Quote(p, league, negotiation, batch).AskingEok;
+                float next = new SalaryNegotiationData().Quote(p, league, negotiation, batch).CounterEok;
                 p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
                 p.SalaryEok = next; p.RenewalPendingSeason = 0; p.AnnualSigningBonusEok = 0f;
                 p.ContractDetails = null; p.FAAnnualOptionEok = 0f;
@@ -462,14 +461,15 @@ namespace BaseballDynasty
         }
 
         private float RenewalOfferValue(PlayerData p, float salary, float bonus, ContractTerms terms) =>
-            salary + bonus + (p.IsForeignPlayer ? 0f : SalaryNegotiationData.ValuedAnnualOptions(p, RenewalLeague, p.RenewalPendingSeason, terms));
+            salary + bonus + (p.IsForeignPlayer ? 0f : SalaryNegotiationData.ValuedAnnualOptions(p, RenewalLeague, p.RenewalPendingSeason, terms)
+                + SalaryNegotiationData.ValuedExtension(p, RenewalLeague, p.RenewalPendingSeason, terms, salary));
 
         private bool MeetsRenewalQuote(PlayerData p, float salary, float bonus, SalaryQuote quote, ContractTerms terms)
         {
             if (p.IsForeignPlayer)
                 // Both salary and signing bonus are guaranteed; do not require the suggested split.
                 return salary + bonus + .0001f >= quote.MinimumEok + quote.MinimumBonusEok;
-            float guaranteedFloor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, quote.MinimumEok * .80f));
+            float guaranteedFloor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, quote.MinimumEok * .65f));
             return salary + .0001f >= guaranteedFloor &&
                 RenewalOfferValue(p, salary, bonus, terms) + .0001f >= quote.MinimumEok;
         }
@@ -478,7 +478,7 @@ namespace BaseballDynasty
             "선수가 제안을 거절했습니다. 역제안 연봉 " + quote.CounterEok.ToString("0.00") + "억" +
             (p.IsForeignPlayer ? " / 계약금 " + quote.CounterBonusEok.ToString("0.00") + "억 (보장 총액 기준)" :
              " · 보장액과 달성 가능한 성과급을 함께 검토합니다.") +
-            (quote.Rejections >= 3 ? " / 협상 한도 도달 · 희망 가치 이상만 수락" : "");
+            (quote.Rejections >= 3 ? " / 추가 거절에 따른 신뢰도 하락 중단 · 조정된 조건으로 계속 협상 가능" : "");
 
         public string ReviewRenewal(PlayerData p, float salary, int negotiation, DateTime date) => ReviewRenewal(p, salary, 0f, negotiation, date);
         public string ReviewRenewal(PlayerData p, float salary, float bonus, int negotiation, DateTime date, ContractTerms terms = null)
@@ -566,8 +566,8 @@ namespace BaseballDynasty
             foreach (var p in pending)
             {
                 var quote = RenewalQuote(p, negotiation, batch);
-                SalaryNegotiations.Record(p, date, quote.AskingEok, quote, "단장 일임");
-                FinishRenewal(p, quote.AskingEok, date);
+                SalaryNegotiations.Record(p, date, quote.CounterEok, quote, "단장 일임");
+                FinishRenewal(p, quote.CounterEok, date);
             }
             if (restoredEligibility) ReviewOwn(date);
             return pending.Count;

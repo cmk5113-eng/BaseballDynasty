@@ -226,8 +226,8 @@ namespace BaseballDynasty
                 : "기존 " + player.SalaryLabel + " / 희망 " + ExactEok(quote.AskingEok) + " / 등록 " + player.LastSeasonRegistrationDays + "일";
             TradeLabel(dialog.transform, player.RenewalPendingSeason + "년 1년 계약 · " + requested,
                 foreign ? 20 : 24, _muted, 0.05f, 0.80f, 0.95f, 0.88f);
-            TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 야망 " + ContractRules.AmbitionLabel(player) + " · 거절 " + quote.Rejections + " / 3회 · " +
-                (quote.Rejections >= 3 ? "희망 가치 이상만 수락" : "단장 및 구단주 협상력에 따라 조정 가능"),
+            TradeLabel(dialog.transform, quote.Evidence + "\n" + PlayerAgent.Description(player) + " · 야망 " + ContractRules.AmbitionLabel(player) + " · 거절 " + quote.Rejections + "회 · " +
+                (quote.Rejections >= 3 ? "추가 사기 불이익 없이 협상 계속 가능" : "단장 및 구단주 협상력에 따라 조정 가능"),
                 22, _muted, 0.05f, 0.65f, 0.95f, 0.79f);
             TradeLabel(dialog.transform, "제안 연봉 (억 원)", 22, _white, 0.05f, 0.55f, 0.48f, 0.64f, true);
             var input = RuntimeUI.Input(dialog.transform, "연봉", new Vector2(0.05f, 0.42f), new Vector2(0.48f, 0.54f), Vector2.zero, Vector2.zero);
