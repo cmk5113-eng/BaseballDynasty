@@ -166,6 +166,54 @@ namespace BaseballDynasty
             (!importantOnly || IsImportant(a)) && (!unreadOnly || !a.Read);
     }
 
+    // Display-only rich text: plain article history/search remain unchanged.
+    public sealed class NewsNameHighlighter
+    {
+        private readonly Dictionary<string, bool> _unambiguous;
+        private readonly System.Text.RegularExpressions.Regex _pattern;
+        private readonly Func<int, IEnumerable<PlayerData>> _seasonPlayers;
+        private readonly Dictionary<int, Dictionary<string, bool>> _seasonNames = new();
+
+        public NewsNameHighlighter(IEnumerable<PlayerData> players, Func<int, IEnumerable<PlayerData>> seasonPlayers = null)
+        {
+            _seasonPlayers = seasonPlayers;
+            var groups = players.Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name)).Distinct()
+                .GroupBy(p => p.Name, StringComparer.Ordinal).Where(g => g.Any(p => p.OverTenWar)).ToList();
+            _unambiguous = groups.ToDictionary(g => g.Key, g => g.All(p => p.OverTenWar), StringComparer.Ordinal);
+            if (groups.Count > 0)
+                _pattern = new System.Text.RegularExpressions.Regex("(?<![A-Za-z])(?:" +
+                    string.Join("|", groups.Select(g => g.Key).OrderByDescending(n => n.Length)
+                        .Select(System.Text.RegularExpressions.Regex.Escape)) + ")(?![A-Za-z])");
+        }
+
+        public string Format(string value, NewsArticle article)
+        {
+            value ??= "";
+            if (_pattern == null || value.Length == 0) return value;
+            var game = article?.Game;
+            var participants = game == null ? null : game.AwayBatters.Concat(game.HomeBatters).Select(b => b.Player)
+                .Concat(game.AwayPitchers.Concat(game.HomePitchers).Select(p => p.Player)).Where(p => p != null && !string.IsNullOrEmpty(p.Name)).Distinct()
+                .GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.All(p => p.OverTenWar));
+            return _pattern.Replace(value, match =>
+            {
+                string name = match.Value;
+                // Exact article/game identity wins over ambiguous historical homonyms.
+                bool gold = article?.Player?.Name == name ? article.Player.OverTenWar :
+                    participants != null && participants.TryGetValue(name, out bool known) ? known : IsGoldInPeriod(name, article?.Date.Year ?? 0);
+                return gold ? "<color=#F5C85B>" + name + "</color>" : name;
+            });
+        }
+        private bool IsGoldInPeriod(string name, int year)
+        {
+            if (_unambiguous[name]) return true;
+            if (_seasonPlayers == null || year <= 1) return false;
+            if (!_seasonNames.TryGetValue(year, out var names))
+                _seasonNames[year] = names = _seasonPlayers(year).Where(p => p != null && !string.IsNullOrEmpty(p.Name))
+                    .Distinct().GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key,g => g.All(p => p.OverTenWar),StringComparer.Ordinal);
+            return names.TryGetValue(name,out bool gold) && gold;
+        }
+    }
+
     public sealed partial class BaseballDynastyApp
     {
         private int _newsFilter, _newsPage, _newsClubId;
@@ -242,6 +290,10 @@ namespace BaseballDynasty
         }
 
         private void ReturnToNewsFeed() => RefreshPagePreservingScroll(ShowNews);
+
+        private NewsNameHighlighter NewsNames(IEnumerable<NewsArticle> articles) =>
+            new NewsNameHighlighter(CareerPayHistory.KnownPlayers(_session).Concat(articles.Select(a => a.Player)),
+                year => _session.League.Seasons.Where(y => y.Year == year).SelectMany(y => y.Players.Keys));
 
         private static string NewsPreview(string value, int limit = 88)
         {
@@ -375,6 +427,7 @@ namespace BaseballDynasty
                 Mathf.Max(400f,visible.Count*98f));
             if (visible.Count == 0)
                 TradeLabel(content,"조건에 맞는 기사가 없습니다. 범위를 전체로 변경하거나 검색어·기간·분류를 초기화하세요.",23,_muted,.03f,.79f,.97f,.98f);
+            var names = NewsNames(visible.Select(v => v.Article));
             for (int i=0;i<visible.Count;i++)
             {
                 var entry=visible[i]; var article=entry.Article;
@@ -384,9 +437,9 @@ namespace BaseballDynasty
                     (article.Internal?"[내부] ":"")+NewsFeedQuery.Labels[(int)entry.Topic]+"  ·  "+article.Date.ToString("yyyy.MM.dd")+"  ·  "+article.Source,
                     17,_muted,.02f,.69f,.98f,.98f);
                 meta.raycastTarget=false;
-                var title=TradeLabel(card.transform,NewsPreview(article.Headline,70),23,_white,.02f,.31f,.92f,.70f,true);
+                var title=TradeLabel(card.transform,names.Format(NewsPreview(article.Headline,70),article),23,_white,.02f,.31f,.92f,.70f,true);
                 title.resizeTextForBestFit=true;title.resizeTextMinSize=16;title.resizeTextMaxSize=23;title.raycastTarget=false;
-                var preview=TradeLabel(card.transform,NewsPreview(article.Body,110),17,_muted,.02f,.025f,.94f,.32f);
+                var preview=TradeLabel(card.transform,names.Format(NewsPreview(article.Body,110),article),17,_muted,.02f,.025f,.94f,.32f);
                 preview.raycastTarget=false;
                 TradeLabel(card.transform,"▶",20,_muted,.95f,.23f,.99f,.67f).raycastTarget=false;
             }
@@ -401,12 +454,13 @@ namespace BaseballDynasty
                 return;
             }
             var dialog = RosterDialog("Article", .14f, .085f);
-            TradeLabel(dialog.transform, article.Headline, 32, _white, .04f, .83f, .96f, .97f, true);
+            var names = NewsNames(new[] { article });
+            TradeLabel(dialog.transform, names.Format(article.Headline,article), 32, _white, .04f, .83f, .96f, .97f, true);
             TradeLabel(dialog.transform, (article.Internal ? "내부 보고 · " : "") + article.Source + "  /  " + article.Date.ToString("yyyy.MM.dd") +
                 "  /  " + NewsroomData.CategoryLabel(article.Category), 20, _muted, .04f, .76f, .96f, .83f);
             var content = RuntimeUI.ScrollArea(dialog.transform, "ArticleBody", new Vector2(.04f, .19f), new Vector2(.96f, .75f),
                 Vector2.zero, Vector2.zero, Mathf.Max(400f, ((article.Body ?? "").Length / 38f + (article.Body ?? "").Count(c => c == '\n') + 2) * 33f));
-            RuntimeUI.Label(content, article.Body ?? "", 24, _white, TextAnchor.UpperLeft, FontStyle.Normal,
+            RuntimeUI.Label(content, names.Format(article.Body,article), 24, _white, TextAnchor.UpperLeft, FontStyle.Normal,
                 new Vector2(.02f, 0), new Vector2(.98f, 1), new Vector2(0, 10), new Vector2(0, -12));
             var decision = _session.Newsroom.Decisions.FirstOrDefault(d => d.Id == article.DecisionId);
             if (decision != null)
@@ -429,13 +483,14 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "구단 홍보실 / 대응 기록", 34, _white, .035f, .91f, .965f, .985f, true);
             TradeLabel(dialog.transform, "팬 여론 " + NewsroomData.ApprovalLabel(newsroom.PublicApproval) + " · 대응 기한이 지나면 자동 종료됩니다.", 21, _muted, .035f, .83f, .965f, .91f);
             var entries = newsroom.Decisions.OrderByDescending(d => d.Pending).ThenByDescending(d => d.Issued).ThenByDescending(d => d.Id).ToList();
+            var names = new NewsNameHighlighter(CareerPayHistory.KnownPlayers(_session).Concat(entries.Select(d=>d.Player)));
             float[] bounds = { 0, .16f, .55f, .71f, .87f, 1f };
             var content = CareerTable(dialog.transform, new[] { "발생일", "이슈", "기한", "상태", "확인" }, bounds, entries.Count, .81f);
             for (int i = 0; i < entries.Count; i++)
             {
                 var d = entries[i];
                 var row = LeagueRow(content, i, d.Pending, () => ShowNewsDecision(d));
-                LeagueColumns(row.transform, new[] { d.Issued.ToString("yyyy.MM.dd"), d.Title, d.Deadline.ToString("M/d"),
+                LeagueColumns(row.transform, new[] { d.Issued.ToString("yyyy.MM.dd"), names.Format(d.Title,new NewsArticle{Player=d.Player}), d.Deadline.ToString("M/d"),
                     d.Pending ? "대응 대기" : d.Selected == -2 ? "기한 경과" : "처리 완료", "상세" }, bounds);
             }
             if (entries.Count == 0) TradeLabel(content, "아직 발생한 대응 이슈가 없습니다.", 23, _muted, .02f, .82f, .98f, .97f);
@@ -449,9 +504,11 @@ namespace BaseballDynasty
             var article = s.Newsroom.Articles.FirstOrDefault(a => a.Id == decision.ArticleId);
             if (article != null) article.Read = true;
             var dialog = RosterDialog("NewsDecision", .10f, .04f);
-            TradeLabel(dialog.transform, decision.Title, 33, _white, .035f, .91f, .965f, .98f, true);
+            var identity = article ?? new NewsArticle { Player = decision.Player };
+            var names = NewsNames(new[] { identity });
+            TradeLabel(dialog.transform, names.Format(decision.Title,identity), 33, _white, .035f, .91f, .965f, .98f, true);
             TradeLabel(dialog.transform, "홍보실 내부 보고  ·  기한 " + decision.Deadline.ToString("yyyy.MM.dd"), 20, _muted, .035f, .853f, .965f, .91f);
-            TradeLabel(dialog.transform, decision.Question, 24, _white, .035f, .73f, .965f, .85f);
+            TradeLabel(dialog.transform, names.Format(decision.Question,identity), 24, _white, .035f, .73f, .965f, .85f);
             if (decision.Pending)
             {
                 for (int i = 0; i < decision.Choices.Count; i++)
@@ -480,7 +537,7 @@ namespace BaseballDynasty
             {
                 TradeLabel(dialog.transform, decision.Selected == -2 ? "대응 기한 경과" : "선택 완료 · " + decision.Choices[decision.Selected].Title,
                     28, _white, .035f, .57f, .965f, .70f, true);
-                TradeLabel(dialog.transform, decision.Result, 24, _white, .035f, .22f, .965f, .56f);
+                TradeLabel(dialog.transform, names.Format(decision.Result,identity), 24, _white, .035f, .22f, .965f, .56f);
             }
             if (!string.IsNullOrWhiteSpace(notice)) TradeLabel(dialog.transform, notice.Trim(), 18, _muted, .035f, .115f, .965f, .17f);
             RuntimeUI.Button(dialog.transform, "대응 기록", _panel2, _white, new Vector2(.035f, .035f), new Vector2(.24f, .11f),

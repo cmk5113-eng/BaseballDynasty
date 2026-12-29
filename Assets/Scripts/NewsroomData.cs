@@ -54,7 +54,48 @@ namespace BaseballDynasty
         private const string MatchHonorHeadlinePrefix = "수훈선수 인터뷰 · ";
         // Hide other clubs' pre-update game interviews until their normal retention period expires.
         public IEnumerable<NewsArticle> FeedArticles => Articles.Where(a =>
-            a.ClubId == 0 || !(a.Headline ?? "").StartsWith(MatchHonorHeadlinePrefix, StringComparison.Ordinal));
+            (a.ClubId == 0 || !(a.Headline ?? "").StartsWith(MatchHonorHeadlinePrefix, StringComparison.Ordinal)) &&
+            !IsRoutineRenewal(a.Headline) && !IsIndividualContractSettlement(a.Headline) &&
+            (!(a.Headline ?? "").StartsWith("은퇴 특집 · ", StringComparison.Ordinal) || a.Player?.OverTenWar == true));
+        private static bool IsRoutineRenewal(string headline) =>
+            (headline ?? "").EndsWith(" 연봉 재계약", StringComparison.Ordinal);
+        private static bool IsIndividualContractSettlement(string headline) =>
+            (headline ?? "").EndsWith(" 계약 성과 정산", StringComparison.Ordinal);
+        private static bool IsSettlementDigest(string headline) =>
+            (headline ?? "").EndsWith(" 선수단 성과급 일괄 정산", StringComparison.Ordinal);
+
+        private void PublishLegacySettlement(GameSession s, DateTime date, IEnumerable<FARecord> records, bool oldRead)
+        {
+            var rows = records.ToList();
+            if (rows.Count == 0 || !_keys.Add("contract-settlement:" + date.ToString("yyyyMMdd"))) return;
+            int paid = 0, known = 0; float total = 0f;
+            foreach (var row in rows)
+            {
+                string detail = row.Detail ?? ""; int i = detail.LastIndexOf(" / 지급 ", StringComparison.Ordinal);
+                if (i < 0) continue;
+                string amount = detail.Substring(i + " / 지급 ".Length);
+                int end = amount.IndexOf("억", StringComparison.Ordinal);
+                if (end < 0 || !float.TryParse(amount.Substring(0, end), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float value) || value < 0f || float.IsNaN(value) || float.IsInfinity(value)) continue;
+                known++; total += value; if (value > 0f) paid++;
+            }
+            var article = Publish(date, NewsCategory.Finance, date.Year + "년 선수단 성과급 일괄 정산",
+                s.ClubName + " · 정산 대상 " + rows.Count + "명 / 지급 선수 " + paid +
+                "명 / 총 지급액(기존 기록 합계) " + total.ToString("0.00") + "억" +
+                (known < rows.Count ? "\n" + (rows.Count - known) + "건의 이전 지급액은 확인할 수 없습니다." : ""), 0, true, true);
+            article.Read = oldRead;
+        }
+
+        public void CompactLegacyContractNews(GameSession s)
+        {
+            var old = Articles.Where(a => IsIndividualContractSettlement(a.Headline)).ToLookup(a => a.Date.Date);
+            foreach (var group in s.FreeAgents.History.Where(r => IsIndividualContractSettlement(r.Headline)).GroupBy(r => r.Date.Date))
+            {
+                var previous = old[group.Key].ToList();
+                PublishLegacySettlement(s, group.Key, group, previous.Count > 0 && previous.All(a => a.Read));
+            }
+        }
+
         public int UnreadCount => FeedArticles.Count(a => !a.Read);
         public int MarkAllRead()
         {
@@ -234,13 +275,18 @@ namespace BaseballDynasty
             foreach (var t in NewRows("trade", s.Trades.History))
                 Publish(t.Date, NewsCategory.Market, s.ClubName + "–" + t.ClubName + " 트레이드",
                     "영입: " + t.Received + " / 이적: " + t.Sent + " / 연봉 변동 " + t.PayrollChangeEok.ToString("+0.0;-0.0;0.0") + "억", 0);
-            foreach (var a in NewRows("fa", s.FreeAgents.History))
+            var faRows = NewRows("fa", s.FreeAgents.History).ToList();
+            foreach (var group in faRows.Where(a => IsIndividualContractSettlement(a.Headline)).GroupBy(a => a.Date.Date))
+                PublishLegacySettlement(s, group.Key, group, false);
+            foreach (var a in faRows.Where(a => !IsIndividualContractSettlement(a.Headline)))
             {
                 // The detailed compensation article replaces the generic resolution article;
                 // a separate FA signing article is still retained.
                 if ((a.Headline ?? "").EndsWith(" FA 보상 확정", StringComparison.Ordinal) &&
                     TryReadFACompensation(a, s.ClubName, out _)) continue;
-                Publish(a.Date, NewsCategory.Market, a.Headline, a.Detail, -1, MentionsOwn(s, a.Headline + a.Detail));
+                if (IsSettlementDigest(a.Headline))
+                    Publish(a.Date, NewsCategory.Finance, a.Headline, a.Detail, 0, true, true);
+                else Publish(a.Date, NewsCategory.Market, a.Headline, a.Detail, -1, MentionsOwn(s, a.Headline + a.Detail), player: a.Player);
             }
             SynchronizeFACompensations(s);
             foreach (var group in NewRows("rival", s.Rivals.Moves).Where(m => m.Kind != "FA 계약").GroupBy(m => new { m.Date, m.ClubId }))
@@ -278,7 +324,7 @@ namespace BaseballDynasty
             {
                 var list = group.ToList();
                 var own = list.Where(r => r.LastClubId == 0 || CareerData.Totals(s.League, r.Player, 0).Played).ToList();
-                foreach(var r in own.Concat(list.Except(own).OrderByDescending(r=>CareerData.Totals(s.League,r.Player).Games).Take(3)))
+                foreach (var r in list.Where(r => r.Player?.OverTenWar == true))
                     PublishRetirementFeature(s,r);
                 Publish(group.Key, NewsCategory.League, list.Count + "명 현역 은퇴",
                     string.Join(", ", list.Take(9).Select(r => r.Player.Name + "(" + Club(s, r.LastClubId) + ")")) +
@@ -295,7 +341,7 @@ namespace BaseballDynasty
                 Publish(j.Date, NewsCategory.Club, Club(s, j.ClubId) + " #" + j.Number + " 영구결번", j.Player.Name + "의 등번호를 영구결번으로 지정했습니다.", j.ClubId, player: j.Player);
                 TitleArticle(s,j.Player,PlayerTitles.Evaluate(s,j.Player,date),date);
             }
-            foreach (var r in NewRows("roster", s.RosterManagement.History).Where(x => x.Title.EndsWith(" 방출") || x.Title.EndsWith(" 연봉 재계약")))
+            foreach (var r in NewRows("roster", s.RosterManagement.History).Where(x => (x.Title ?? "").EndsWith(" 방출", StringComparison.Ordinal)))
                 Publish(r.Date, NewsCategory.Market, r.Title, r.Detail, 0, true, true);
             var ownPicks = new List<DraftPick>();
             foreach (var p in s.Draft.History)

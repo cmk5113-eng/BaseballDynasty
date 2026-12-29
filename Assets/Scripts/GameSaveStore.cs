@@ -22,8 +22,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 52;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == FormatVersion;
+        public const int FormatVersion = 53;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -175,11 +175,13 @@ namespace BaseballDynasty
         public static byte[] EncodeV49ForTest(GameSession session) => EncodeVersion(session, 49);
         public static byte[] EncodeV50ForTest(GameSession session) => EncodeVersion(session, 50);
         public static byte[] EncodeV51ForTest(GameSession session) => EncodeVersion(session, 51);
+        public static byte[] EncodeV52ForTest(GameSession session) => EncodeVersion(session, 52);
         public static byte[] EncodeReflectionForTest(GameSession session) => EncodeVersion(session, FormatVersion, directFields: false);
 #endif
         private static byte[] EncodeVersion(GameSession session, int version, bool fast = false, bool directFields = true)
         {
             ValidateSession(session);
+            if (version >= 53) CareerPayHistory.CaptureSession(session, session.Calendar.CurrentDate);
             using var memory = new MemoryStream();
             // Buffer the graph's numerous small primitive writes before compression.
             using (var zip = new GZipStream(memory, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true))
@@ -277,6 +279,13 @@ namespace BaseballDynasty
                 session.Finance.InitializeDomesticCapBand(year, session.League.Clubs.Select(c => c.Roster));
                 foreach (var candidate in session.FreeAgents.Candidates)
                     candidate.CounterBids = new System.Collections.Generic.List<FABid>();
+            }
+            if (version < 53)
+            {
+                session.Finance.CareerPayTrackingSince = session.Calendar.CurrentDate.Date;
+                CareerPayHistory.BackfillFA(session);
+                CareerPayHistory.CaptureSession(session, session.Calendar.CurrentDate);
+                session.Newsroom.CompactLegacyContractNews(session);
             }
             session.Staff.SyncRetiredCandidates(session.Career, session.Calendar.CurrentDate);
             return session;

@@ -4,6 +4,117 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
+    public sealed class CareerPayYear
+    {
+        public int Year, PaidMonthMask;
+        public float AnnualSalaryEok, PaidSalaryEok;
+    }
+
+    public sealed class CareerFADeal
+    {
+        public int Season, Years;
+        public DateTime Signed;
+        public string ClubName;
+        public float SalaryEok, GuaranteedEok, MaximumEok;
+    }
+
+    // Contract amounts are nominal eok. The monthly ledger follows the actual
+    // game payroll, never inferred from WAR, age, or undated FA ranking values.
+    public static class CareerPayHistory
+    {
+        private static CareerPayYear Ensure(PlayerData p, int year)
+        {
+            p.CareerPayYears ??= new List<CareerPayYear>();
+            var row = p.CareerPayYears.FirstOrDefault(r => r.Year == year);
+            if (row == null) { row = new CareerPayYear { Year = year }; p.CareerPayYears.Add(row); }
+            return row;
+        }
+        public static void RecordRate(PlayerData p, int year, float salary)
+        {
+            if (p == null || year < DynastyEnding.StartYear || salary <= 0f || float.IsNaN(salary) || float.IsInfinity(salary)) return;
+            Ensure(p, year).AnnualSalaryEok = salary;
+        }
+        public static void CaptureContract(PlayerData p, int year)
+        {
+            if (p == null || p.Retired || p.ContractYears <= 0) return;
+            RecordRate(p, Math.Max(year, Math.Max(p.DraftEntrySeason, p.SalaryEffectiveSeason)), p.SalaryEok);
+        }
+        public static void CaptureSession(GameSession s, DateTime date)
+        {
+            foreach (var club in s.League.Clubs)
+                foreach (var p in RosterManagement.Players(club.Roster))
+                    CaptureContract(p, date.Year);
+        }
+        public static void RecordMonth(RosterData roster, int year, int month)
+        {
+            if (month < 1 || month > 12) return;
+            int bit = 1 << (month - 1);
+            foreach (var p in RosterManagement.Players(roster).Distinct())
+            {
+                float salary = FinanceData.SalaryForSeason(p, year);
+                if (salary <= 0f || float.IsNaN(salary) || float.IsInfinity(salary)) continue;
+                var row = Ensure(p, year);
+                if ((row.PaidMonthMask & bit) != 0) continue;
+                // Preserve a later negotiated rate when December payroll is posted in January.
+                if (row.AnnualSalaryEok <= 0f) row.AnnualSalaryEok = salary;
+                row.PaidMonthMask |= bit;
+                row.PaidSalaryEok += salary / 12f;
+            }
+        }
+        public static void RecordFA(PlayerData p, DateTime date, int season, string club, FAOffer offer)
+        {
+            RecordRate(p, season, offer.SalaryEok);
+            p.CareerFADeals ??= new List<CareerFADeal>();
+            p.CareerFADeals.Add(new CareerFADeal { Signed = date.Date, Season = season, ClubName = club,
+                Years = offer.Years, SalaryEok = offer.SalaryEok, GuaranteedEok = offer.Guaranteed,
+                MaximumEok = offer.Guaranteed + offer.Years * offer.AnnualOptions });
+        }
+        public static IEnumerable<PlayerData> KnownPlayers(GameSession s) =>
+            s.League.Clubs.SelectMany(c => RosterManagement.Players(c.Roster))
+                .Concat(s.League.Seasons.SelectMany(y => y.Players.Keys))
+                .Concat(s.League.Futures.Seasons.SelectMany(y => y.Players.Keys))
+                .Concat(s.Career.Retirements.Select(r => r.Player))
+                .Concat(s.FreeAgents.Candidates.Select(c => c.Player))
+                .Concat(s.Tryouts.Candidates.Select(c => c.Player))
+                .Concat(s.Draft.History.Where(p => p.Prospect != null).Select(p => p.Prospect.Player))
+                .Concat(s.Overseas.Cases.Select(c => c.Player)).Where(p => p != null).Distinct();
+
+        // Older FA history has immutable text, but no player reference. Only import
+        // exact known names with one identity and parseable original contract terms.
+        public static void BackfillFA(GameSession s)
+        {
+            var players = KnownPlayers(s).Where(p => !string.IsNullOrWhiteSpace(p.Name))
+                .GroupBy(p => p.Name, StringComparer.Ordinal).Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
+            var oldArticles = s.Newsroom.Articles.Where(a => a.Player == null && a.Category == NewsCategory.Market)
+                .ToLookup(a => (a.Date.Date, a.Headline));
+            var pattern = new System.Text.RegularExpressions.Regex(
+                @"(?:^| · )(\d+)년 / 연봉 ([\d.,]+)억 / 계약금 ([\d.,]+)억 / 연간 옵션 최대 ([\d.,]+)억");
+            foreach (var record in s.FreeAgents.History)
+            {
+                var headline = record.Headline ?? "";
+                int separator = headline.IndexOf(" / ", StringComparison.Ordinal);
+                if (separator <= 0 || !(headline.EndsWith(" 이적", StringComparison.Ordinal) || headline.EndsWith(" 재계약", StringComparison.Ordinal)) ||
+                    !players.TryGetValue(headline.Substring(0, separator), out var p)) continue;
+                var match = pattern.Match(record.Detail ?? "");
+                if (!match.Success || !int.TryParse(match.Groups[1].Value, out int years) || years < 1 || years > 6) continue;
+                bool Number(int i, out float x) => float.TryParse(match.Groups[i].Value, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out x) && x >= 0f && !float.IsNaN(x) && !float.IsInfinity(x);
+                if (!Number(2, out float salary) || !Number(3, out float bonus) || !Number(4, out float options)) continue;
+                string club = headline.Substring(separator + 3);
+                club = club.Substring(0, club.LastIndexOf(' '));
+                int season = record.Date.Month == 12 ? record.Date.Year + 1 : record.Date.Year;
+                p.CareerFADeals ??= new List<CareerFADeal>();
+                p.CareerFADeals.Add(new CareerFADeal { Signed = record.Date, Season = season, ClubName = club, Years = years,
+                    SalaryEok = salary, GuaranteedEok = years * salary + bonus, MaximumEok = years * (salary + options) + bonus });
+                // The signed opening year is known, but subsequent renewals/terminations are not.
+                RecordRate(p, season, salary);
+                record.Player = p;
+                foreach (var article in oldArticles[(record.Date.Date, record.Headline)]) article.Player = p;
+            }
+        }
+    }
+
     // 트레이드된 선수의 시즌 누계를 원소속/이적 구단별로 따로 집계한다.
     public sealed class ClubSeasonSplit
     {

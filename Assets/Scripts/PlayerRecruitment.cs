@@ -47,6 +47,7 @@ namespace BaseballDynasty
                 return "트라이아웃 계약금을 지불할 현금이 부족하거나 계약 조건이 잘못되었습니다.";
             StartContract(p, salary, date, "트라이아웃 영입");
             p.AnnualSigningBonusEok = bonus;
+            CareerPayHistory.CaptureContract(p, date.Year);
             s.Roster.AddToSecondTeam(p);
             s.Tryouts.Supply.MarkSigned(p, date);
             s.Tryouts.Remove(candidate);
@@ -78,6 +79,7 @@ namespace BaseballDynasty
             p.ForeignRenewals = 0;
             p.ForeignAsianRenewalLimitUsd = 0;
             p.SalaryEffectiveSeason = ForeignPlayerMarket.ContractSeason(date);
+            CareerPayHistory.CaptureContract(p, date.Year);
             s.Roster.AddToFirstTeam(p);
             s.ForeignMarket.Remove(candidate);
             s.Newsroom.Publish(date, NewsCategory.Market, p.Name + " 외국인 계약 체결", s.ClubName + "이 선수 영입을 확정했습니다.", 0, player: p);

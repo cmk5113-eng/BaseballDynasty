@@ -28,12 +28,13 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, history.Count + "건 · 입단 당시 기록", 21, _muted, .035f, .83f, .965f, .90f);
             float[] bounds = { 0f, .23f, .84f, 1f };
             var content = CareerTable(dialog.transform, new[] { "입단식 날짜", "선수", "다시보기" }, bounds, rows.Count, .81f);
+            var names = NewsNames(rows);
             for (int i = 0; i < rows.Count; i++)
             {
                 var article = rows[i];
                 var row = LeagueRow(content, i, false, () => ShowJoiningCeremony(new[] { article }, () => ShowJoiningCeremonyArchive(page)));
                 LeagueColumns(row.transform, new[] { article.Date.ToString("yyyy.MM.dd"),
-                    article.Headline.Substring(JoiningCeremony.Prefix.Length), "보기" }, bounds);
+                    names.Format(article.Headline.Substring(JoiningCeremony.Prefix.Length),article), "보기" }, bounds);
             }
             if (rows.Count == 0)
                 TradeLabel(content, "아직 기록된 입단식이 없습니다.", 23, _muted, .02f, .82f, .98f, .97f);
@@ -67,7 +68,8 @@ namespace BaseballDynasty
             }
             Label("입단식" + (records.Count > 1 ? "  ·  " + (index + 1) + " / " + records.Count : ""),
                 29, gold, .06f, .88f, .94f, .96f, true);
-            Label(article.Headline.Substring(JoiningCeremony.Prefix.Length), 58, _white,
+            var names = NewsNames(new[] { article });
+            Label(names.Format(article.Headline.Substring(JoiningCeremony.Prefix.Length),article), 58, _white,
                 .06f, .75f, .94f, .88f, true);
 
             var uniform = article.JoiningUniform;
@@ -88,7 +90,7 @@ namespace BaseballDynasty
             var content = RuntimeUI.ScrollArea(dialog.transform, "JoiningCeremonyDetails",
                 new Vector2(hasArt ? .43f : .055f, .16f), new Vector2(.945f, .70f), Vector2.zero, Vector2.zero,
                 Mathf.Max(420f, (body.Length / (hasArt ? 24f : 39f) + body.Count(c => c == '\n') + 2) * 33f));
-            RuntimeUI.Label(content, body, 25, _white, TextAnchor.UpperLeft, FontStyle.Normal,
+            RuntimeUI.Label(content, names.Format(body,article), 25, _white, TextAnchor.UpperLeft, FontStyle.Normal,
                 new Vector2(.025f, 0), new Vector2(.975f, 1), new Vector2(0, 10), new Vector2(0, -12));
 
             if (records.Count > 1)

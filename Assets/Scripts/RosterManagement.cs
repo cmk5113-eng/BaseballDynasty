@@ -503,6 +503,7 @@ namespace BaseballDynasty
             p.ContractYears = 1;
             p.RenewalPendingSeason = 0;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 재계약 완료";
+            CareerPayHistory.CaptureContract(p, date.Year);
         }
 
         // AI uses the same performance-based demand and pays the same signing bonus.

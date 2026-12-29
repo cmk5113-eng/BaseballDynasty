@@ -73,6 +73,7 @@ namespace BaseballDynasty
                     float popularity = business.PopularityEnd > 0 ? business.PopularityEnd : session.Business.Clubs[team.Id].Popularity;
                     float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
                     float payroll = Players(club).Sum(p => FinanceData.SalaryForSeason(p, month.Year)) / 12f;
+                    CareerPayHistory.RecordMonth(club.Roster, month.Year, month.Month);
                     float other = 4.2f * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
                     float net = revenue - payroll - other;
                     club.CashEok += net;

@@ -149,9 +149,11 @@ namespace BaseballDynasty
             for (int i = 0; i < values.Length; i++)
             {
                 bool first = i == 0 || i == 1;
-                RuntimeUI.Label(parent, values[i], header ? 19 : 21, color ?? (header ? _muted : _white),
+                bool dense = values.Length >= 13;
+                var label = RuntimeUI.Label(parent, values[i], header ? 19 : 21, color ?? (header ? _muted : _white),
                     first ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, header || first ? FontStyle.Bold : FontStyle.Normal,
-                    new Vector2(boundaries[i] + 0.012f, 0), new Vector2(boundaries[i + 1] - 0.008f, 1), Vector2.zero, Vector2.zero);
+                    new Vector2(boundaries[i] + (dense ? .004f : .012f), 0), new Vector2(boundaries[i + 1] - (dense ? .004f : .008f), 1), Vector2.zero, Vector2.zero);
+                if (dense) { label.resizeTextForBestFit = true; label.resizeTextMinSize = 13; label.resizeTextMaxSize = header ? 19 : 21; }
             }
         }
 

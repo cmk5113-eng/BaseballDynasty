@@ -578,32 +578,87 @@ namespace BaseballDynasty
                     .OrderByDescending(x => x.Split.LastGameDate))
                     rows.Add((season.Year,row.Age,row.Split,row.War));
             }
+            // Salary is a domestic player-season value, not a club-split statistic.
+            // Include years without first-team appearances and print money once per season.
+            var payYears = (player.CareerPayYears ?? new List<CareerPayYear>()).ToDictionary(x => x.Year);
+            var faYears = (player.CareerFADeals ?? new List<CareerFADeal>()).ToLookup(x => x.Season);
+            float knownAnnual = payYears.Values.Sum(x => x.AnnualSalaryEok);
+            float paidSalary = payYears.Values.Sum(x => x.PaidSalaryEok);
+            float faGuaranteed = faYears.SelectMany(x => x).Sum(x => x.GuaranteedEok);
+            float faMaximum = faYears.SelectMany(x => x).Sum(x => x.MaximumEok);
+            string MoneyCell(float value) => value.ToString("0.0#");
+            string FACell(int year)
+            {
+                var deals = faYears[year].ToList();
+                if (deals.Count == 0) return "-";
+                string head = deals.Count == 1 ? deals[0].Years + "년 " : deals.Count + "건 ";
+                return head + MoneyCell(deals.Sum(x => x.GuaranteedEok)) + "/" + MoneyCell(deals.Sum(x => x.MaximumEok));
+            }
+            if (!futures)
+            {
+                foreach (int year in payYears.Keys.Concat(faYears.Select(g => g.Key)).Distinct())
+                    if (!rows.Any(r => r.Year == year)) rows.Add((year, 0, null, null));
+                rows = rows.OrderByDescending(x => x.Year).ToList();
+                var payNote = TradeLabel(dialog.transform,
+                    "국내 기록 연봉 합계 " + (payYears.Count > 0 ? FormatMoney(knownAnnual) : "미기록") +
+                    " · 월별 기본급 지급 누계 " + FormatMoney(paidSalary) +
+                    " · FA 보장/최대(기본기간, 억) · 월급 기록 " +
+                    (_session.Finance.CareerPayTrackingSince == default ? "시작일 미기록" : _session.Finance.CareerPayTrackingSince.ToString("yyyy.MM") + "부터"),
+                    18, _muted, .035f,.575f,.965f,.625f);
+                payNote.resizeTextForBestFit = true; payNote.resizeTextMinSize = 13; payNote.resizeTextMaxSize = 18;
+            }
             string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP","WAR" } :
                 new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS","WAR" };
             float[] bounds = { 0,.085f,.15f,.31f,.38f,.47f,.56f,.63f,.72f,.81f,.90f,1f };
-            var content = CareerTable(dialog.transform, headers, bounds, rows.Count + (totals.Played ? 1 : 0), 0.62f);
+            if (!futures)
+            {
+                headers = headers.Concat(new[] { "연봉(억)", "FA 보장/최대" }).ToArray();
+                bounds = new[] { 0f,.065f,.115f,.245f,.29f,.355f,.42f,.47f,.53f,.595f,.66f,.725f,.81f,1f };
+            }
+            bool showTotal = totals.Played || (!futures && rows.Count > 0);
+            var content = CareerTable(dialog.transform, headers, bounds, rows.Count + (showTotal ? 1 : 0), futures ? .62f : .57f);
+            var shownPayYears = new HashSet<int>();
             for (int i = 0; i < rows.Count; i++)
             {
-                var v = rows[i]; var a = v.Split.Pitching; var b = v.Split.Batting;
-                var row = LeagueRow(content, i, v.Split.ClubId == 0);
-                LeagueColumns(row.transform, player.IsPitcher ?
-                    new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
-                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),v.War?.ToString("0.00")??"-" } :
-                    new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
-                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS),v.War?.ToString("0.00")??"-" }, bounds);
+                var v = rows[i];
+                var row = LeagueRow(content, i, v.Split?.ClubId == 0);
+                string[] values;
+                if (v.Split == null)
+                {
+                    string club = faYears[v.Year].LastOrDefault()?.ClubName ?? "-";
+                    values = new[] { v.Year.ToString(), "-", club, "-", "-", "-", "-", "-", "-", "-", "-" };
+                }
+                else
+                {
+                    var a = v.Split.Pitching; var b = v.Split.Batting;
+                    values = player.IsPitcher ?
+                        new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
+                            a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),v.War?.ToString("0.00")??"-" } :
+                        new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
+                            b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS),v.War?.ToString("0.00")??"-" };
+                }
+                if (!futures)
+                {
+                    bool first = shownPayYears.Add(v.Year);
+                    values = values.Concat(new[] { first && payYears.TryGetValue(v.Year, out var pay) ? MoneyCell(pay.AnnualSalaryEok) : "-",
+                        first ? FACell(v.Year) : "-" }).ToArray();
+                }
+                LeagueColumns(row.transform, values, bounds);
             }
-            // Keep the footer in the same scroll area so even long careers can
-            // reach the final row. Use season totals, not averages of split rates.
-            if (totals.Played)
+            if (showTotal)
             {
                 var a = totals.Pitching; var b = totals.Batting;
                 var row = LeagueRow(content, rows.Count, false);
-                LeagueColumns(row.transform, player.IsPitcher ?
+                string[] values = player.IsPitcher ?
                     new[] { "통산", totals.Seasons + "시즌", "전체 구단", totals.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
                         a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),careerWar.ToString("0.00") } :
                     new[] { "통산", totals.Seasons + "시즌", futures?"일반 WAR만":"전체 구단", totals.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
                         b.HR.ToString(), b.RBI.ToString(), b.AB == 0 ? "-" : BaseballRate(b.AVG),
-                        b.PA == 0 ? "-" : BaseballRate(b.OPS),careerWar.ToString("0.00") }, bounds, false, _green);
+                        b.PA == 0 ? "-" : BaseballRate(b.OPS),careerWar.ToString("0.00") };
+                if (!futures)
+                    values = values.Concat(new[] { payYears.Count > 0 ? MoneyCell(knownAnnual) : "-",
+                        faYears.Count > 0 ? MoneyCell(faGuaranteed) + "/" + MoneyCell(faMaximum) : "-" }).ToArray();
+                LeagueColumns(row.transform, values, bounds, false, _green);
             }
             else if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 23, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
             if(!futures)

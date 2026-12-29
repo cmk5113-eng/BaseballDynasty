@@ -44,6 +44,7 @@ namespace BaseballDynasty
 
         private void PublishRetirementFeature(GameSession s,RetirementRecord r)
         {
+            if (r.Player?.OverTenWar != true) return;
             var total=CareerData.Totals(s.League,r.Player);
             if(!total.Played)return;
             bool own=r.LastClubId==0||CareerData.Totals(s.League,r.Player,0).Played;

@@ -442,6 +442,7 @@ namespace BaseballDynasty
         public DateTime Date;
         public string Headline;
         public string Detail;
+        public PlayerData Player;
     }
 
     public sealed class FAMarket
@@ -951,7 +952,8 @@ namespace BaseballDynasty
             Candidates.Remove(c);
             string fromName = OriginName(c, ownName);
             string buyerName = buyer == null ? ownName : buyer.Name;
-            History.Add(new FARecord { Date = date, Headline = p.Name + " / " + buyerName + (external ? " 이적" : " 재계약"),
+            CareerPayHistory.RecordFA(p, date, WindowYear, buyerName, offer);
+            History.Add(new FARecord { Date = date, Player = p, Headline = p.Name + " / " + buyerName + (external ? " 이적" : " 재계약"),
                 Detail = fromName + " → " + buyerName + " · " + OfferText(offer) +
                     (manual ? " · 보상 선택 대기 (FA 시장에서 3일 이내 선택)" : external ? " · 보상금 " + comp.CashEok.ToString("0.0") + "억" +
                     (comp.Player == null ? "" : " + " + comp.Player.Name) : " · 원소속 재계약") });
@@ -982,11 +984,13 @@ namespace BaseballDynasty
                     candidate.CounterBids = new List<FABid>();
                 }
                 float ownOptions = 0f;
+                int ownSettled = 0, ownPaid = 0;
                 var season = league?.Seasons.FirstOrDefault(x=>x.Year==date.Year);
                 var renewalAnalytics = new Dictionary<LeagueSeason, LeagueAnalytics>();
                 foreach (var club in Teams())
                 {
                     var roster = Roster(club);
+                    foreach (var player in Players(roster)) CareerPayHistory.CaptureContract(player, date.Year);
                     int clubId = club == null ? 0 : (league?.Clubs.FirstOrDefault(c => c.Rival == club)?.Id ?? -1);
                     var paidOptions = Players(roster).Distinct().ToDictionary(p=>p,p=>!p.IsForeignPlayer && !MilitaryRules.IsServing(p,date) && p.ContractYears>0 && p.SalaryEffectiveSeason<=date.Year ? PaidOption(p,date.Year,season,clubId) : 0f);
                     // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
@@ -1041,12 +1045,12 @@ namespace BaseballDynasty
                         }
                         float paid = paidOptions[p];
                         string contractReport=ContractRules.Settle(p,season,clubId,date,paid,league?.Injuries);
-                        if (!string.IsNullOrEmpty(contractReport) && club == null)
-                            History.Add(new FARecord{Date=date,Headline=p.Name+" 계약 성과 정산",Detail=ownName+" · "+contractReport+" / 지급 "+paid.ToString("0.00")+"억"});
+                        if (club == null && (!string.IsNullOrEmpty(contractReport) || paid > 0f)) ownSettled++;
                         ChangeCash(club, -paid);
                         if (club == null)
                         {
                             ownOptions += paid;
+                            if (paid > 0f) ownPaid++;
                             _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, paid, "선수 계약 성과급 · " + p.Name);
                         }
                         p.FARankingSalaryHistory.Add(p.SalaryEok + paid);
@@ -1055,11 +1059,11 @@ namespace BaseballDynasty
                         RosterManagement.CreditRegistrationSeason(p, date.Year);
                         if (ContractRules.TryExtension(p,season,clubId,date,club==null,club==null?0f:Payroll(club),club?.PayrollBudgetEok??0f))
                         {
-                            History.Add(new FARecord{Date=date,Headline=p.Name+" 연장 옵션 행사",Detail=(club==null?ownName:club.Name)+" · "+p.ContractDetails.ExtensionReport+" / 연봉 "+p.SalaryEok.ToString("0.00")+"억"});
+                            History.Add(new FARecord{Date=date,Player=p,Headline=p.Name+" 연장 옵션 행사",Detail=(club==null?ownName:club.Name)+" · "+p.ContractDetails.ExtensionReport+" / 연봉 "+p.SalaryEok.ToString("0.00")+"억"});
                             continue;
                         }
                         if (p.ContractYears==1 && p.ContractDetails?.ExtensionResolved==true && !p.ContractDetails.ExtensionExercised && club==null)
-                            History.Add(new FARecord{Date=date,Headline=p.Name+" 연장 옵션 종료",Detail=ownName+" · "+p.ContractDetails.ExtensionReport});
+                            History.Add(new FARecord{Date=date,Player=p,Headline=p.Name+" 연장 옵션 종료",Detail=ownName+" · "+p.ContractDetails.ExtensionReport});
                         p.ContractYears = Math.Max(0, p.ContractYears - 1);
                         if (p.ContractYears > 0) continue;
                         p.FAAnnualOptionEok = 0f;
@@ -1080,6 +1084,10 @@ namespace BaseballDynasty
                     int originId = c.Origin == null ? 0 : (league?.Clubs.FirstOrDefault(team => team.Rival == c.Origin)?.Id ?? -1);
                     if (career != null && league != null && career.TryRetireUnattached(c.Player, originId, c.Player.JerseyNumber, league, date)) Candidates.Remove(c);
                 }
+                if (ownSettled > 0)
+                    History.Add(new FARecord { Date = date, Headline = date.Year + "년 선수단 성과급 일괄 정산",
+                        Detail = ownName + " · 정산 대상 " + ownSettled + "명 / 지급 선수 " + ownPaid +
+                            "명 / 총 지급액 " + ownOptions.ToString("0.00") + "억\n선수별 계약 조건 및 달성 기록은 프로필 계약에서 확인할 수 있습니다." });
                 // All ten clubs are settled before fixing the next season's band.
                 _finance.InitializeDomesticCapBand(WindowYear, Teams().Select(Roster));
                 Declare(newlyEligible,date,league,renewalAnalytics);

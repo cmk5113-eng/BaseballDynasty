@@ -72,8 +72,39 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyOwnMatchHonorNews();
         VerifyNewsCheckboxesAndMarkAllRead();
         VerifyMatchNewsRetention();
+        VerifyGoldNameAndQuietContracts();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
+    private static void VerifyGoldNameAndQuietContracts()
+    {
+        var s = new GameSession(); var news = s.Newsroom; var date = s.Calendar.CurrentDate;
+        var gold = new PlayerData { Name = "금색선수", OverTenWar = true, Type = PlayerType.Batter, Age = 40 };
+        var ordinary = new PlayerData { Name = "일반선수", Type = PlayerType.Batter, Age = 40 };
+        var names = new NewsNameHighlighter(new[] { gold, ordinary });
+        var article = new NewsArticle { Player = gold, Headline = "금색선수와 일반선수" };
+        Check(names.Format(article.Headline, article) == "<color=#F5C85B>금색선수</color>와 일반선수" &&
+            !article.Headline.Contains("<color"), "Name formatting uses the permanent flag, and leaves stored text plain");
+        var homonym = new PlayerData { Name = gold.Name };
+        names = new NewsNameHighlighter(new[] { gold, ordinary, homonym });
+        Check(names.Format(gold.Name, new NewsArticle { Player = homonym }) == gold.Name &&
+            names.Format(gold.Name, article).Contains("<color"), "Homonyms use actual article identity");
+        foreach (var p in new[] { gold, ordinary })
+        {
+            s.League.Current.Players.Add(p, new SeasonPlayerRecord { Player = p, BattingGames = 20, LastClubId = 0 });
+            s.Career.Retirements.Add(new RetirementRecord { Player = p, LastClubId = 0, Age = 40, Date = date });
+        }
+        s.RosterManagement.History.Add(new RosterActionRecord { Date = date, Title = ordinary.Name + " 연봉 재계약", Detail = "1억" });
+        s.FreeAgents.History.Add(new FARecord { Date = date, Headline = gold.Name + " 계약 성과 정산", Detail = "구단 / 지급 2.00억" });
+        s.FreeAgents.History.Add(new FARecord { Date = date, Headline = ordinary.Name + " 계약 성과 정산", Detail = "구단 / 지급 1.25억" });
+        news.Synchronize(s, date); news.Synchronize(s, date);
+        Check(news.FeedArticles.Count(a => a.Headline.StartsWith("은퇴 특집")) == 1 &&
+            news.FeedArticles.Any(a => a.Headline.StartsWith("은퇴 특집") && a.Player == gold), "Only gold retirees get features");
+        Check(news.FeedArticles.Any(a => a.Headline.Contains("현역 은퇴")) &&
+            !news.FeedArticles.Any(a => a.Headline.EndsWith(" 연봉 재계약")), "Retirement digest remains; routine renewals are quiet");
+        var digest = news.FeedArticles.Single(a => a.Headline.EndsWith(" 선수단 성과급 일괄 정산"));
+        Check(digest.Body.Contains("3.25억") && digest.Body.Contains("2명"), "Performance settlement digest totals all players once");
+    }
+
     private static void VerifyMatchNewsRetention()
     {
         var s = new GameSession();

@@ -725,6 +725,7 @@ namespace BaseballDynasty
             p.ContractYears = 1;
             p.FAProtectionExemptSeason = pick.ClassYear;
             p.TradeBlockedUntil = new DateTime(pick.ClassYear, 1, 1);
+            CareerPayHistory.CaptureContract(p, pick.ClassYear);
             Roster(pick.Club).AddToSecondTeam(p);
             pick.PaidBonusEok = bonus;
             pick.Status = DraftPickStatus.Signed;

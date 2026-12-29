@@ -197,6 +197,7 @@ namespace BaseballDynasty
             // Capture the opening league before players are removed for the initial FA market.
             Finance.InitializeDomesticCapBand(Calendar.CurrentDate.Year, new[] { Roster }.Concat(Trades.Clubs.Select(c => c.Roster)));
             Finance.FACompensationTrackingSince = Calendar.CurrentDate.Date;
+            Finance.CareerPayTrackingSince = Calendar.CurrentDate.Date;
             Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats) { BaseStadiumCity = identity.City };
             Finance.Facilities = Facilities;
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate, ownerIndex);
@@ -212,6 +213,7 @@ namespace BaseballDynasty
             foreach (var club in League.Clubs) foreach (var p in RosterManagement.Players(club.Roster)) MilitaryRules.Initialize(p);
             foreach (var c in FreeAgents.Candidates) MilitaryRules.Initialize(c.Player);
             Clubhouse.Initialize(this, Calendar.CurrentDate);
+            CareerPayHistory.CaptureSession(this, Calendar.CurrentDate);
         }
 
         public void UpgradeLegacyCareer()

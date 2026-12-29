@@ -11,6 +11,35 @@ public static class BaseballDynastyCareerSmokeTest
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Career Pay History")]
+    public static void RunCareerPayHistory()
+    {
+        var s = new GameSession(); var date = s.Calendar.CurrentDate; int year = date.Year;
+        var p = s.Roster.FirstTeam.First(x => !x.IsForeignPlayer && x.ContractYears > 0);
+        p.Name = "커리어연봉검증선수"; p.SalaryEok = 4f; p.ContractYears = 3; p.SalaryEffectiveSeason = year;
+        var offer = new FAOffer { Years = 3, SalaryEok = 4f, BonusEok = 6f, OptionEok = 1f };
+        CareerPayHistory.RecordFA(p, date, year, s.ClubName, offer);
+        var fixture = new RosterData(); fixture.FirstTeam.Add(p);
+        CareerPayHistory.RecordMonth(fixture, year, 1);
+        CareerPayHistory.RecordMonth(fixture, year, 1); // no double count on a repeated month
+        CareerPayHistory.RecordMonth(fixture, year, 2);
+        var pay = p.CareerPayYears.Single(x => x.Year == year);
+        Check(pay.AnnualSalaryEok == 4f && Math.Abs(pay.PaidSalaryEok - 8f/12f) < .0001f &&
+            pay.PaidMonthMask == 3, "Contract rate and posted base payroll are separate and idempotent");
+        Check(p.CareerFADeals.Single().GuaranteedEok == 18f && p.CareerFADeals.Single().MaximumEok == 21f,
+            "FA guaranteed and base-term maximum saved separately");
+        s.FreeAgents.History.Add(new FARecord { Date = date, Headline = p.Name + " / " + s.ClubName + " 재계약",
+            Detail = s.ClubName + " → " + s.ClubName + " · " + FAMarket.OfferText(offer) });
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var saved = restored.Roster.FirstTeam.Single(x => x.Name == p.Name);
+        Check(saved.CareerFADeals.Single().GuaranteedEok == 18f &&
+            Math.Abs(saved.CareerPayYears.Single(x => x.Year == year).PaidSalaryEok - 8f/12f) < .0001f, "Career pay roundtrip");
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV52ForTest(s), 52);
+        var old = legacy.Roster.FirstTeam.Single(x => x.Name == p.Name);
+        Check(old.CareerFADeals.Single().MaximumEok == 21f &&
+            old.CareerPayYears.Single(x => x.Year == year).PaidSalaryEok == 0f, "Legacy FA terms recover without inventing past paid salary");
+    }
+
     private static void VerifyHallReview()
     {
         var star=new PlayerData{Name="Short career star",Type=PlayerType.Batter,IsForeignPlayer=true,Age=32,Retired=true};
@@ -227,6 +256,7 @@ public static class BaseballDynastyCareerSmokeTest
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {
+        RunCareerPayHistory();
         var session = new GameSession();
         var league = session.League;
         var season = league.Seasons[0];

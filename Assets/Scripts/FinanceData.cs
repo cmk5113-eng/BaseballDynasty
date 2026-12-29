@@ -125,6 +125,7 @@ namespace BaseballDynasty
         public BudgetData Budget = new();
         public List<FACompensationReceipt> FACompensationReceipts = new();
         public DateTime FACompensationTrackingSince;
+        public DateTime CareerPayTrackingSince;
         public Dictionary<int, DomesticCapBand> DomesticCapBands = new();
 
         // A band is fixed once per season. Future years are not forecast as actual policy.
@@ -558,6 +559,7 @@ namespace BaseballDynasty
                 {
                     var report = CalculateMonth(settledMonth.Year, settledMonth.Month, roster, staff, true);
                     Reports.Add(report);
+                    CareerPayHistory.RecordMonth(roster, settledMonth.Year, settledMonth.Month);
                     settled++;
                 }
 

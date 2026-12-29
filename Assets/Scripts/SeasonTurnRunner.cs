@@ -89,6 +89,7 @@ namespace BaseballDynasty
             if(target.Date<=previousDate)throw new ArgumentOutOfRangeException(nameof(target));
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var timing = new ProgressTiming();
+            CareerPayHistory.CaptureSession(s, previousDate);
             s.Overseas.Prepare(s,previousDate);
             var scheduled = s.Calendar.GetNextTurn();
             var overseasBoundary=s.Overseas.NextBoundary(previousDate);
@@ -151,6 +152,7 @@ namespace BaseballDynasty
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date, !finalTurn);
             string delegationSummary = finalTurn ? "" : s.Delegation.Advance(s);
+            CareerPayHistory.CaptureSession(s, milestone.Date);
             if (finalTurn)
             {
                 var legacy = DynastyEnding.Summarize(s);

@@ -617,6 +617,9 @@ namespace BaseballDynasty
         public bool Retired;
         // Permanent first-team career milestone; the display never recalculates WAR.
         public bool OverTenWar;
+        // Recorded domestic contract rates and actual monthly base payroll; null in legacy saves.
+        public List<CareerPayYear> CareerPayYears;
+        public List<CareerFADeal> CareerFADeals;
         public PlayerPsychology Psychology;
         public PlayerLifeData Life; // persistent reputation, conduct and life-event history
         public PlayerPopularityData Popularity;
