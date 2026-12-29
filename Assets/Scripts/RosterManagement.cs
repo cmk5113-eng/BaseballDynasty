@@ -618,23 +618,70 @@ namespace BaseballDynasty
         }
 
         public string CanRelease(PlayerData p, DateTime date)
+            => CanReleaseFrom(p, date, Players(_own), false);
+
+        private string CanReleaseFrom(PlayerData p, DateTime date, IEnumerable<PlayerData> roster, bool bulk)
         {
             if (!Owns(p)) return "현재 소속 선수가 아닙니다.";
-            if(p.PostingNegotiation)return "해외 계약 협상 중에는 방출할 수 없습니다.";
-            if (p.IsForeignPlayer && p.RenewalPendingSeason > 0) return null;
+            if (p.PostingNegotiation) return "해외 계약 협상 중에는 방출할 수 없습니다.";
+            if (!bulk && p.IsForeignPlayer && p.RenewalPendingSeason > 0) return null;
             if (MilitaryRules.IsServing(p, date) || p.FACompensationReserved) return "군 복무 또는 FA 보상 대기 선수는 방출할 수 없습니다.";
-            var remaining = Players(_own).Where(x => x != p).ToList();
+            if (bulk && p.DraftEntrySeason > date.Year) return "입단 대기 선수는 일괄 방출 대상이 아닙니다.";
+            var remaining = roster.Where(x => x != p).ToList();
             if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 || remaining.Count(x => !x.IsPitcher) < 15)
-                return "전력 유지에 필요한 최소 선수 인원에 도달했습니다.";
-            if (_finance.CashEok + 0.0001f < ReleaseCost(p, date)) return "잔여 보장연봉을 지불할 현금이 부족합니다.";
+                return "최소 선수 인원 유지 (총 35명, 투수·야수 각 15명)";
+            float cost = ReleaseCost(p, date);
+            if (cost > 0f && _finance.CashEok + 0.0001f < cost) return "잔여 보장연봉을 지불할 현금이 부족합니다.";
             return null;
+        }
+
+        // An arbitration-pending player can still have an active one-year deal.
+        // Only actually unsigned players are eligible. Preview cumulative cuts
+        // against a temporary roster so a series of individually valid cuts
+        // cannot bypass the roster floor.
+        public List<(PlayerData Player, string BlockReason)> PreviewUnsignedReleases(DateTime date)
+        {
+            var remaining = Players(_own).Distinct().ToList();
+            var candidates = remaining.Where(p => !p.Retired && p.ContractYears <= 0)
+                .OrderBy(p => _own.FirstTeam.Contains(p) ? 1 : 0)
+                .ThenBy(Ability).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+            var plan = new List<(PlayerData Player, string BlockReason)>();
+            foreach (var p in candidates)
+            {
+                string reason = CanReleaseFrom(p, date, remaining, true);
+                plan.Add((p, reason));
+                if (reason == null) remaining.Remove(p);
+            }
+            return plan;
+        }
+
+        public int ReleaseUnsigned(DateTime date, IEnumerable<PlayerData> confirmed)
+        {
+            var approved = PreviewUnsignedReleases(date).Where(x => x.BlockReason == null).Select(x => x.Player).ToList();
+            if (confirmed == null || !new HashSet<PlayerData>(confirmed).SetEquals(approved)) return 0;
+            foreach (var p in approved) ReleaseCore(p, date);
+            if (approved.Count > 0) ReviewOwn(date);
+            return approved.Count;
         }
 
         public string Release(PlayerData p, DateTime date)
         {
             string problem = CanRelease(p, date);
             if (problem != null) return problem;
+            // Foreign renewal refusal historically does not recompose the roster.
             if (p.IsForeignPlayer && p.RenewalPendingSeason > 0) return DeclineForeignRenewal(p, date);
+            ReleaseCore(p, date);
+            ReviewOwn(date);
+            return null;
+        }
+
+        private void ReleaseCore(PlayerData p, DateTime date)
+        {
+            if (p.IsForeignPlayer && p.RenewalPendingSeason > 0)
+            {
+                DeclineForeignRenewal(p, date);
+                return;
+            }
             float cost = ReleaseCost(p, date);
             float lastSalary = p.SalaryEok;
             _finance.CashEok -= cost;
@@ -650,8 +697,6 @@ namespace BaseballDynasty
             if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary);
             History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 방출",
                 Detail = "계약 정산 " + cost.ToString("0.00") + "억 / " + (p.IsForeignPlayer ? "외국인 계약 종료" : "트라이아웃 시장 이동") });
-            ReviewOwn(date);
-            return null;
         }
     }
 }

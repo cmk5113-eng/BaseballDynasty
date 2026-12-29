@@ -1920,9 +1920,20 @@ namespace BaseballDynasty
             string rosterSummary = rosterName + " " + registered + "명 · 국내 " + RosterManagement.DomesticCount(_session.Roster) + "/68" +
                 (pendingRenewals > 0 ? " · 재계약 대기 " + pendingRenewals + "명 (2군 목록)" :
                     _rosterThoughtView?" · 선수 선택 시 생각과 원인 확인":" · 열 제목 클릭 정렬 · 별점은 추정");
-            RuntimeUI.Label(main.transform, rosterSummary,
+            int unsignedCount = RosterManagement.Players(_session.Roster).Count(p => !p.Retired && p.ContractYears <= 0);
+            bool showRelease = _rosterLevel == RosterLevel.SecondTeam && unsignedCount > 0;
+            if (showRelease) rosterSummary=rosterName+" "+registered+"명 · 국내 "+RosterManagement.DomesticCount(_session.Roster)+"/68 · 미계약 "+unsignedCount+"명";
+            var rosterSummaryText=RuntimeUI.Label(main.transform, rosterSummary,
                 21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.035f, 0.82f), new Vector2(0.53f, 0.88f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.82f), new Vector2(showRelease ? .375f : .53f, 0.88f), Vector2.zero, Vector2.zero);
+            if (showRelease)
+            {
+                rosterSummaryText.resizeTextForBestFit=true;rosterSummaryText.resizeTextMinSize=15;rosterSummaryText.resizeTextMaxSize=21;
+                var release=RuntimeUI.Button(main.transform,"미계약 일괄 방출",new Color(.45f,.12f,.15f),_white,
+                    new Vector2(.385f,.82f),new Vector2(.52f,.88f),Vector2.zero,Vector2.zero,()=>ShowUnsignedReleasePreview(CloseModal));
+                var releaseText=release.GetComponentInChildren<Text>();
+                releaseText.resizeTextForBestFit=true;releaseText.resizeTextMinSize=14;releaseText.resizeTextMaxSize=21;
+            }
             RuntimeUI.Button(main.transform, "병역 관리 (" + RosterManagement.Players(_session.Roster).Count(MilitaryRules.CanDecide) + ")", _panel2, _white,
                 new Vector2(.53f,.82f), new Vector2(.71f,.88f), Vector2.zero, Vector2.zero, ShowMilitaryCenter);
 

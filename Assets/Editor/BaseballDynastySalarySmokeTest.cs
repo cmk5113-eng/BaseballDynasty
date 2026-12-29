@@ -8,6 +8,55 @@ public static class BaseballDynastySalarySmokeTest
 {
     private static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 
+    [MenuItem("Baseball Dynasty/Tests/Unsigned Bulk Release")]
+    public static void RunUnsignedBulkRelease()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var management=s.RosterManagement;
+        var all=RosterManagement.Players(s.Roster).ToList();
+        // Give the test a controlled mix of signed, unsigned and protected players.
+        foreach(var p in all)
+        {
+            p.ContractYears=1;p.RenewalPendingSeason=date.Year;
+            p.PostingNegotiation=false;p.FACompensationReserved=false;
+            p.DraftEntrySeason=date.Year;
+            p.MilitaryState=MilitaryDuty.Completed;p.MilitaryStart=p.MilitaryReturn=default;
+        }
+        var signed=all.First();
+        var domestic=all.Where(p=>p!=signed&&!p.IsForeignPlayer).Take(6).ToList();
+        var releaseA=domestic[0];var releaseB=domestic[1];var protectedPosting=domestic[2];var protectedFA=domestic[3];var protectedMilitary=domestic[4];var entryPending=domestic[5];
+        foreach(var p in domestic)p.ContractYears=0;
+        protectedPosting.PostingNegotiation=true;
+        protectedFA.FACompensationReserved=true;
+        protectedMilitary.MilitaryState=MilitaryDuty.Serving;protectedMilitary.MilitaryStart=date.AddDays(-1);protectedMilitary.MilitaryReturn=date.AddMonths(12);
+        entryPending.DraftEntrySeason=date.Year+1;
+        var foreign=new PlayerData { Name="Bulk foreign fixture",Type=PlayerType.Pitcher,PrimaryPosition="SP",
+            IsForeignPlayer=true,ContractYears=0,RenewalPendingSeason=date.Year,DraftEntrySeason=date.Year,Age=29 };
+        s.Roster.AddToSecondTeam(foreign);
+        float cash=s.Finance.CashEok;
+        var plan=management.PreviewUnsignedReleases(date);
+        var allowed=plan.Where(x=>x.BlockReason==null).Select(x=>x.Player).ToList();
+        Check(allowed.Count==3 && allowed.Contains(releaseA) && allowed.Contains(releaseB) && allowed.Contains(foreign),"unsigned preview excludes protected and active arbitration players");
+        Check(plan.Any(x=>x.Player==protectedPosting&&x.BlockReason!=null)&&plan.Any(x=>x.Player==protectedFA&&x.BlockReason!=null)&&
+            plan.Any(x=>x.Player==protectedMilitary&&x.BlockReason!=null)&&plan.Any(x=>x.Player==entryPending&&x.BlockReason!=null),"protected preview reasons");
+        Check(management.ReleaseUnsigned(date,new[]{releaseA})==0 && management.Owns(releaseA),"stale/incomplete confirmation must not mutate data");
+        Check(management.ReleaseUnsigned(date,allowed)==3 && !management.Owns(foreign)&&management.Owns(signed)&&management.Owns(protectedPosting)&&management.Owns(protectedFA),"execute exactly confirmed cuts");
+        Check(!management.Owns(releaseA)&&!management.Owns(releaseB)&&s.Finance.CashEok==cash,"no settlement for unsigned contracts");
+        Check(s.Tryouts.Candidates.Count(c=>c.Player==releaseA)==1 && s.Tryouts.Candidates.Count(c=>c.Player==releaseB)==1 && !s.Tryouts.Candidates.Any(c=>c.Player==foreign),"domestic tryouts and foreign slot handling");
+        Check(management.ReleaseUnsigned(date,allowed)==0,"no repeated release");
+
+        // With all remaining eligible players unsigned, the simulated cuts must
+        // stop at the cumulative minimum, not just check each cut in isolation.
+        foreach(var p in RosterManagement.Players(s.Roster))p.ContractYears=0;
+        var limited=management.PreviewUnsignedReleases(date).Where(x=>x.BlockReason==null).Select(x=>x.Player).ToList();
+        var kept=RosterManagement.Players(s.Roster).Except(limited).ToList();
+        Check(kept.Count>=35&&kept.Count(p=>p.IsPitcher)>=15&&kept.Count(p=>!p.IsPitcher)>=15,"cumulative roster protection");
+        Check(management.ReleaseUnsigned(date,limited)==limited.Count,"execute roster-limited batch");
+        Check(RosterManagement.Players(s.Roster).Count()==kept.Count,"minimum roster remains");
+        Debug.Log("Unsigned bulk release preview, confirmation, zero cost and protection passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Annual Foreign Contract Expiry")]
     public static void RunForeignExpiry()
     {

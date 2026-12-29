@@ -129,6 +129,7 @@ namespace BaseballDynasty
                 22, _muted, 0.045f, 0.82f, 0.95f, 0.89f);
             var management = _session.RosterManagement;
             var pending = RosterManagement.Players(_session.Roster).Where(p => p.RenewalPendingSeason > 0).OrderByDescending(p => p.SalaryEok).ToList();
+            int unsigned = management.PreviewUnsignedReleases(_session.Calendar.CurrentDate).Count;
             var content = RuntimeUI.ScrollArea(dialog.transform, "RenewalRows", new Vector2(0.045f, 0.15f), new Vector2(0.955f, 0.80f),
                 Vector2.zero, Vector2.zero, Mathf.Max(500f, pending.Count * 64f));
             if (pending.Count == 0)
@@ -150,7 +151,7 @@ namespace BaseballDynasty
                 button.GetComponentInChildren<Text>().fontSize = 22;
             }
             var auto = RuntimeUI.Button(dialog.transform, "국내 협상 일임", _session.ClubColor, _white,
-                new Vector2(0.045f, 0.035f), new Vector2(0.30f, 0.12f), Vector2.zero, Vector2.zero,
+                new Vector2(0.045f, 0.035f), new Vector2(0.225f, 0.12f), Vector2.zero, Vector2.zero,
                 () => ShowConfirmModal("일괄 연봉 갱신", "단장이 국내 미협상 선수의 희망 연봉으로 1년 계약을 갱신합니다. 외국인은 각 선수와 직접 재계약해야 합니다.", "일임", () =>
                 {
                     int count = management.AutoRenewAll(_session.Calendar.CurrentDate);
@@ -159,11 +160,52 @@ namespace BaseballDynasty
                     ShowModal("연봉 협상 완료", count + "명과 1년 계약을 갱신했습니다." + saved, "확인");
                 }));
             auto.interactable = pending.Any(p => !p.IsForeignPlayer);
+            var release = RuntimeUI.Button(dialog.transform, "미계약 일괄 방출 ("+unsigned+")", new Color(.45f,.12f,.15f), _white,
+                new Vector2(.235f,.035f),new Vector2(.455f,.12f),Vector2.zero,Vector2.zero,ShowUnsignedReleasePreview);
+            release.interactable = unsigned > 0;
+            release.GetComponentInChildren<Text>().fontSize = 22;
             RuntimeUI.Button(dialog.transform, "협상 이력", _panel2, _white,
-                new Vector2(0.32f, 0.035f), new Vector2(0.52f, 0.12f), Vector2.zero, Vector2.zero, ShowSalaryOfferHistory);
-            RuntimeUI.Button(dialog.transform,"연장 옵션",_panel2,_white,new Vector2(.54f,.035f),new Vector2(.75f,.12f),Vector2.zero,Vector2.zero,ShowContractOptionCenter);
+                new Vector2(.465f,.035f),new Vector2(.615f,.12f),Vector2.zero,Vector2.zero,ShowSalaryOfferHistory);
+            RuntimeUI.Button(dialog.transform,"연장 옵션",_panel2,_white,new Vector2(.625f,.035f),new Vector2(.775f,.12f),Vector2.zero,Vector2.zero,ShowContractOptionCenter);
             RuntimeUI.Button(dialog.transform, "운영 메뉴", _panel2, _white,
-                new Vector2(0.77f, 0.035f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, ShowRosterControl);
+                new Vector2(.785f,.035f),new Vector2(.955f,.12f),Vector2.zero,Vector2.zero,ShowRosterControl);
+        }
+
+        private void ShowUnsignedReleasePreview() => ShowUnsignedReleasePreview(ShowRenewalList);
+
+        private void ShowUnsignedReleasePreview(Action back)
+        {
+            var management = _session.RosterManagement;
+            var date = _session.Calendar.CurrentDate;
+            var plan = management.PreviewUnsignedReleases(date);
+            var approved = plan.Where(x => x.BlockReason == null).Select(x => x.Player).ToList();
+            var dialog = RosterDialog("UnsignedReleasePreview", .14f, .09f);
+            var danger = new Color(1f,.55f,.49f);
+            TradeLabel(dialog.transform,"미계약 선수 일괄 방출",36,_white,.045f,.89f,.955f,.97f,true);
+            TradeLabel(dialog.transform,"방출 "+approved.Count+"명 / 보호 "+(plan.Count-approved.Count)+"명 · 추가 연봉 정산 0억",25,_white,.045f,.81f,.955f,.89f,true);
+            TradeLabel(dialog.transform,"계약기간 0년인 선수만 해당 · 국내 선수는 트라이아웃 이동, 외국인은 슬롯 해제\n최소 인원 보호 시 2군·낮은 현재 기량 순으로 방출 가능 여부를 확인합니다.",20,_muted,.045f,.70f,.955f,.81f);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"UnsignedReleaseRows",new Vector2(.045f,.15f),new Vector2(.955f,.685f),
+                Vector2.zero,Vector2.zero,Mathf.Max(480f,plan.Count*64f));
+            if(plan.Count==0) TradeLabel(content,"현재 미계약 선수가 없습니다.",24,_muted,.025f,.80f,.975f,1f);
+            for(int i=0;i<plan.Count;i++)
+            {
+                var item=plan[i]; var p=item.Player; float y=-i*64f;
+                var row=RuntimeUI.Panel(content,"UnsignedReleaseRow",i%2==0?_panel2:_bg,
+                    new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-60f),new Vector2(0,y));
+                TradeLabel(row.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세"+(p.IsForeignPlayer?" · 외국인":""),22,_white,.025f,0,.47f,1,true);
+                TradeLabel(row.transform,item.BlockReason==null?"방출 예정":"유지 · "+item.BlockReason,20,
+                    item.BlockReason==null?danger:_muted,.47f,0,.98f,1);
+            }
+            var confirm=RuntimeUI.Button(dialog.transform,approved.Count+"명 방출 확정",new Color(.45f,.12f,.15f),_white,
+                new Vector2(.045f,.035f),new Vector2(.46f,.12f),Vector2.zero,Vector2.zero,()=>{
+                    int count=management.ReleaseUnsigned(_session.Calendar.CurrentDate,approved);
+                    if(count==0){ShowUnsignedReleasePreview(back);return;}
+                    string saved=QueueRecruitmentAutoSave();
+                    RefreshPagePreservingScroll(ShowRoster);
+                    ShowModal("일괄 방출 완료",count+"명의 미계약 선수를 방출했습니다.\n추가 연봉 정산 0억"+saved,"확인","연봉 협상 목록",ShowRenewalList);
+                });
+            confirm.interactable=approved.Count>0;
+            RuntimeUI.Button(dialog.transform,"취소",_panel2,_white,new Vector2(.54f,.035f),new Vector2(.955f,.12f),Vector2.zero,Vector2.zero,back);
         }
 
         private PlayerData _renewalTermsPlayer;
