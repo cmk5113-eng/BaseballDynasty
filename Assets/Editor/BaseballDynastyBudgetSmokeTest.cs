@@ -28,9 +28,92 @@ public static class BaseballDynastyBudgetSmokeTest
         var old = GameSaveStore.Decode(GameSaveStore.EncodeV7ForTest(s), 7);
         Check(old.Finance.Budget.Plan(date.Year) != null && old.Finance.Budget.Payments.Count == 0, "v7 migration");
         VerifyIncomeStatements();
+        VerifyPeriodBreakdown();
+        VerifyTradeCapProjection();
         VerifyFranchiseCap();
         Debug.Log("Baseball Dynasty budget and income statement smoke tests passed.");
     }
+    [MenuItem("Baseball Dynasty/Tests/Finance Breakdown and Trade Cap")]
+    public static void RunBreakdown()
+    {
+        VerifyPeriodBreakdown();
+        VerifyTradeCapProjection();
+        Debug.Log("Finance breakdown and both-side projected caps passed.");
+    }
+
+    private static void VerifyPeriodBreakdown()
+    {
+        var s=new GameSession();
+        var f=s.Finance;
+        var first=s.Calendar.CurrentDate;
+        var feb=first.AddMonths(1);
+        s.Business.AdvanceTo(feb);
+        s.Calendar.AdvanceThrough(feb);
+        Check(f.SettleBetween(first,feb,s.Roster,s.Staff)==1,"close first month");
+        var report=f.GetReport(first.Year,first.Month);
+        var target=feb.AddDays(3);
+        s.Business.AdvanceTo(target);
+        s.Calendar.AdvanceThrough(target);
+        var now=s.Calendar.CurrentDate;
+        s.Facilities.AdvanceTo(now);
+        s.Injuries.AdvanceTo(now);
+        var actual=s.Business.ActualMonth(now.Year,now.Month);
+        f.CashEok=1000f;
+        Check(f.TrySpend(3f,now,BudgetCategory.Recruitment,"FA 계약금·보상금 · 테스트"),"contract payment");
+        Check(f.TrySpend(2f,now,BudgetCategory.GameOperations,"경기 특별지원 · 테스트"),"match preparation");
+        Check(s.Facilities.TryStart(FacilityKind.Training,now,out var construction,out _),"facility investment");
+        f.ReceiveFACompensation(now,4f,"테스트 FA");
+        float cash=f.CashEok;
+        var result=f.PeriodBreakdown(s,first,now,true);
+        Check(result.SettledMonths==1&&result.IncludesUnsettled,"closed months plus actual business accrual");
+        Check(Math.Abs(result.OperatingRevenue-report.TotalRevenueEok-actual.TicketRevenueEok-
+            actual.SponsorshipRevenueEok-actual.MerchandiseRevenueEok)<.01f,"operating income from real ledger and report");
+        Check(Math.Abs(result.OperatingExpense-report.TotalExpenseEok-actual.MarketingExpenseEok-
+            actual.CampaignExpenseEok-actual.MatchdayExpenseEok-actual.TravelExpenseEok)<.01f,"operating cost excluding direct payments");
+        Check(Math.Abs(result.CashExpense-(5f+construction.CostEok))<.001f&&Math.Abs(result.CashIncome-4f)<.001f,
+            "direct payments and capital costs counted once; FA receipt separate");
+        Check(result.DirectExpense.Any(x=>x.Label=="FA 계약금·보상금"&&x.AmountEok==3f)&&
+            result.DirectExpense.Any(x=>x.Label=="경기 특별지원"&&x.AmountEok==2f),"cause groups preserve exact payment amounts");
+        var closed=f.PeriodBreakdown(s,first,now,false,true);
+        Check(!closed.IncludesUnsettled&&Math.Abs(closed.OperatingRevenue-report.TotalRevenueEok)<.01f&&
+            closed.CashIncome==0f&&closed.CashExpense==0f,"closed-month history excludes open month");
+        Check(f.CashEok==cash&&f.Reports.Count==1&&f.FACompensationReceipts.Count==1,"read-only summary");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(restored.Finance.FACompensationReceipts.Count==1&&restored.Finance.FACompensationReceipts[0].AmountEok==4f&&
+            restored.Finance.CashEok==cash,"receipt and cash saved");
+        var old=GameSaveStore.Decode(GameSaveStore.EncodeV49ForTest(s),49);
+        Check(old.Finance.FACompensationReceipts.Count==0&&old.Finance.FACompensationTrackingSince==old.Calendar.CurrentDate.Date&&
+            old.Finance.CashEok==cash,"v49 migration preserves cash without inventing historic receipts");
+    }
+
+    private static void VerifyTradeCapProjection()
+    {
+        const int year=2035;
+        var f=new FinanceData();
+        var own=new RosterData{FranchiseCapClubId=0};
+        var rival=new RosterData{FranchiseCapClubId=1};
+        // A 41-player roster must pull the 41st salary into the top 40
+        // when two highly paid players depart and only one is received.
+        var veteran=new PlayerData{Name="Veteran",SalaryEok=20f,AnnualSigningBonusEok=2f,ContractYears=1};
+        var second=new PlayerData{Name="Second",SalaryEok=10f,ContractYears=1};
+        var incoming=new PlayerData{Name="Incoming",SalaryEok=8f,ContractYears=1};
+        own.FirstTeam.Add(veteran);own.FirstTeam.Add(second);
+        for(int i=0;i<38;i++)own.SecondTeam.Add(new PlayerData{SalaryEok=1f,ContractYears=1});
+        own.SecondTeam.Add(new PlayerData{SalaryEok=.5f,ContractYears=1});
+        rival.FirstTeam.Add(incoming);
+        for(int y=year-6;y<year;y++)FinanceData.RegisterClubSeason(veteran,0,y);
+        float before=f.GetDomesticCapPayroll(own,year);
+        var sent=new[]{veteran,second};var received=new[]{incoming};
+        var ownAfter=f.GetDomesticCapAfterTrade(own,year,sent,received);
+        var rivalAfter=f.GetDomesticCapAfterTrade(rival,year,received,sent);
+        Check(Math.Abs(before-59f)<.001f&&Math.Abs(ownAfter.TotalEok-46.5f)<.001f&&ownAfter.ExemptPlayer==null,
+            "top-40 cutoff and lost own franchise exemption in multiple-player trade");
+        Check(Math.Abs(rivalAfter.TotalEok-32f)<.001f&&rivalAfter.ExemptPlayer==null,
+            "rival cap receives full compensation with no other-club exemption");
+        Check(own.FirstTeam.Contains(veteran)&&own.FirstTeam.Contains(second)&&rival.FirstTeam.Contains(incoming)&&
+            f.GetDomesticCapPayroll(own,year)==before,"projection does not mutate either roster");
+    }
+
     private static void VerifyFranchiseCap()
     {
         const int year = 2035;

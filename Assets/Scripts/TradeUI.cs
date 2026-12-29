@@ -12,6 +12,7 @@ namespace BaseballDynasty
         private Text _tradeSentText;
         private Text _tradeReceivedText;
         private Text _tradePayrollText;
+        private Text _tradeOwnCapText, _tradeRivalCapText;
         private Button _tradeReviewButton;
 
         private TradeClub CurrentTradeClub => _session.Trades.Clubs[_tradeClubIndex];
@@ -105,15 +106,18 @@ namespace BaseballDynasty
             var right = RuntimeUI.Panel(main.transform, "RivalTradeRoster", _panel,
                 new Vector2(0.51f, 0.24f), new Vector2(0.965f, 0.82f), Vector2.zero, Vector2.zero);
 
-            TradeLabel(left.transform, _session.ClubName, 27, _white, 0.04f, 0.87f, 0.96f, 0.98f, true);
-            TradeLabel(left.transform, "이름: 상세 보기  ·  선택: 최대 3명", 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
+            var ownName=TradeLabel(left.transform,_session.ClubName,27,_white,.04f,.87f,.49f,.98f,true);
+            ownName.resizeTextForBestFit=true;ownName.resizeTextMinSize=16;ownName.resizeTextMaxSize=27;
+            _tradeOwnCapText=TradeCapLabel(left.transform,.49f,.96f,.87f,.98f);
+            TradeLabel(left.transform,"이름: 상세 보기 · 선택: 최대 3명",18,_muted,.04f,.79f,.96f,.87f);
             RuntimeUI.Button(right.transform, "◀", _panel2, _white,
                 new Vector2(0.02f, 0.88f), new Vector2(0.11f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(-1));
             RuntimeUI.Button(right.transform, "▶", _panel2, _white,
                 new Vector2(0.89f, 0.88f), new Vector2(0.98f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(1));
-            RuntimeUI.Label(right.transform, club.Name + "  (" + (_tradeClubIndex + 1) + "/" + _session.Trades.Clubs.Count + ")",
-                24, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.12f, 0.88f), new Vector2(0.88f, 0.98f), Vector2.zero, Vector2.zero);
+            var rivalName=RuntimeUI.Label(right.transform,club.Name+" ("+(_tradeClubIndex+1)+"/"+_session.Trades.Clubs.Count+")",
+                24,_white,TextAnchor.MiddleCenter,FontStyle.Bold,new Vector2(.12f,.88f),new Vector2(.51f,.98f),Vector2.zero,Vector2.zero);
+            rivalName.resizeTextForBestFit=true;rivalName.resizeTextMinSize=15;rivalName.resizeTextMaxSize=24;
+            _tradeRivalCapText=TradeCapLabel(right.transform,.515f,.885f,.87f,.98f);
             TradeLabel(right.transform, club.Strategy + " / 보강 희망: " + club.PriorityPosition + "  ·  이름: 상세 보기",
                 18, _muted, 0.04f, 0.79f, 0.96f, 0.87f);
 
@@ -133,6 +137,14 @@ namespace BaseballDynasty
             _tradeReviewButton = RuntimeUI.Button(footer.transform, "협상 요청", _session.ClubColor, _white,
                 new Vector2(0.80f, 0.09f), new Vector2(0.975f, 0.47f), Vector2.zero, Vector2.zero, ReviewTrade);
             UpdateTradeSummary();
+        }
+
+        private Text TradeCapLabel(Transform parent,float left,float right,float bottom,float top)
+        {
+            var label=RuntimeUI.Label(parent,"",21,_muted,TextAnchor.MiddleRight,FontStyle.Bold,
+                new Vector2(left,bottom),new Vector2(right,top),Vector2.zero,Vector2.zero);
+            label.resizeTextForBestFit=true;label.resizeTextMinSize=14;label.resizeTextMaxSize=21;
+            return label;
         }
 
         private Text TradeLabel(Transform parent, string value, int size, Color color,
@@ -208,8 +220,22 @@ namespace BaseballDynasty
                 (_tradeReceived.Count == 0 ? "선택 없음" : TradeMarket.PlayerNames(_tradeReceived));
             float delta = TradeMarket.PayrollDelta(_tradeSent, _tradeReceived);
             float projected = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) + delta;
+            int year=ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
+            float limit=LeagueEconomy.PayrollThreshold(year);
+            bool selected=_tradeSent.Count>0||_tradeReceived.Count>0;
+            void DrawCap(Text label,RosterData roster,IReadOnlyList<PlayerData> outgoing,IReadOnlyList<PlayerData> incoming)
+            {
+                float used=_session.Finance.GetDomesticCapPayroll(roster,year);
+                float expected=selected?_session.Finance.GetDomesticCapAfterTrade(roster,year,outgoing,incoming).TotalEok:used;
+                label.text="샐캡 "+used.ToString("0.0")+"/"+limit.ToString("0.0")+"억"+
+                    (selected?"\n교환 후 "+expected.ToString("0.0")+"억":"");
+                if(expected>limit+.0001f)label.text+=" · 초과";
+                label.color=expected>limit+.0001f?new Color(1f,.60f,.48f):_green;
+            }
+            DrawCap(_tradeOwnCapText,_session.Roster,_tradeSent,_tradeReceived);
+            DrawCap(_tradeRivalCapText,CurrentTradeClub.Roster,_tradeReceived,_tradeSent);
             _tradePayrollText.text = "연봉 변화 " + FormatSignedMoney(delta) + "  /  예상 총연봉 " + FormatMoney(projected) +
-                "\n계약 승계 · 최근 성적, 보직 뎁스, 성장 가능성 및 프랜차이즈 가치 반영";
+                "\n"+year+"년 국내 샐캡 · 상위 40명·예외 적용 / 미지급 옵션 제외";
             _tradeReviewButton.interactable = TradeMarket.IsOpen(_session.Calendar.CurrentDate) &&
                 _tradeSent.Count > 0 && _tradeReceived.Count > 0;
         }

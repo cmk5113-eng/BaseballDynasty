@@ -305,6 +305,55 @@ namespace BaseballDynasty
         private static string Money2(float v) => v.ToString("0.00") + "억";
         private static string StatementSigned(float v) => v.ToString("+0.00;-0.00;0.00")+"억";
 
+        // Compact one-line metrics avoid the truncated values of shallow cards.
+        private void DrawFinanceSummaryStrip(Transform parent,FinancePeriodBreakdown data,float bottom,float top)
+        {
+            string[] labels={"영업수익 "+Money2(data.OperatingRevenue),"영업비용 "+Money2(data.OperatingExpense),
+                (data.IncludesUnsettled?"잠정 영업손익 ":"영업손익 ")+StatementSigned(data.OperatingNet)};
+            for(int i=0;i<labels.Length;i++)
+            {
+                float x=.035f+i*.313f;
+                var panel=RuntimeUI.Panel(parent,"FinanceMetric"+i,_panel2,new Vector2(x,bottom),new Vector2(x+.303f,top),Vector2.zero,Vector2.zero);
+                var label=RuntimeUI.Label(panel.transform,labels[i],23,i==2?(data.OperatingNet>=0f?_green:new Color(1f,.60f,.48f)):_white,
+                    TextAnchor.MiddleCenter,FontStyle.Bold,new Vector2(.025f,0),new Vector2(.975f,1),Vector2.zero,Vector2.zero);
+                label.resizeTextForBestFit=true;label.resizeTextMinSize=16;label.resizeTextMaxSize=23;
+            }
+        }
+
+        private void DrawFinanceBreakdownList(Transform parent,string title,IReadOnlyList<FinanceBreakdownLine> operating,
+            IReadOnlyList<FinanceBreakdownLine> direct,bool income,float left,float right,float bottom,float top)
+        {
+            var panel=RuntimeUI.Panel(parent,"Breakdown_"+title,_panel,new Vector2(left,bottom),new Vector2(right,top),Vector2.zero,Vector2.zero);
+            TradeLabel(panel.transform,title,27,_white,.045f,.875f,.95f,.985f,true);
+            var rows=new List<(string Label,float Amount,bool Header)>();
+            void Section(string name,IReadOnlyList<FinanceBreakdownLine> items)
+            {
+                // Omit inactive and zero-value items instead of showing an
+                // accounting list full of empty entries.
+                var active=items.Where(x=>Math.Abs(x.AmountEok)>=.005f).OrderByDescending(x=>Math.Abs(x.AmountEok)).ToList();
+                if(active.Count==0)return;
+                rows.Add((name,items.Sum(x=>x.AmountEok),true));
+                rows.AddRange(active.Select(x=>(x.Label,x.AmountEok,false)));
+            }
+            Section(income?"영업수익 합계":"영업비용 합계",operating);
+            Section(income?"별도 현금 유입 합계":"별도 직접·투자 지출 합계",direct);
+            if(rows.Count==0){TradeLabel(panel.transform,"해당 기간 기록 없음",22,_muted,.045f,.70f,.95f,.85f);return;}
+            const float height=45f;
+            var content=RuntimeUI.ScrollArea(panel.transform,"FinanceBreakdownRows",new Vector2(.025f,.025f),new Vector2(.975f,.865f),
+                Vector2.zero,Vector2.zero,Mathf.Max(1f,rows.Count*height));
+            for(int i=0;i<rows.Count;i++)
+            {
+                var item=rows[i];float y=-i*height;
+                var row=RuntimeUI.Panel(content,"BreakdownRow"+i,item.Header?_panel2:i%2==0?_panel:_bg,
+                    new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-height+2f),new Vector2(0,y));
+                var name=TradeLabel(row.transform,item.Label,item.Header?21:20,item.Header?_white:_muted,item.Header ? .025f : .055f,0,.69f,1,item.Header);
+                var amount=RuntimeUI.Label(row.transform,Money2(item.Amount),22,income?_green:_white,TextAnchor.MiddleRight,FontStyle.Bold,
+                    new Vector2(.70f,0),new Vector2(.97f,1),Vector2.zero,Vector2.zero);
+                name.resizeTextForBestFit=true;name.resizeTextMinSize=15;name.resizeTextMaxSize=item.Header?21:20;
+                amount.resizeTextForBestFit=true;amount.resizeTextMinSize=15;amount.resizeTextMaxSize=22;
+            }
+        }
+
         private void ShowFinanceDetail(MonthlyFinanceReport r)
             =>ShowIncomeStatementDetail(r,false,1,()=>ShowIncomeStatementHistory(false,r.Year));
 
@@ -315,40 +364,15 @@ namespace BaseballDynasty
             string coverage=annual?"결산된 "+settledMonths+"/12개월 합계"+(settledMonths<12?" (부분 실적)":""):"확정 월간 결산";
             TradeLabel(dialog.transform,period+" 손익계산서",36,_white,.035f,.90f,.965f,.98f,true);
             TradeLabel(dialog.transform,coverage+" · 단위: 억 원",22,_muted,.035f,.84f,.965f,.90f);
-            AddMetricCard(dialog.transform,"영업수익",Money2(r.TotalRevenueEok),"경기·중계·스폰서·상품",.035f,.71f,.33f,.83f);
-            AddMetricCard(dialog.transform,"영업비용",Money2(r.TotalExpenseEok),"인건비 및 구단 운영비",.345f,.71f,.64f,.83f);
-            AddMetricCard(dialog.transform,"영업손익",StatementSigned(r.NetIncomeEok),
-                r.TotalRevenueEok>0f?"영업이익률 "+(r.NetIncomeEok/r.TotalRevenueEok*100f).ToString("0.0")+"%":"매출 없음",.655f,.71f,.965f,.83f);
-
-            var revenue=RuntimeUI.Panel(dialog.transform,"StatementRevenue",_panel,new Vector2(.035f,.29f),new Vector2(.49f,.69f),Vector2.zero,Vector2.zero);
-            var expense=RuntimeUI.Panel(dialog.transform,"StatementExpense",_panel,new Vector2(.505f,.29f),new Vector2(.965f,.69f),Vector2.zero,Vector2.zero);
-            TradeLabel(revenue.transform,"영업수익 내역",25,_white,.06f,.86f,.94f,.98f,true);
-            AddInfoLine(revenue.transform,"입장 수익",Money2(r.TicketRevenueEok),.77f);
-            AddInfoLine(revenue.transform,"중계 수익",Money2(r.BroadcastingRevenueEok),.66f);
-            AddInfoLine(revenue.transform,"스폰서 수익",Money2(r.SponsorshipRevenueEok),.55f);
-            AddInfoLine(revenue.transform,"  고정 계약",Money2(r.SponsorFixedRevenueEok),.44f);
-            AddInfoLine(revenue.transform,"  성과 보너스",Money2(r.SponsorBonusRevenueEok),.33f);
-            AddInfoLine(revenue.transform,"상품 수익",Money2(r.MerchandiseRevenueEok),.22f);
-            AddInfoLine(revenue.transform,"합계",Money2(r.TotalRevenueEok),.11f);
-            TradeLabel(expense.transform,"영업비용 내역",25,_white,.06f,.86f,.94f,.98f,true);
-            AddInfoLine(expense.transform,"선수 급여",Money2(r.PlayerPayrollExpenseEok),.77f);
-            AddInfoLine(expense.transform,"직원·프런트",Money2(r.FrontOfficeExpenseEok),.66f);
-            AddInfoLine(expense.transform,"시설 유지비",Money2(r.FacilityExpenseEok),.55f);
-            AddInfoLine(expense.transform,"마케팅",Money2(r.MarketingExpenseEok),.44f);
-            AddInfoLine(expense.transform,"캠페인 비용",Money2(r.CampaignExpenseEok),.33f);
-            AddInfoLine(expense.transform,"홈경기 운영비",Money2(r.MatchdayExpenseEok),.22f);
-            AddInfoLine(expense.transform,"이동·원정비",Money2(r.TravelExpenseEok),.11f);
-
-            // Match the period exactly: annual YTD must not include a still-open month.
-            var closed=new HashSet<int>(_session.Finance.Reports.Where(x=>x.Year==r.Year).Select(x=>x.Month));
-            bool InPeriod(DateTime d)=>d.Year==r.Year&&(annual?closed.Contains(d.Month):d.Month==r.Month);
-            float support=_session.Board.Contributions.Where(c=>InPeriod(c.Date)).Sum(c=>c.AmountEok);
-            float direct=_session.Finance.Budget.Payments.Where(p=>InPeriod(p.Date)).Sum(p=>p.AmountEok);
-            float overseas=_session.Overseas.Cases.Where(c=>c.OriginClubId==0&&c.Accepted!=null&&InPeriod(c.Resolved)).Sum(c=>c.FeeEok);
-            TradeLabel(dialog.transform,"별도 현금 흐름 (영업손익 제외)",23,_white,.035f,.23f,.965f,.28f,true);
-            TradeLabel(dialog.transform,"시설 자본지출 "+Money2(r.FacilityCapitalInvestmentEok)+"  /  모기업 자본지원 "+Money2(support)+
-                "  /  기록된 직접 지출 "+Money2(direct)+"  /  해외 이적료 "+Money2(overseas),20,_muted,.035f,.165f,.965f,.23f);
-            TradeLabel(dialog.transform,"결산 후 현금 "+Money2(r.CashAfterEok)+" · 마지막 결산 시점 잔액 (미기록 거래는 집계되지 않음)",20,_muted,.035f,.105f,.965f,.16f);
+            DateTime from=new DateTime(r.Year,annual?1:r.Month,1);
+            DateTime through=annual?new DateTime(r.Year,12,31):from.AddMonths(1).AddDays(-1);
+            var breakdown=_session.Finance.PeriodBreakdown(_session,from,through,false,true);
+            DrawFinanceSummaryStrip(dialog.transform,breakdown,.755f,.83f);
+            DrawFinanceBreakdownList(dialog.transform,"수익 항목",breakdown.Revenue,breakdown.DirectIncome,true,.035f,.49f,.17f,.743f);
+            DrawFinanceBreakdownList(dialog.transform,"지출 항목",breakdown.Expense,breakdown.DirectExpense,false,.505f,.965f,.17f,.743f);
+            string note="결산 후 현금 "+Money2(r.CashAfterEok)+" · 별도 현금 흐름은 영업손익 제외";
+            if(breakdown.IncompleteReceiptHistory)note+="\n이전 저장의 원장 시작 전 거래 일부는 미집계될 수 있습니다.";
+            TradeLabel(dialog.transform,note,19,_muted,.035f,.10f,.965f,.16f);
             RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
 

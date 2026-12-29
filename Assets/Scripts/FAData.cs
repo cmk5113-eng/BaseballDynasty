@@ -627,7 +627,7 @@ namespace BaseballDynasty
             if (!PendingCompensations.Contains(pending)) return "이미 처리한 보상입니다.";
             if (selected != null && !CanSelectCompensation(pending, selected)) return "선택할 수 없는 선수이거나 국내 선수 정원이 부족합니다.";
             float cash = selected == null ? pending.CashOnly : pending.PlayerCash;
-            ChangeCash(null, cash);
+            _finance.ReceiveFACompensation(date,cash,pending.Entry.Player.Name);
             ChangeCash(pending.Buyer, pending.CashOnly - cash);
             if (selected != null) MoveCompensationPlayer(selected, pending.Buyer, null, pending.Season, date);
             foreach (var p in pending.EligiblePlayers) p.FACompensationReserved = false;
@@ -868,7 +868,8 @@ namespace BaseballDynasty
             }
             else
             {
-                ChangeCash(c.Origin, comp.CashEok);
+                if(c.Origin==null)_finance.ReceiveFACompensation(date,comp.CashEok,c.Player.Name);
+                else ChangeCash(c.Origin, comp.CashEok);
                 if (comp.Player != null) MoveCompensationPlayer(comp.Player, buyer, c.Origin, WindowYear, date);
             }
             bool external = buyer != c.Origin;

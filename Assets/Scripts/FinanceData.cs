@@ -46,6 +46,66 @@ namespace BaseballDynasty
         public bool Manual;
     }
 
+    // Only this receipt is new save data. Other direct cash flows already have
+    // authoritative ledgers (budget, facilities, owner board and overseas cases).
+    public sealed class FACompensationReceipt
+    {
+        public DateTime Date;
+        public float AmountEok;
+        public string PlayerName;
+    }
+
+    public sealed class FinanceBreakdownLine
+    {
+        public string Label;
+        public float AmountEok;
+    }
+
+    // Derived display snapshot; never persisted and never settles a month.
+    public sealed class FinancePeriodBreakdown
+    {
+        public readonly List<FinanceBreakdownLine> Revenue = new(), Expense = new(), DirectIncome = new(), DirectExpense = new();
+        public int SettledMonths;
+        public bool IncludesUnsettled;
+        public bool IncompleteReceiptHistory;
+        public float OperatingRevenue => Revenue.Sum(x=>x.AmountEok);
+        public float OperatingExpense => Expense.Sum(x=>x.AmountEok);
+        public float OperatingNet => OperatingRevenue-OperatingExpense;
+        public float CashIncome => DirectIncome.Sum(x=>x.AmountEok);
+        public float CashExpense => DirectExpense.Sum(x=>x.AmountEok);
+
+        internal static void Add(List<FinanceBreakdownLine> rows,string label,float amount)
+        {
+            if(float.IsNaN(amount)||float.IsInfinity(amount)||Math.Abs(amount)<.000001f)return;
+            var row=rows.FirstOrDefault(x=>x.Label==label);
+            if(row==null)rows.Add(new FinanceBreakdownLine{Label=label,AmountEok=amount});
+            else row.AmountEok+=amount;
+        }
+
+        internal void AddOperating(MonthlyFinanceReport r)
+        {
+            Add(Revenue,"입장권 수익",r.TicketRevenueEok);
+            Add(Revenue,"중계권 수익",r.BroadcastingRevenueEok);
+            Add(Revenue,"스폰서 고정 수익",r.SponsorFixedRevenueEok);
+            Add(Revenue,"스폰서 성과 수익",r.SponsorBonusRevenueEok);
+            float sponsorOther=r.SponsorshipRevenueEok-r.SponsorFixedRevenueEok-r.SponsorBonusRevenueEok;
+            if(Math.Abs(sponsorOther)>.005f)Add(Revenue,"스폰서 기타 수익",sponsorOther);
+            Add(Revenue,"상품·굿즈 수익",r.MerchandiseRevenueEok);
+            float otherRevenue=r.TotalRevenueEok-(r.TicketRevenueEok+r.BroadcastingRevenueEok+r.SponsorshipRevenueEok+r.MerchandiseRevenueEok);
+            if(Math.Abs(otherRevenue)>.005f)Add(Revenue,"기타 영업수익 (이전 기록)",otherRevenue);
+            Add(Expense,"선수 급여",r.PlayerPayrollExpenseEok);
+            Add(Expense,"프런트·직원 급여",r.FrontOfficeExpenseEok);
+            Add(Expense,"시설 유지비",r.FacilityExpenseEok);
+            Add(Expense,"마케팅",r.MarketingExpenseEok);
+            Add(Expense,"캠페인·팬 행사",r.CampaignExpenseEok);
+            Add(Expense,"홈경기 운영비",r.MatchdayExpenseEok);
+            Add(Expense,"이동·원정비",r.TravelExpenseEok);
+            float otherExpense=r.TotalExpenseEok-(r.PlayerPayrollExpenseEok+r.FrontOfficeExpenseEok+r.FacilityExpenseEok+
+                r.MarketingExpenseEok+r.CampaignExpenseEok+r.MatchdayExpenseEok+r.TravelExpenseEok);
+            if(Math.Abs(otherExpense)>.005f)Add(Expense,"기타 영업비용 (이전 기록)",otherExpense);
+        }
+    }
+
     [Serializable]
     public sealed class FinanceData
     {
@@ -63,6 +123,8 @@ namespace BaseballDynasty
 
         public readonly List<MonthlyFinanceReport> Reports = new();
         public BudgetData Budget = new();
+        public List<FACompensationReceipt> FACompensationReceipts = new();
+        public DateTime FACompensationTrackingSince;
         // Runtime-only link; restored after reading a save (the saved GameSession.Difficulty is authoritative).
         [NonSerialized] internal GameSession DifficultySession;
         public BusinessData Business { get; set; }
@@ -190,6 +252,11 @@ namespace BaseballDynasty
                 if (player != outgoing && player != incomingPlayer && DomesticCapEligible(player, year))
                     costs.Add((player, Math.Max(0f, amount(player))));
             if (incomingAnnualCost > 0f) costs.Add((incomingPlayer, incomingAnnualCost));
+            return SummarizeDomesticCosts(roster,year,costs);
+        }
+
+        private static DomesticCapSummary SummarizeDomesticCosts(RosterData roster,int year,List<(PlayerData Player,float Cost)> costs)
+        {
             // The highest-paid 40 are selected by gross compensation first.
             var top = costs.OrderByDescending(x => x.Cost).Take(40).ToList();
             var result = new DomesticCapSummary { GrossEok = top.Sum(x => x.Cost) };
@@ -218,6 +285,19 @@ namespace BaseballDynasty
         public float GetDomesticCapPayroll(RosterData roster, int year, bool includePotentialOptions = false,
             PlayerData outgoing = null, float incomingAnnualCost = 0f, PlayerData incomingPlayer = null) =>
             GetDomesticCapSummary(roster, year, includePotentialOptions, outgoing, incomingAnnualCost, incomingPlayer).TotalEok;
+
+        // Re-rank the destination roster after swapping up to three players each.
+        // Do not subtract full annual payroll: the top-40 cutoff and one club-
+        // specific franchise exemption can change on both sides.
+        public DomesticCapSummary GetDomesticCapAfterTrade(RosterData roster,int year,
+            IEnumerable<PlayerData> outgoing,IEnumerable<PlayerData> incoming,bool includePotentialOptions=false)
+        {
+            var removed=new HashSet<PlayerData>(outgoing??Enumerable.Empty<PlayerData>());
+            var players=RosterManagement.Players(roster).Where(p=>!removed.Contains(p))
+                .Concat(incoming??Enumerable.Empty<PlayerData>()).Distinct().Where(p=>DomesticCapEligible(p,year));
+            var costs=players.Select(p=>(Player:p,Cost:Math.Max(0f,DomesticCapAmount(p,year,includePotentialOptions)))).ToList();
+            return SummarizeDomesticCosts(roster,year,costs);
+        }
 
         public DomesticCapSummary SettleDomesticCap(RosterData roster, int year, IReadOnlyDictionary<PlayerData, float> paidOptions)
         {
@@ -266,6 +346,75 @@ namespace BaseballDynasty
             if (float.IsNaN(amountEok) || float.IsInfinity(amountEok) || amountEok < 0f || !TrySpend(amountEok)) return false;
             Budget.Record(date, category, amountEok, description);
             return true;
+        }
+
+        public void ReceiveFACompensation(DateTime date,float amount,string playerName)
+        {
+            if(float.IsNaN(amount)||float.IsInfinity(amount)||amount<=0f)return;
+            CashEok+=amount;
+            if(FACompensationTrackingSince==default)FACompensationTrackingSince=date.Date;
+            FACompensationReceipts.Add(new FACompensationReceipt{Date=date.Date,AmountEok=amount,PlayerName=playerName});
+        }
+
+        // from/through are inclusive. Closed months use the settled report; the
+        // open month contributes only recorded day/match business accruals, not
+        // invented pro-rated salaries or media income. Direct payments have
+        // already moved cash and are kept separate from operating accruals.
+        public FinancePeriodBreakdown PeriodBreakdown(GameSession s,DateTime from,DateTime through,bool includeOpenMonth=true,bool closedMonthsOnly=false)
+        {
+            from=from.Date;through=through.Date;
+            var result=new FinancePeriodBreakdown();
+            if(through<from)return result;
+            var now=s.Calendar.CurrentDate.Date;
+            if(through>now)through=now;
+            if(through<from)return result;
+            var periods=new HashSet<(int Year,int Month)>();
+            foreach(var report in Reports.OrderBy(r=>r.Year).ThenBy(r=>r.Month))
+            {
+                if(report.Month<1||report.Month>12)continue;
+                var month=new DateTime(report.Year,report.Month,1);
+                if(month<new DateTime(from.Year,from.Month,1)||month>through||!periods.Add((report.Year,report.Month)))continue;
+                result.AddOperating(report);result.SettledMonths++;
+            }
+            if(includeOpenMonth&&Business!=null&&now>=from&&now<=through&&GetReport(now.Year,now.Month)==null)
+            {
+                var m=Business.ActualMonth(now.Year,now.Month);
+                result.IncludesUnsettled=true;
+                var accrued=new MonthlyFinanceReport{Year=now.Year,Month=now.Month,TicketRevenueEok=m.TicketRevenueEok,
+                    SponsorshipRevenueEok=m.SponsorshipRevenueEok,SponsorFixedRevenueEok=m.SponsorFixedEok,SponsorBonusRevenueEok=m.SponsorBonusEok,
+                    MerchandiseRevenueEok=m.MerchandiseRevenueEok,MarketingExpenseEok=m.MarketingExpenseEok,
+                    CampaignExpenseEok=m.CampaignExpenseEok,MatchdayExpenseEok=m.MatchdayExpenseEok,TravelExpenseEok=m.TravelExpenseEok,
+                    TotalRevenueEok=m.TicketRevenueEok+m.SponsorshipRevenueEok+m.MerchandiseRevenueEok,
+                    TotalExpenseEok=m.MarketingExpenseEok+m.CampaignExpenseEok+m.MatchdayExpenseEok+m.TravelExpenseEok};
+                result.AddOperating(accrued);
+            }
+            bool InPeriod(DateTime d)=>d.Date>=from&&d.Date<=through&&(!closedMonthsOnly||periods.Contains((d.Year,d.Month)));
+            foreach(var p in Budget.Payments.Where(p=>InPeriod(p.Date)))
+            {
+                // Existing transaction descriptions have a stable cause before
+                // the player/staff name or package details (" · " or ": ").
+                string label=string.IsNullOrWhiteSpace(p.Description)?BudgetData.Label(p.Category):
+                    p.Description.Split(new[]{" · ",": "},StringSplitOptions.None)[0].Trim();
+                FinancePeriodBreakdown.Add(result.DirectExpense,label,p.AmountEok);
+            }
+            if(Facilities!=null)
+            {
+                foreach(var p in Facilities.Projects.Where(p=>InPeriod(p.Start)))
+                    FinancePeriodBreakdown.Add(result.DirectExpense,Facilities.Definition(p.Kind).Name+" 공사",p.CostEok);
+                foreach(var p in Facilities.Venues.Where(p=>InPeriod(p.Start)))
+                    FinancePeriodBreakdown.Add(result.DirectExpense,"신구장 착공",p.CostEok);
+            }
+            else foreach(var r in Reports.Where(r=>periods.Contains((r.Year,r.Month))))
+                FinancePeriodBreakdown.Add(result.DirectExpense,"시설 투자",r.FacilityCapitalInvestmentEok);
+            foreach(var c in s.Board.Contributions.Where(c=>InPeriod(c.Date)))
+                FinancePeriodBreakdown.Add(result.DirectIncome,"모기업 자본지원",c.AmountEok);
+            foreach(var c in s.Overseas.Cases.Where(c=>c.OriginClubId==0&&c.Accepted!=null&&InPeriod(c.Resolved)))
+                FinancePeriodBreakdown.Add(result.DirectIncome,"해외 이적료",c.FeeEok);
+            foreach(var c in FACompensationReceipts.Where(c=>InPeriod(c.Date)))
+                FinancePeriodBreakdown.Add(result.DirectIncome,"FA 보상금",c.AmountEok);
+            result.IncompleteReceiptHistory=FACompensationTrackingSince!=default&&from<FACompensationTrackingSince ||
+                Budget.TrackingSince!=default&&Budget.TrackingSince>from&&Budget.TrackingSince.Year>DynastyEnding.StartYear&&Budget.TrackingSince<=through;
+            return result;
         }
 
         public MonthlyFinanceReport ForecastReport(int year, int month, RosterData roster, StaffData staff) => CalculateMonth(year, month, roster, staff, false);

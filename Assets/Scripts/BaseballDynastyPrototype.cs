@@ -194,6 +194,7 @@ namespace BaseballDynasty
             Roster = identity.GenerateRoster();
             Trades = new TradeMarket(ownerIndex);
             Finance.DifficultySession = this;
+            Finance.FACompensationTrackingSince = Calendar.CurrentDate.Date;
             Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats) { BaseStadiumCity = identity.City };
             Finance.Facilities = Facilities;
             FreeAgents = new FAMarket(Roster, Finance, Trades, Calendar.CurrentDate, ownerIndex);
@@ -861,6 +862,7 @@ namespace BaseballDynasty
                 new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.64f), Vector2.zero, Vector2.zero);
         }
 
+        private int _financePeriod;
         private void ShowFinance()
         {
             ClearScreen();
@@ -892,69 +894,52 @@ namespace BaseballDynasty
             var main = RuntimeUI.Panel(_screen.transform, "FinanceMain", _bg,
                 new Vector2(0.16f, 0), Vector2.one, Vector2.zero, new Vector2(0, -97));
 
-            RuntimeUI.Label(main.transform, "재무 / 사업", 42, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.035f, 0.88f), new Vector2(0.335f, 0.97f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(main.transform, "경기 수익·월별 비용과 선수단 인건비를 관리합니다.", 21, _muted,
-                TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.035f, 0.82f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Button(main.transform, "리그 경제", _panel2, _white,
-                new Vector2(0.76f, 0.825f), new Vector2(0.965f, 0.88f), Vector2.zero, Vector2.zero, OpenLeagueEconomy);
-            RuntimeUI.Button(main.transform, "예산 편성", _session.ClubColor, _white,
-                new Vector2(0.345f, 0.89f), new Vector2(0.475f, 0.96f), Vector2.zero, Vector2.zero, OpenBudget);
-            RuntimeUI.Button(main.transform, "모기업", _panel2, _white,
-                new Vector2(0.485f, 0.89f), new Vector2(0.64f, 0.96f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
-            RuntimeUI.Button(main.transform, "사업 센터", _session.ClubColor, _white,
-                new Vector2(0.65f, 0.89f), new Vector2(0.80f, 0.96f), Vector2.zero, Vector2.zero, OpenBusiness);
-            RuntimeUI.Button(main.transform, "손익계산서", _panel2, _white,
-                new Vector2(0.81f, 0.89f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenFinanceHistory);
-
-            float payroll = _session.Finance.GetAnnualPlayerPayroll(_session.Roster);
-            AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok),
-                "올해 해외 이적료 "+_session.Overseas.Income(0,_session.Calendar.CurrentDate.Year).ToString("N1")+"억", 0.035f, 0.715f, 0.245f, 0.82f);
-            AddMetricCard(main.transform, "선수단 총연봉", FormatMoney(payroll),
-                "1군 + 2군", 0.265f, 0.715f, 0.475f, 0.82f);
-            AddMetricCard(main.transform, "예상 영업손익", FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)),
-                "결산 + 확정 일정 전망", 0.495f, 0.715f, 0.705f, 0.82f);
-            AddMetricCard(main.transform, "운영예산", FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
-                "연간 기준", 0.725f, 0.715f, 0.965f, 0.82f);
-
-            var reportCard = RuntimeUI.Panel(main.transform, "MonthlyReport", _panel,
-                new Vector2(0.035f, 0.28f), new Vector2(0.62f, 0.70f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(reportCard.transform, "최근 월간 재무보고", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.96f), Vector2.zero, Vector2.zero);
-
-            var report = _session.Finance.GetLatestReport();
-            if (report == null)
+            var finance=_session.Finance;
+            var now=_session.Calendar.CurrentDate.Date;
+            TradeLabel(main.transform,"재무",38,_white,.035f,.89f,.24f,.97f,true);
+            string[] menus={"예산 편성","모기업","사업 센터","결산 내역","리그 경제"};
+            Action[] routes={OpenBudget,OpenOwnerBoard,OpenBusiness,OpenFinanceHistory,OpenLeagueEconomy};
+            for(int i=0;i<menus.Length;i++)
             {
-                RuntimeUI.Label(reportCard.transform, "아직 월간 결산이 없습니다.\n다음 주요 일정까지 진행하면 지나간 월이 자동으로 정산됩니다.",
-                    24, _muted, TextAnchor.UpperLeft, FontStyle.Normal,
-                    new Vector2(0.05f, 0.20f), new Vector2(0.95f, 0.75f), Vector2.zero, Vector2.zero);
-            }
-            else
-            {
-                AddInfoLine(reportCard.transform, "결산 월", report.MonthLabel, 0.70f);
-                AddInfoLine(reportCard.transform, "영업수익", FormatMoney(report.TotalRevenueEok) + " / 티켓 " + FormatMoney(report.TicketRevenueEok), 0.56f);
-                AddInfoLine(reportCard.transform, "영업비용", FormatMoney(report.TotalExpenseEok), 0.42f);
-                AddInfoLine(reportCard.transform, "당월손익", FormatSignedMoney(report.NetIncomeEok), 0.28f);
-                AddInfoLine(reportCard.transform, "결산 후 현금", FormatMoney(report.CashAfterEok), 0.14f);
+                float x=.27f+i*.14f;
+                RuntimeUI.Button(main.transform,menus[i],_panel2,_white,new Vector2(x,.89f),new Vector2(x+.135f,.965f),
+                    Vector2.zero,Vector2.zero,routes[i]);
             }
 
-            var structure = RuntimeUI.Panel(main.transform, "CostStructure", _panel,
-                new Vector2(0.65f, 0.28f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(structure.transform, "월 고정비 전망", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.07f, 0.84f), new Vector2(0.93f, 0.96f), Vector2.zero, Vector2.zero);
-            float monthlyPayroll = payroll / 12f;
-            float monthlyOffice = _session.Finance.GetMonthlyStaffAndFrontOfficeExpense(_session.Staff, _session.Calendar.CurrentDate.Year);
-            float monthlyFacilities = _session.Finance.GetFacilityMonthlyExpense(_session.Calendar.CurrentDate);
-            float monthlyMarketing = _session.Finance.MonthlyMarketingExpenseEok;
-            AddInfoLine(structure.transform, "선수 급여", FormatMoney(monthlyPayroll), 0.69f);
-            AddInfoLine(structure.transform, "직원+프런트", FormatMoney(monthlyOffice), 0.55f);
-            AddInfoLine(structure.transform, "시설 유지비", FormatMoney(monthlyFacilities), 0.41f);
-            AddInfoLine(structure.transform, "월 마케팅 예산", FormatMoney(monthlyMarketing), 0.27f);
-            AddInfoLine(structure.transform, "예상 고정비 합계", FormatMoney(monthlyPayroll + monthlyOffice + monthlyFacilities + monthlyMarketing), 0.13f);
+            var latest=finance.GetLatestReport();
+            if(_financePeriod==2&&latest==null)_financePeriod=0;
+            DateTime from=new DateTime(now.Year,1,1),through=now;
+            if(_financePeriod==1)from=new DateTime(now.Year,now.Month,1);
+            else if(_financePeriod==2)
+            {
+                from=new DateTime(latest.Year,latest.Month,1);
+                through=from.AddMonths(1).AddDays(-1);
+            }
+            string[] periods={"올해 누계","이번 달","최근 결산월"};
+            for(int i=0;i<periods.Length;i++)
+            {
+                int mode=i;float x=.035f+i*.166f;
+                var btn=RuntimeUI.Button(main.transform,periods[i],_financePeriod==i?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.802f),new Vector2(x+.157f,.875f),Vector2.zero,Vector2.zero,()=>{_financePeriod=mode;ShowFinance();});
+                btn.interactable=i!=2||latest!=null;
+            }
+            var breakdown=finance.PeriodBreakdown(_session,from,through,_financePeriod!=2);
+            string periodLabel=_financePeriod==0?now.Year+"년 1월 ~ "+now.ToString("MM.dd"):
+                _financePeriod==1?now.ToString("yyyy년 M월")+" (현재까지)":latest.MonthLabel+" 결산";
+            TradeLabel(main.transform,periodLabel+" · "+breakdown.SettledMonths+"개월 결산"+
+                (breakdown.IncludesUnsettled?" + 미결산 발생":""),20,_muted,.545f,.802f,.965f,.875f);
+            DrawFinanceSummaryStrip(main.transform,breakdown,.737f,.793f);
+            DrawFinanceBreakdownList(main.transform,"수익 항목",breakdown.Revenue,breakdown.DirectIncome,true,.035f,.49f,.245f,.728f);
+            DrawFinanceBreakdownList(main.transform,"지출 항목",breakdown.Expense,breakdown.DirectExpense,false,.505f,.965f,.245f,.728f);
+            string note=breakdown.IncludesUnsettled?
+                "미결산: 입장·상품·스폰서 및 경기·홍보비 발생액만 반영. 급여·중계권·유지비는 월말 정산. 별도 현금흐름은 영업손익 제외.":
+                "확정 결산 기준 · 별도 현금 유입·지출은 영업손익에 포함하지 않습니다.";
+            if(breakdown.IncompleteReceiptHistory)note+="\n이전 저장의 원장 시작 전 FA 보상금·직접 거래 일부는 미집계될 수 있습니다.";
+            var noteLabel=TradeLabel(main.transform,note,18,_muted,.035f,.177f,.965f,.238f);
+            noteLabel.resizeTextForBestFit=true;noteLabel.resizeTextMinSize=14;noteLabel.resizeTextMaxSize=18;
 
             var capCard = RuntimeUI.Panel(main.transform, "CapSummary", _panel,
-                new Vector2(0.035f, 0.07f), new Vector2(0.965f, 0.23f), Vector2.zero, Vector2.zero);
+                new Vector2(0.035f, 0.025f), new Vector2(0.965f, 0.169f), Vector2.zero, Vector2.zero);
             int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
             var capSummary = _session.Finance.GetDomesticCapSummary(_session.Roster, capYear);
             float capPayroll = capSummary.TotalEok;
@@ -964,12 +949,13 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
             var exemptionLabel = capSummary.ExemptName == null ? "예외 선수 없음" :
                 "예외 선수 " + capSummary.ExemptName + " · " + FormatMoney(capSummary.ExemptEok) + " 제외" + (capSummary.Manual ? " (지정)" : " (자동)");
-            RuntimeUI.Label(capCard.transform,
-                "상위 40명 " + FormatMoney(capPayroll) + " / 상한 " + FormatMoney(LeagueEconomy.PayrollThreshold(capYear)) +
-                " / " + capRate.ToString("0.0") + "%\n외국인·신인 제외 · 옵션 전액 지급 시 " + FormatMoney(capMax) +
-                "\n" + exemptionLabel,
-                21, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+            var capLabel=RuntimeUI.Label(capCard.transform,
+                capYear+"년 상위 40명 " + FormatMoney(capPayroll) + " / 한도 " + FormatMoney(LeagueEconomy.PayrollThreshold(capYear)) +
+                " (" + capRate.ToString("0.0") + "%) · 옵션 전액 지급 시 " + FormatMoney(capMax) +
+                "\n" + exemptionLabel+" · 외국인·신인 제외",
+                21, capRate>100f?new Color(1f,.60f,.48f):_muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.28f, 0.08f), new Vector2(0.96f, 0.93f), Vector2.zero, Vector2.zero);
+            capLabel.resizeTextForBestFit=true;capLabel.resizeTextMinSize=16;capLabel.resizeTextMaxSize=21;
             RuntimeUI.Button(capCard.transform, "예외 선수 지정", _panel2, _white,
                 new Vector2(.035f,.12f), new Vector2(.25f,.54f), Vector2.zero, Vector2.zero,
                 () => ShowFranchiseCapSelection(capYear));
