@@ -453,6 +453,55 @@ namespace BaseballDynasty
         private readonly Dictionary<TradeClub, int> _rivalAcquisitions = new();
         private int _ownAcquisitions;
         private int _lastSeasonClosed;
+        // Achievements use confirmed owner submissions and signed base-term FA value.
+        private int _ownSuperiorBids;
+        private Dictionary<int, double> _ownFAContractTotals = new();
+        public int OwnSuperiorBids => _ownSuperiorBids;
+        public double OwnFAContractTotalEok(int season) =>
+            _ownFAContractTotals != null && _ownFAContractTotals.TryGetValue(season, out double total) ? total : 0d;
+        public double BestOwnFAWindowTotalEok => _ownFAContractTotals == null ? 0d : _ownFAContractTotals.Values.DefaultIfEmpty(0d).Max();
+
+        private void AddOwnFAContractValue(int season, double value)
+        {
+            if (season < DynastyEnding.StartYear || value <= 0d || double.IsNaN(value) || double.IsInfinity(value)) return;
+            _ownFAContractTotals ??= new Dictionary<int, double>();
+            _ownFAContractTotals[season] = OwnFAContractTotalEok(season) + value;
+        }
+
+        // Pre-v54 saves never tracked bid submissions. Only signed FA deals can
+        // be recovered from history; the bid counter starts from zero.
+        public void BackfillOwnFAContractTotals(string ownName)
+        {
+            _ownFAContractTotals = new Dictionary<int, double>();
+            if (string.IsNullOrWhiteSpace(ownName)) return;
+            var pattern = new System.Text.RegularExpressions.Regex(
+                @"(?:^| · )(\d+)년 / 연봉 ([\d.,]+)억 / 계약금 ([\d.,]+)억 / 연간 옵션(?: 최대)? ([\d.,]+)억");
+            foreach (var record in History)
+            {
+                string headline = record.Headline ?? "";
+                int sep = headline.IndexOf(" / ", StringComparison.Ordinal);
+                if (sep <= 0) continue;
+                string buyer = headline.Substring(sep + 3);
+                if (buyer != ownName + " 이적" && buyer != ownName + " 재계약") continue;
+                int season = record.Date.Month == 12 ? record.Date.Year + 1 : record.Date.Year;
+                var deal = record.Player?.CareerFADeals?.LastOrDefault(d => d.Season == season &&
+                    d.Signed.Date == record.Date.Date && d.ClubName == ownName);
+                if (deal != null)
+                {
+                    AddOwnFAContractValue(season, Math.Round((double)deal.MaximumEok, 4));
+                    continue;
+                }
+                // Legacy records contain displayed contract values, not a precise
+                // ledger. Recover only the documented initial term and options.
+                var match = pattern.Match(record.Detail ?? "");
+                if (!match.Success || !int.TryParse(match.Groups[1].Value, out int years) || years < 1 || years > 6) continue;
+                bool Number(int i, out double amount) => double.TryParse(match.Groups[i].Value,
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out amount) &&
+                    amount >= 0d && !double.IsNaN(amount) && !double.IsInfinity(amount);
+                if (Number(2, out double salary) && Number(3, out double bonus) && Number(4, out double options))
+                    AddOwnFAContractValue(season, Math.Round(years * (salary + options) + bonus, 4));
+            }
+        }
         public const string ClosedMessage = "FA 계약 기간이 아닙니다. 12월 1일~다음 해 3월 24일에만 계약할 수 있습니다.";
         public static DateTime OpeningDate(int year) => new DateTime(year, 12, 1);
         public static DateTime DeadlineDate(int year) => new DateTime(year, 3, 24);
@@ -861,7 +910,11 @@ namespace BaseballDynasty
         }
 
         public string Review(DateTime date, FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
+            => Review(date, c, offer, protection, negotiation, difficulty, out _);
+
+        private string Review(DateTime date, FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty, out bool superiorBid)
         {
+            superiorBid = false;
             if (!IsOpen(date)) return ClosedMessage;
             string problem = Validate(c, null, offer, protection);
             if (problem != null) return problem;
@@ -882,21 +935,27 @@ namespace BaseballDynasty
                 .Select(b => Score(c, b.Club, b.Offer)).DefaultIfEmpty(0f).Max();
             if (realBest > 0f && score <= realBest)
                 return "AI 구단의 확정 경쟁 제안보다 선수에게 유리한 조건을 제시해야 합니다.";
-            if (best != null && score < Score(c, best.Club, best.Offer) * (1f + premium * .5f - concession))
+            float bestScore = best == null ? 0f : Score(c, best.Club, best.Offer);
+            if (best != null && score < bestScore * (1f + premium * .5f - concession))
                 return best.Club.Name + "의 경쟁 제안이 더 매력적입니다. 계약 조건을 개선해야 합니다.";
+            superiorBid = best != null && score > bestScore + .0001f;
             return null;
         }
 
         public string Sign(DateTime date, string ownName, FACandidate c, FAOffer offer,
             IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
         {
-            string problem = Review(date, c, offer, protection, negotiation, difficulty);
+            string problem = Review(date, c, offer, protection, negotiation, difficulty, out bool superiorBid);
             if (problem != null) return problem;
             var counter = TryCounterOffer(c, offer);
             if (counter != null)
+            {
+                if (superiorBid) _ownSuperiorBids++;
                 return counter.Club.Name + " 재입찰 (" + c.CounterRounds + "/" + MaxCounterRounds + ") · " +
                     OfferText(counter.Offer) + "\n계약은 아직 체결되지 않았습니다. 조건을 올리거나 다른 선수를 협상하세요.";
+            }
             Complete(date, ownName, c, null, offer, protection);
+            if (superiorBid) _ownSuperiorBids++;
             return null;
         }
 
@@ -953,6 +1012,8 @@ namespace BaseballDynasty
             string fromName = OriginName(c, ownName);
             string buyerName = buyer == null ? ownName : buyer.Name;
             CareerPayHistory.RecordFA(p, date, WindowYear, buyerName, offer);
+            if (buyer == null)
+                AddOwnFAContractValue(WindowYear, Math.Round(offer.Years * ((double)offer.SalaryEok + offer.AnnualOptions) + offer.BonusEok, 4));
             History.Add(new FARecord { Date = date, Player = p, Headline = p.Name + " / " + buyerName + (external ? " 이적" : " 재계약"),
                 Detail = fromName + " → " + buyerName + " · " + OfferText(offer) +
                     (manual ? " · 보상 선택 대기 (FA 시장에서 3일 이내 선택)" : external ? " · 보상금 " + comp.CashEok.ToString("0.0") + "억" +

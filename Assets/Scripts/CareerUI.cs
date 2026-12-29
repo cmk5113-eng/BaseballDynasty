@@ -216,7 +216,12 @@ namespace BaseballDynasty
             int run=0,maxRun=0;
             var games=seasons.SelectMany(x=>x.Schedule).Where(g=>g.Played&&g.Involves(0)).OrderBy(g=>g.Date).ToList();
             foreach(var g in games){int result=g.ResultFor(0);if(result>0)run++;else if(result<0)run=0;maxRun=Math.Max(maxRun,run);}
-            Add("메이저리거의 산실","MLB 진출 선수 100명",major,100,250);
+            Add("메이저리거의 산실","MLB 진출 선수 20명",major,20,250);
+            var koreanSeries = ClubAchievementProgress.KoreanSeries(seasons, 0);
+            Add("묻고 떠블로가","FA 경쟁 제안보다 유리한 상위입찰 누적 3회",_session.FreeAgents.OwnSuperiorBids,3,25);
+            Add("큰 손","한 FA 시장에서 계약 체결 총액 1,000억", (int)Math.Min(int.MaxValue,Math.Floor(_session.FreeAgents.BestOwnFAWindowTotalEok + .000001d)),1000,100);
+            Add("가을의 단골손님","한국시리즈 누적 50회 진출",koreanSeries.Appearances,50,250);
+            Add("한국시리즈의 지배자","한국시리즈 통산 180승",koreanSeries.Wins,180,250);
             Add("만승의 역사","정규시즌 통산 10,000승",wins,10000,250);
             Add("왕조의 시대","한국시리즈 10연패",best,10,250);
             Add("기적의 언더독","와일드카드부터 한국시리즈 우승",wild,1,50);

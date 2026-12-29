@@ -4,6 +4,22 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
+    public static class ClubAchievementProgress
+    {
+        // Qualifying for the final counts as soon as the bracket has a final;
+        // wins count only accepted completed games of that final.
+        public static (int Appearances, int Wins) KoreanSeries(IEnumerable<LeagueSeason> seasons, int clubId)
+        {
+            return KoreanSeries(seasons.Where(s => s.Postseason != null).SelectMany(s => s.Postseason.Series), clubId);
+        }
+
+        public static (int Appearances, int Wins) KoreanSeries(IEnumerable<PostseasonSeries> series, int clubId)
+        {
+            var finals = series.Where(s => s.Stage == 3 && (s.Higher?.Id == clubId || s.Lower?.Id == clubId)).ToList();
+            return (finals.Count, finals.Sum(s => s.Games.Count(g => g.Played && g.Involves(clubId) && g.ResultFor(clubId) > 0)));
+        }
+    }
+
     public sealed class CareerPayYear
     {
         public int Year, PaidMonthMask;

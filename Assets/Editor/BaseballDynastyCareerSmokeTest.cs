@@ -40,6 +40,44 @@ public static class BaseballDynastyCareerSmokeTest
             old.CareerPayYears.Single(x => x.Year == year).PaidSalaryEok == 0f, "Legacy FA terms recover without inventing past paid salary");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Club Achievement Progress")]
+    public static void RunClubAchievementProgress()
+    {
+        var s = new GameSession(); int year = s.Calendar.CurrentDate.Year;
+        var a = new FAOffer { Years = 2, SalaryEok = 200f, BonusEok = 100f, OptionEok = 50f };
+        var b = new FAOffer { Years = 2, SalaryEok = 150f, BonusEok = 100f };
+        void AddSigned(string buyer, DateTime date, FAOffer offer)
+        {
+            s.FreeAgents.History.Add(new FARecord { Date = date, Headline = "업적 선수 / " + buyer + " 이적",
+                Detail = "원소속 → " + buyer + " · " + FAMarket.OfferText(offer) });
+        }
+        AddSigned(s.ClubName, new DateTime(year - 1, 12, 2), a);
+        AddSigned(s.ClubName, new DateTime(year, 1, 5), b);
+        AddSigned(s.Trades.Clubs[0].Name, new DateTime(year, 1, 5), a);
+        AddSigned(s.ClubName, new DateTime(year, 12, 2), b);
+        var saved = GameSaveStore.Decode(GameSaveStore.EncodeV53ForTest(s), 53);
+        Check(saved.FreeAgents.OwnFAContractTotalEok(year) == 1000d &&
+            saved.FreeAgents.OwnFAContractTotalEok(year + 1) == 400d &&
+            saved.FreeAgents.BestOwnFAWindowTotalEok == 1000d && saved.FreeAgents.OwnSuperiorBids == 0,
+            "Legacy FA market totals include only owner contracts, merge December and January, and do not invent bids");
+        var again = GameSaveStore.Decode(GameSaveStore.Encode(saved));
+        Check(again.FreeAgents.BestOwnFAWindowTotalEok == 1000d, "Achievement dollar ledger survives current save");
+
+        var own = s.League.Clubs[0]; var rival = s.League.Clubs[1]; var other = s.League.Clubs[2];
+        var date = new DateTime(year, 10, 1);
+        var final = new PostseasonSeries(3, own, rival, date);
+        var playoff = new PostseasonSeries(2, own, rival, date);
+        var otherFinal = new PostseasonSeries(3, rival, other, date);
+        final.Games.Add(new BallGame { Home=own, Away=rival, Played=true, HomeRuns=4, AwayRuns=1 });
+        final.Games.Add(new BallGame { Home=rival, Away=own, Played=true, HomeRuns=1, AwayRuns=2 });
+        final.Games.Add(new BallGame { Home=own, Away=rival, Played=true, HomeRuns=1, AwayRuns=3 });
+        final.Games.Add(new BallGame { Home=own, Away=rival, Played=true, HomeRuns=2, AwayRuns=2 });
+        final.Games.Add(new BallGame { Home=own, Away=rival, Played=false, HomeRuns=5, AwayRuns=1 });
+        playoff.Games.Add(new BallGame { Home=own, Away=rival, Played=true, HomeRuns=2, AwayRuns=1 });
+        var progress = ClubAchievementProgress.KoreanSeries(new[]{final,playoff,otherFinal},0);
+        Check(progress.Appearances == 1 && progress.Wins == 2, "Count only own Korean Series entries and completed wins");
+    }
+
     private static void VerifyHallReview()
     {
         var star=new PlayerData{Name="Short career star",Type=PlayerType.Batter,IsForeignPlayer=true,Age=32,Retired=true};
@@ -257,6 +295,7 @@ public static class BaseballDynastyCareerSmokeTest
     public static void Run()
     {
         RunCareerPayHistory();
+        RunClubAchievementProgress();
         var session = new GameSession();
         var league = session.League;
         var season = league.Seasons[0];

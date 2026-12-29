@@ -250,7 +250,7 @@ public static class BaseballDynastySalarySmokeTest
             BonusEok = bid.Offer.BonusEok + .10f, OptionEok = bid.Offer.OptionEok, Terms = bid.Offer.Terms };
         float ownCash = s.Finance.CashEok;
         Check(market.Review(date, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty) == null &&
-            candidate.CounterRounds == 0, "Offer preview does not submit a counter");
+            candidate.CounterRounds == 0 && market.OwnSuperiorBids == 0, "Offer preview does not submit a counter or count as a bid");
         string result = market.Sign(date, s.ClubName, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty);
         Check(result != null && result.Contains("재입찰") && candidate.CounterRounds == 1 &&
             market.Candidates.Contains(candidate) && club.CashEok == 200f && s.Finance.CashEok == ownCash,
@@ -258,15 +258,22 @@ public static class BaseballDynastySalarySmokeTest
         Check(market.BestRivalBid(date, candidate) == candidate.CounterBids.Single() &&
             market.Review(date, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty) != null,
             "Actual counter remains on the table and cannot be bypassed");
+        Check(market.OwnSuperiorBids == 1 && market.BestOwnFAWindowTotalEok == 0d,
+            "Actual superior submission counts, but a counter is not a signed contract");
+        Check(market.Sign(date, s.ClubName, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty) != null &&
+            market.OwnSuperiorBids == 1, "Rejected duplicate does not count");
         var restoredCounter = GameSaveStore.Decode(GameSaveStore.Encode(s));
         var restoredCandidate = restoredCounter.FreeAgents.Candidates.Single(x => x.Player.Name == p.Name);
-        Check(restoredCandidate.CounterRounds == 1 && restoredCandidate.CounterBids.Count == 1 &&
+        Check(restoredCounter.FreeAgents.OwnSuperiorBids == 1 &&
+            restoredCandidate.CounterRounds == 1 && restoredCandidate.CounterBids.Count == 1 &&
             ReferenceEquals(restoredCandidate.CounterBids[0].Club, restoredCounter.Trades.Clubs[0]),
             "Counteroffer and its rival club reference survive save/load");
         // A large but financially valid voluntary bid exceeds every AI ceiling.
         var final = new FAOffer { Years = 3, SalaryEok = 100f };
         Check(market.Sign(date, s.ClubName, candidate, final, Array.Empty<PlayerData>(), 100, s.Difficulty) == null &&
             !market.Candidates.Contains(candidate), "AI cannot raise indefinitely beyond willingness");
+        Check(market.OwnSuperiorBids == 2 && Math.Abs(market.OwnFAContractTotalEok(market.WindowYear) - 300d) < .001d,
+            "Winning upper bid and signed base-term contract counted once");
         Debug.Log("Independent FA bids, falling unsigned demand, counteroffers and pure price discovery passed.");
     }
 
