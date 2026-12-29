@@ -178,7 +178,7 @@ namespace BaseballDynasty
         public static bool CheckCap(GameSession s)
         {
             int year = ForeignPlayerMarket.ContractSeason(s.Calendar.CurrentDate);
-            bool domestic = s.Finance.GetDomesticCapPayroll(s.Roster, year) > LeagueEconomy.PayrollThreshold(year);
+            bool domestic = s.Finance.GetDomesticCapPayroll(s.Roster, year) > s.Finance.GetDomesticCapBand(year).UpperEok;
             bool regular = ForeignPlayerMarket.UsedUsd(s.Roster, year, false) > ForeignPlayerMarket.LimitUsd(s.Roster, year, false);
             bool asian = ForeignPlayerMarket.UsedUsd(s.Roster, year, true) > ForeignPlayerMarket.LimitUsd(s.Roster, year, true);
             return (domestic || regular || asian) && s.Tutorial.Queue(TutorialTip.CapExceeded);

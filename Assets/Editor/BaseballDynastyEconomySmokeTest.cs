@@ -35,6 +35,28 @@ public static class BaseballDynastyEconomySmokeTest
         roster.FirstTeam.Remove(regular);
         Check(ForeignPlayerMarket.UsedUsd(roster, 2027, false) == 900000 &&
             ForeignPlayerMarket.UsedUsd(roster, 2028, false) == 0, "release does not erase season commitment");
+        var bandFinance = new FinanceData();
+        var low = new RosterData { DomesticCapSettledSeason = 2027, DomesticCapSettledEok = 80f };
+        var high = new RosterData { DomesticCapSettledSeason = 2027, DomesticCapSettledEok = 110f, FranchiseCapSettledExemptionEok = 10f };
+        bandFinance.InitializeDomesticCapBand(2028, new[] { low, high });
+        var band = bandFinance.GetDomesticCapBand(2028);
+        Check(band.AverageEok == 100f && band.UpperEok == 120f && band.LowerEok == 75f && !band.Estimated,
+            "Prior settled gross league mean fixes next year's cap band");
+        high.DomesticCapSettledEok = 900f;
+        bandFinance.InitializeDomesticCapBand(2028, new[] { low, high });
+        Check(bandFinance.GetDomesticCapBand(2028).UpperEok == 120f, "Season band is immutable");
+        high.DomesticCapSettledSeason = low.DomesticCapSettledSeason = 2028;
+        high.DomesticCapSettledEok = 140f; low.DomesticCapSettledEok = 55f;
+        Check(bandFinance.SettleDomesticCapPenalty(high, 2028) == 10f &&
+            bandFinance.SettleDomesticCapPenalty(low, 2028) == 5f, "Independent upper/lower first violation fines");
+        Check(bandFinance.SettleDomesticCapPenalty(high, 2028) == 0f, "No duplicate fine");
+        bandFinance.DomesticCapBands[2029] = DomesticCapBand.FromAverage(2029, 100f);
+        high.DomesticCapSettledSeason = low.DomesticCapSettledSeason = 2029;
+        Check(bandFinance.SettleDomesticCapPenalty(high, 2029) == 20f &&
+            bandFinance.SettleDomesticCapPenalty(low, 2029) == 10f, "Consecutive violation escalates");
+        bandFinance.DomesticCapBands[2030] = DomesticCapBand.FromAverage(2030, 100f);
+        high.DomesticCapSettledSeason = 2030; high.DomesticCapSettledEok = 100f;
+        Check(bandFinance.SettleDomesticCapPenalty(high, 2030) == 0f && high.DomesticCapUpperStreak == 0, "Compliant year resets streak");
         var s = new GameSession();
         Check(LeagueEconomy.CostIndex(2027) == 1f && LeagueEconomy.SalaryIndex(2027) == 1f, "base indices");
         Check(Math.Abs(LeagueEconomy.CostIndex(2028) - 1.025f) < .0001f, "annual cost");
@@ -60,7 +82,13 @@ public static class BaseballDynastyEconomySmokeTest
         sample.AnnualSigningBonusEok = 1.25f;
         s.Roster.ForeignReleasedSeason = 2027;
         s.Roster.ForeignReleasedRegularUsd = 200000;
+        s.Roster.DomesticCapUpperStreak = 2;
         var current = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(current.Finance.GetDomesticCapBand(2027).LowerEok == s.Finance.GetDomesticCapBand(2027).LowerEok &&
+            current.Roster.DomesticCapUpperStreak == 2, "Cap policy and violation streak persist");
+        var migrated = GameSaveStore.Decode(GameSaveStore.EncodeV51ForTest(s), 51);
+        Check(migrated.Finance.DomesticCapBands.ContainsKey(migrated.FreeAgents.WindowYear) &&
+            migrated.Roster.DomesticCapUpperStreak == 0, "v51 cap migration without retroactive fines");
         Check(current.Roster.FirstTeam[0].AnnualSigningBonusEok == 1.25f &&
             current.Roster.ForeignReleasedRegularUsd == 200000, "cap state survives save");
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV21ForTest(s), 21);

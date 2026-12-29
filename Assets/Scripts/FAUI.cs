@@ -57,9 +57,10 @@ namespace BaseballDynasty
             AddMetricCard(main.transform, "외부 영입", market.OwnAcquisitions + " / " + market.ExternalLimit, "내부 FA는 별도", 0.272f, 0.70f, 0.492f, 0.81f);
             AddMetricCard(main.transform, "보유 현금", FormatMoney(_session.Finance.CashEok), "계약금·보상금 재원", 0.509f, 0.70f, 0.729f, 0.81f);
             float cap = _session.Finance.GetDomesticCapPayroll(_session.Roster, market.WindowYear);
-            float limit = LeagueEconomy.PayrollThreshold(market.WindowYear);
+            var band = _session.Finance.GetDomesticCapBand(market.WindowYear);
+            float limit = band.UpperEok;
             AddMetricCard(main.transform, "국내 샐러리캡", FormatMoney(cap) + " / " + FormatMoney(limit),
-                (cap > limit ? "초과 " + FormatMoney(cap - limit) : "잔여 " + FormatMoney(limit - cap)) + " · 상위 40명",
+                "하한 " + FormatMoney(band.LowerEok) + " · " + (cap > limit ? "초과 " + FormatMoney(cap - limit) : cap < band.LowerEok ? "미달 " + FormatMoney(band.LowerEok - cap) : "정상"),
                 0.746f, 0.70f, 0.965f, 0.81f);
 
             string[] tabs = { "전체", "내부 FA", "외부 FA" };
@@ -155,7 +156,10 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "야망: " + ContractRules.AmbitionLabel(c.Player) + " · " + c.Preference + " / 희망 " + c.Asking.Years + "년 · 최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
 
             var bid = market.BestRivalBid(_session.Calendar.CurrentDate, c);
-            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 예상 제안 없음" : bid.Club.Name + " 예상 제안: " + bid.Offer.Years + "년 / 보장 " + FormatMoney(bid.Offer.Guaranteed);
+            string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 예상 제안 없음" :
+                bid.Club.Name + ((c.CounterBids?.Contains(bid) ?? false) ? " 실제 재입찰: " : " 최초 예상 제안: ") +
+                bid.Offer.Years + "년 / 연봉 " + FormatMoney(bid.Offer.SalaryEok) + " / 보장 " + FormatMoney(bid.Offer.Guaranteed);
+            if (open) bidText += " · AI 재입찰 " + c.CounterRounds + "/" + FAMarket.MaxCounterRounds;
             TradeLabel(dialog.transform, bidText + "\n특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
                 21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
             TradeLabel(dialog.transform, open ? "계약 조건 제안  (단위: 억 원)" : "희망 계약 조건  (열람 전용 · 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
@@ -165,6 +169,7 @@ namespace BaseballDynasty
             _faBonus = FAField(dialog.transform, "일시 계약금", DecimalText(_faDraft.BonusEok), 0.485f, 0.22f);
             _faOption = FAField(dialog.transform, "연 등록 옵션", DecimalText(_faDraft.OptionEok), 0.725f, 0.23f);
             _faFeedback = TradeLabel(dialog.transform, "", 21, _muted, 0.045f, 0.145f, 0.955f, 0.325f);
+            _faFeedback.resizeTextForBestFit = true; _faFeedback.resizeTextMinSize = 16; _faFeedback.resizeTextMaxSize = 21;
             TradeLabel(dialog.transform, "등록 145일 기본 옵션 · 세부 성과급 " + _faDraft.Terms.IncentiveTotal.ToString("0.00") + "억 / " + ContractRules.ExtensionLabel(_faDraft.Terms.Extension),
                 19, _muted, 0.045f, 0.325f, 0.69f, 0.41f);
             RuntimeUI.Button(dialog.transform,"세부 조건",_session.ClubColor,_white,new Vector2(.71f,.33f),new Vector2(.955f,.41f),Vector2.zero,Vector2.zero,()=>
@@ -226,14 +231,16 @@ namespace BaseballDynasty
             var capProjection = _session.Finance.GetDomesticCapSummary(_session.Roster, year, true, comp.Player,
                 _faDraft.SalaryEok + _faDraft.BonusEok / _faDraft.Years + _faDraft.AnnualOptions, _faCandidate.Player);
             float max = capProjection.TotalEok;
-            float limit = LeagueEconomy.PayrollThreshold(year);
+            var band = _session.Finance.GetDomesticCapBand(year);
+            float limit = band.UpperEok;
             float expectedOptions = SalaryNegotiationData.ExpectedAnnualOptions(_faCandidate.Player, _session.League, year, _faDraft.Terms, _faDraft.OptionEok);
             _faFeedback.text = "보장 총액 " + FormatMoney(_faDraft.Guaranteed) + "  /  최대 총액 " + FormatMoney(_faDraft.Maximum) + "  /  연간 예상 옵션 " + ExactEok(expectedOptions) +
                 "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
                 "  (계약금 " + FormatMoney(_faDraft.BonusEok) + " + 예상 보상금 " + FormatMoney(comp.CashEok) + ")" +
                 "\n예상 보상선수: " + (comp.Player == null ? "없음" : comp.Player.Name + " / " + comp.Player.PrimaryPosition) +
                 "  ·  보상 방식은 원소속 단장이 결정" + "\n영입 후 샐러리캡(옵션 전액) " + FormatMoney(max) + " / " + FormatMoney(limit) +
-                (max > limit ? " · 초과 " + FormatMoney(max - limit) : " · 잔여 " + FormatMoney(limit - max)) +
+                " · 하한 " + FormatMoney(band.LowerEok) +
+                (max > limit ? " · 초과 " + FormatMoney(max - limit) : max < band.LowerEok ? " · 미달 " + FormatMoney(band.LowerEok - max) : " · 잔여 " + FormatMoney(limit - max)) +
                 (capProjection.ExemptEok > 0f ? "\n예외 선수 " + capProjection.ExemptName + " · " + FormatMoney(capProjection.ExemptEok) + " 제외" : "");
         }
 
@@ -250,14 +257,20 @@ namespace BaseballDynasty
                 return;
             }
             var comp = market.Compensation(_faCandidate, null, _faProtected);
-            ShowConfirmModal("FA 계약 제안 수락", _faCandidate.Player.Name + " 선수와 계약하시겠습니까?\n" +
+            ShowConfirmModal("FA 최종 제안 제출", _faCandidate.Player.Name + " 선수에게 최종 조건을 제시하시겠습니까?\nAI 구단이 재입찰할 수 있습니다.\n" +
                 FAMarket.OfferText(_faDraft) + "\n즉시 지출 " + FormatMoney(_faDraft.BonusEok + comp.CashEok) +
                 (comp.Player == null ? "" : "\n보상선수: " + comp.Player.Name), "확정", () =>
                 {
                     bool newSigning = !_faCandidate.IsOwn;
                     var joining = _faCandidate.Player;
                     string result = market.Sign(_session.Calendar.CurrentDate, _session.ClubName, _faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
-                    if (result != null) { ShowFANegotiation(); _faFeedback.text = result; return; }
+                    if (result != null)
+                    {
+                        QueueRecruitmentAutoSave(); // persist any submitted counteroffer
+                        ShowFANegotiation();
+                        _faFeedback.text = result;
+                        return;
+                    }
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
                     string saved=QueueRecruitmentAutoSave();

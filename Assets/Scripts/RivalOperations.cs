@@ -118,7 +118,7 @@ namespace BaseballDynasty
             return "안정";
         }
 
-        public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet, int year = LeagueEconomy.BaseYear)
+        public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet, int year = LeagueEconomy.BaseYear, DomesticCapBand band = null)
         {
             float flexibility = Clamp((club.CashEok - 55f) * .10f, -22f, 24f);
             float target = annualMargin * .86f + flexibility +
@@ -131,7 +131,7 @@ namespace BaseballDynasty
             float capPayroll = new FinanceData().GetDomesticCapPayroll(club.Roster, year, true);
             // The AI's operational budget covers all players, so add wages outside the domestic cap.
             float outsideCap = Math.Max(0f, fullPayroll - capPayroll);
-            return Math.Max(fullPayroll, Clamp(target, LeagueEconomy.PayrollFloor(year), LeagueEconomy.PayrollThreshold(year) + outsideCap));
+            return Math.Max(fullPayroll, Clamp(target, (band?.LowerEok ?? LeagueEconomy.PayrollFloor(year)) + outsideCap, (band?.UpperEok ?? LeagueEconomy.PayrollThreshold(year)) + outsideCap));
         }
 
         private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
@@ -193,7 +193,8 @@ namespace BaseballDynasty
                 float annualMargin = history.Count == 0 ? 105f * LeagueEconomy.RevenueIndex(date.Year) :
                     (history.Sum(r => r.RevenueEok - r.OtherExpenseEok) + (12 - history.Count) * 8.75f * LeagueEconomy.RevenueIndex(date.Year));
                 float recentNet = history.Count == 0 ? 0f : history.Take(3).Average(r => r.NetEok);
-                club.PayrollBudgetEok = PayrollTarget(club, annualMargin, recentNet, date.Year);
+                int capYear = ForeignPlayerMarket.ContractSeason(date);
+                club.PayrollBudgetEok = PayrollTarget(club, annualMargin, recentNet, capYear, session.Finance.GetDomesticCapBand(capYear));
 
                 // Rank weakness using active depth and estimated quality of rotation/starting roles.
                 club.PriorityPosition = Roles.OrderBy(role =>
@@ -354,6 +355,9 @@ namespace BaseballDynasty
             if (clubId <= 0) return;
             Record(date, clubId, "재계약 포기", player.Name + " · 외국인 재계약 조건 미충족 / 계약 종료", player);
         }
+
+        public void RecordDomesticCapPenalty(DateTime date, int clubId, string kind, float amount)
+            => Record(date, clubId, kind, amount.ToString("0.00") + "억");
 
         public void RecordFA(DateTime date, int clubId, FACandidate candidate, FAOffer offer)
         {

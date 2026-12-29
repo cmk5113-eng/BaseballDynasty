@@ -194,6 +194,8 @@ namespace BaseballDynasty
             Roster = identity.GenerateRoster();
             Trades = new TradeMarket(ownerIndex);
             Finance.DifficultySession = this;
+            // Capture the opening league before players are removed for the initial FA market.
+            Finance.InitializeDomesticCapBand(Calendar.CurrentDate.Year, new[] { Roster }.Concat(Trades.Clubs.Select(c => c.Roster)));
             Finance.FACompensationTrackingSince = Calendar.CurrentDate.Date;
             Facilities = new FacilityData(Finance, Calendar.CurrentDate, identity.StadiumSeats) { BaseStadiumCity = identity.City };
             Finance.Facilities = Facilities;
@@ -838,13 +840,14 @@ namespace BaseballDynasty
 
             int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
             float capPayroll = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear);
-            float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
+            var domesticBand = _session.Finance.GetDomesticCapBand(capYear);
+            float capRate = capPayroll / domesticBand.UpperEok * 100f;
 
             AddInfoLine(rosterCard.transform, "1군 등록", _session.Roster.FirstTeam.Count + "명", 0.62f);
             AddInfoLine(rosterCard.transform, "2군 등록", _session.Roster.GetPlayers(RosterLevel.SecondTeam).Count + "명", 0.49f);
             AddInfoLine(rosterCard.transform, "국내 상위 40명 샐러리캡", FormatMoney(capPayroll), 0.36f);
             AddInfoLine(rosterCard.transform, "상한 기준 사용률", capRate.ToString("0.0") + "%", 0.23f);
-            AddInfoLine(rosterCard.transform, capYear + " 상한 기준", FormatMoney(LeagueEconomy.PayrollThreshold(capYear)), 0.10f);
+            AddInfoLine(rosterCard.transform, capYear + " 하한 / 상한", FormatMoney(domesticBand.LowerEok) + " / " + FormatMoney(domesticBand.UpperEok), 0.10f);
 
             var ownerCard = RuntimeUI.Panel(main.transform, "OwnerSummary", _panel,
                 new Vector2(0.63f, 0.39f), new Vector2(0.965f, 0.70f), Vector2.zero, Vector2.zero);
@@ -956,16 +959,23 @@ namespace BaseballDynasty
             var capSummary = _session.Finance.GetDomesticCapSummary(_session.Roster, capYear);
             float capPayroll = capSummary.TotalEok;
             float capMax = _session.Finance.GetDomesticCapPayroll(_session.Roster, capYear, true);
-            float capRate = capPayroll / LeagueEconomy.PayrollThreshold(capYear) * 100f;
+            var domesticBand = _session.Finance.GetDomesticCapBand(capYear);
+            var roster = _session.Roster;
+            int upper = roster.DomesticCapPenaltySeason == capYear - 1 ? roster.DomesticCapUpperStreak + 1 : 1;
+            int lower = roster.DomesticCapPenaltySeason == capYear - 1 ? roster.DomesticCapLowerStreak + 1 : 1;
+            float projectedFine = domesticBand.Penalty(capPayroll, upper, lower);
             RuntimeUI.Label(capCard.transform, "국내 샐러리캡", 25, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.035f, 0.58f), new Vector2(0.25f, 0.90f), Vector2.zero, Vector2.zero);
             var exemptionLabel = capSummary.ExemptName == null ? "예외 선수 없음" :
                 "예외 선수 " + capSummary.ExemptName + " · " + FormatMoney(capSummary.ExemptEok) + " 제외" + (capSummary.Manual ? " (지정)" : " (자동)");
             var capLabel=RuntimeUI.Label(capCard.transform,
-                capYear+"년 상위 40명 " + FormatMoney(capPayroll) + " / 한도 " + FormatMoney(LeagueEconomy.PayrollThreshold(capYear)) +
-                " (" + capRate.ToString("0.0") + "%) · 옵션 전액 지급 시 " + FormatMoney(capMax) +
-                "\n" + exemptionLabel+" · 외국인·신인 제외",
-                21, capRate>100f?new Color(1f,.60f,.48f):_muted, TextAnchor.MiddleLeft, FontStyle.Normal,
+                capYear+"년 국내 상위 40명 " + FormatMoney(capPayroll) + " / 하한 " + FormatMoney(domesticBand.LowerEok) +
+                " · 상한 " + FormatMoney(domesticBand.UpperEok) + " · 리그 기준 평균 " + FormatMoney(domesticBand.AverageEok) +
+                "\n옵션 전액 지급 시 " + FormatMoney(capMax) + " · 예상 제재금 " + FormatMoney(projectedFine) +
+                " (옵션 전액 시 " + FormatMoney(domesticBand.Penalty(capMax, upper, lower)) + ")" +
+                "\n" + exemptionLabel+" · 외국인·신인 제외" +
+                (roster.DomesticCapPenaltySeason > 0 ? " · 최근 제재금 " + FormatMoney(roster.DomesticCapPenaltyEok) : ""),
+                21, projectedFine>0f?new Color(1f,.60f,.48f):_muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.28f, 0.08f), new Vector2(0.96f, 0.93f), Vector2.zero, Vector2.zero);
             capLabel.resizeTextForBestFit=true;capLabel.resizeTextMinSize=16;capLabel.resizeTextMaxSize=21;
             RuntimeUI.Button(capCard.transform, "예외 선수 지정", _panel2, _white,

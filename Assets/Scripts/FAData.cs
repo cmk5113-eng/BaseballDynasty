@@ -409,6 +409,8 @@ namespace BaseballDynasty
         public DateTime PreviousContractEnd;
         public FAOffer Asking;
         public string Preference;
+        public int CounterRounds;
+        public List<FABid> CounterBids = new();
         public bool IsOwn => Origin == null;
     }
 
@@ -674,7 +676,8 @@ namespace BaseballDynasty
             if (club == null) _finance.CashEok += amount;
             else club.CashEok += amount;
         }
-        private float Payroll(TradeClub club) => Players(Roster(club)).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
+        private float Payroll(TradeClub club) => Players(Roster(club)).Where(p => p.ContractYears > 0 && !p.Retired).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
+        private static float CommittedPayroll(PlayerData p) => p != null && p.ContractYears > 0 && !p.Retired ? p.SalaryEok + p.FAAnnualOptionEok : 0f;
 
         private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
         private string Validate(FACandidate c, TradeClub buyer, FAOffer offer, IReadOnlyCollection<PlayerData> protection)
@@ -702,7 +705,7 @@ namespace BaseballDynasty
             if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
                 return "보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다.";
             if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
-            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.AnnualOptions - (compensation.Player?.SalaryEok ?? 0f)
+            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.AnnualOptions - CommittedPayroll(compensation.Player)
                 > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
             return null;
         }
@@ -737,9 +740,9 @@ namespace BaseballDynasty
             => SalaryNegotiationData.FAAnnualSalary(c.Player, WindowYear, c.Asking.Years, league, batch);
 
         // Nine independent, non-binding offers. Each club first appraises the player's
-        // role and talent, then tries its maximum and steps down if it cannot afford
+        // role and talent, then tries its opening quote (or full ceiling) and steps down if it cannot afford
         // the salary/bonus/options or compensation. Never reserve cash or sign here.
-        private List<FABid> VirtualRivalBids(FACandidate c, float reference)
+        private List<FABid> VirtualRivalBids(FACandidate c, float reference, bool ceiling = false)
         {
             var bids = new List<FABid>();
             int years = c.Asking.Years;
@@ -751,9 +754,9 @@ namespace BaseballDynasty
                 var compensation = PlayerChoicePending(c, club) ? new FACompensation { CashEok = CashOnly(c) } :
                     Compensation(c, club, protection);
                 float cash = Cash(club) - compensation.CashEok - 10f;
-                float payroll = club.PayrollBudgetEok - Payroll(club) + (compensation.Player?.SalaryEok ?? 0f);
+                float payroll = club.PayrollBudgetEok - Payroll(club) + CommittedPayroll(compensation.Player);
                 if (cash < 0f || payroll < .4f) continue;
-                float maxAnnual = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.15f));
+                float maxAnnual = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f)) * (ceiling ? 1f : .90f);
                 // Price probes only. A club never bids above its independently estimated willingness.
                 for (int attempt = 0; attempt < 8 && maxAnnual >= .4f; attempt++)
                 {
@@ -812,8 +815,48 @@ namespace BaseballDynasty
             Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
             if (!IsOpen(date) || !Candidates.Contains(c)) return null;
+            // A real counteroffer remains on the table until it becomes infeasible.
+            // Merely looking at the negotiation screen never submits one.
             return VirtualRivalBids(c, ReferenceAnnual(c, league, batch))
+                .Concat((c.CounterBids ?? new List<FABid>()).Where(b =>
+                    Validate(c, b.Club, b.Offer, RecommendedProtection(c, b.Club)) == null))
                 .OrderByDescending(b => Score(c, b.Club, b.Offer)).FirstOrDefault();
+        }
+
+        public const int MaxCounterRounds = 2;
+
+        private FABid TryCounterOffer(FACandidate c, FAOffer playerOffer)
+        {
+            if (c.CounterRounds >= MaxCounterRounds) return null;
+            float reference = ReferenceAnnual(c, _finance.DifficultySession?.League);
+            float initialBest = VirtualRivalBids(c, reference).Select(b => Score(c, b.Club, b.Offer)).DefaultIfEmpty(0f).Max();
+            float target = Math.Max(Score(c, null, playerOffer), initialBest) * 1.015f;
+            // Initial indications leave a margin for a genuine, funded counter.
+            // The ceiling remains independent of the player's bid.
+            var ceilings = VirtualRivalBids(c, reference, true)
+                .Where(b => Score(c, b.Club, b.Offer) > target)
+                .OrderByDescending(b => Score(c, b.Club, b.Offer));
+            foreach (var maximum in ceilings)
+            {
+                var protection = RecommendedProtection(c, maximum.Club);
+                // Find a modest winning bid rather than immediately paying the maximum.
+                float lo = .4f, hi = maximum.Offer.SalaryEok;
+                var winner = maximum.Offer;
+                for (int i = 0; i < 12 && hi - lo > .05f; i++)
+                {
+                    float mid = (lo + hi) * .5f;
+                    var offer = MarketOffer(c.Player, maximum.Offer.Years, mid);
+                    if (Score(c, maximum.Club, offer) > target && Validate(c, maximum.Club, offer, protection) == null)
+                    { winner = offer; hi = mid; }
+                    else lo = mid;
+                }
+                var counter = new FABid { Club = maximum.Club, Offer = winner };
+                c.CounterBids ??= new List<FABid>();
+                c.CounterBids.Add(counter);
+                c.CounterRounds++;
+                return counter;
+            }
+            return null;
         }
 
         public string Review(DateTime date, FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
@@ -832,6 +875,12 @@ namespace BaseballDynasty
                 + premium + PlayerAgent.FAThresholdAdjustment(c.Player) - concession;
             float floor = Score(c, null, c.Asking) * Math.Max(.60f, Math.Min(.98f, rate));
             if (score < floor) return PlayerAgent.Label(c.Player) + ": 제안을 거절했습니다. 희망 보장액과 실현 가능한 성과급, 계약 기간을 함께 고려해 조정해 보세요.";
+            // Negotiation discounts may soften an initial projection, never a submitted rival bid.
+            float realBest = (c.CounterBids ?? new List<FABid>()).Where(b =>
+                Validate(c, b.Club, b.Offer, RecommendedProtection(c, b.Club)) == null)
+                .Select(b => Score(c, b.Club, b.Offer)).DefaultIfEmpty(0f).Max();
+            if (realBest > 0f && score <= realBest)
+                return "AI 구단의 확정 경쟁 제안보다 선수에게 유리한 조건을 제시해야 합니다.";
             if (best != null && score < Score(c, best.Club, best.Offer) * (1f + premium * .5f - concession))
                 return best.Club.Name + "의 경쟁 제안이 더 매력적입니다. 계약 조건을 개선해야 합니다.";
             return null;
@@ -842,6 +891,10 @@ namespace BaseballDynasty
         {
             string problem = Review(date, c, offer, protection, negotiation, difficulty);
             if (problem != null) return problem;
+            var counter = TryCounterOffer(c, offer);
+            if (counter != null)
+                return counter.Club.Name + " 재입찰 (" + c.CounterRounds + "/" + MaxCounterRounds + ") · " +
+                    OfferText(counter.Offer) + "\n계약은 아직 체결되지 않았습니다. 조건을 올리거나 다른 선수를 협상하세요.";
             Complete(date, ownName, c, null, offer, protection);
             return null;
         }
@@ -922,6 +975,12 @@ namespace BaseballDynasty
                 WindowYear = date.Year + 1;
                 _ownAcquisitions = 0; _rivalAcquisitions.Clear();
                 var newlyEligible = new List<(PlayerData Player, TradeClub Club)>();
+                _finance.InitializeDomesticCapBand(date.Year, Teams().Select(Roster));
+                foreach (var candidate in Candidates)
+                {
+                    candidate.CounterRounds = 0;
+                    candidate.CounterBids = new List<FABid>();
+                }
                 float ownOptions = 0f;
                 var season = league?.Seasons.FirstOrDefault(x=>x.Year==date.Year);
                 var renewalAnalytics = new Dictionary<LeagueSeason, LeagueAnalytics>();
@@ -933,6 +992,14 @@ namespace BaseballDynasty
                     // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
                     FinanceData.CaptureFranchiseRegistration(roster, clubId, date);
                     _finance.SettleDomesticCap(roster, date.Year, paidOptions);
+                    float domesticFine = _finance.SettleDomesticCapPenalty(roster, date.Year);
+                    if (domesticFine > 0f)
+                    {
+                        string kind = roster.DomesticCapUpperStreak > 0 ? "국내 샐러리캡 상한 초과 제재금" : "국내 샐러리캡 하한 미달 제재금";
+                        ChangeCash(club, -domesticFine);
+                        if (club == null) _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, domesticFine, kind);
+                        else operations?.RecordDomesticCapPenalty(date, clubId, kind, domesticFine);
+                    }
                     // First, second and subsequent consecutive foreign soft-cap violations.
                     int excess = Math.Max(0, ForeignPlayerMarket.UsedUsd(roster, date.Year, false) -
                         ForeignPlayerMarket.LimitUsd(roster, date.Year, false));
@@ -1013,11 +1080,14 @@ namespace BaseballDynasty
                     int originId = c.Origin == null ? 0 : (league?.Clubs.FirstOrDefault(team => team.Rival == c.Origin)?.Id ?? -1);
                     if (career != null && league != null && career.TryRetireUnattached(c.Player, originId, c.Player.JerseyNumber, league, date)) Candidates.Remove(c);
                 }
+                // All ten clubs are settled before fixing the next season's band.
+                _finance.InitializeDomesticCapBand(WindowYear, Teams().Select(Roster));
                 Declare(newlyEligible,date,league,renewalAnalytics);
                 DeclaredCount = Candidates.Count;
                 close = "\n\nFA 공시 " + newlyEligible.Count + "명 / 시장 미계약 " + Candidates.Count +
                     "명\n시즌 성과 옵션 지급 " + ownOptions.ToString("0.0") + "억" +
-                    "\n국내 경쟁균형세 결산 " + _own.DomesticCapSettledEok.ToString("0.00") + "억" +
+                    "\n국내 샐러리캡 결산 " + _own.DomesticCapSettledEok.ToString("0.00") + "억 / 제재금 " + _own.DomesticCapPenaltyEok.ToString("0.00") + "억" +
+                    "\n다음 시즌 샐러리캡 하한 " + _finance.GetDomesticCapBand(WindowYear).LowerEok.ToString("0.0") + "억 / 상한 " + _finance.GetDomesticCapBand(WindowYear).UpperEok.ToString("0.0") + "억" +
                     (_own.FranchiseCapSettledExemptionEok > 0f ? " · 예외 선수 " + _own.FranchiseCapSettledName +
                         " / " + _own.FranchiseCapSettledExemptionEok.ToString("0.00") + "억 제외" : "") +
                     "\n외국인 재계약 대기 " + Players(_own).Count(p => p.IsForeignPlayer && p.RenewalPendingSeason == WindowYear) +

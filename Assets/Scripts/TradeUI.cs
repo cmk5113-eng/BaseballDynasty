@@ -223,16 +223,18 @@ namespace BaseballDynasty
             float delta = TradeMarket.PayrollDelta(_tradeSent, _tradeReceived);
             float projected = _session.Finance.GetAnnualPlayerPayroll(_session.Roster) + delta;
             int year=ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
-            float limit=LeagueEconomy.PayrollThreshold(year);
+            var band=_session.Finance.GetDomesticCapBand(year);
+            float limit=band.UpperEok;
             bool selected=_tradeSent.Count>0||_tradeReceived.Count>0;
             void DrawCap(Text label,RosterData roster,IReadOnlyList<PlayerData> outgoing,IReadOnlyList<PlayerData> incoming)
             {
                 float used=_session.Finance.GetDomesticCapPayroll(roster,year);
                 float expected=selected?_session.Finance.GetDomesticCapAfterTrade(roster,year,outgoing,incoming).TotalEok:used;
-                label.text="샐캡 "+used.ToString("0.0")+"/"+limit.ToString("0.0")+"억"+
+                label.text="샐캡 "+used.ToString("0.0")+"억 / "+band.LowerEok.ToString("0.0")+"~"+limit.ToString("0.0")+"억"+
                     (selected?"\n교환 후 "+expected.ToString("0.0")+"억":"");
                 if(expected>limit+.0001f)label.text+=" · 초과";
-                label.color=expected>limit+.0001f?new Color(1f,.60f,.48f):_green;
+                else if(expected<band.LowerEok-.0001f)label.text+=" · 미달";
+                label.color=expected>limit+.0001f||expected<band.LowerEok-.0001f?new Color(1f,.60f,.48f):_green;
             }
             DrawCap(_tradeOwnCapText,_session.Roster,_tradeSent,_tradeReceived);
             DrawCap(_tradeRivalCapText,CurrentTradeClub.Roster,_tradeReceived,_tradeSent);

@@ -1001,6 +1001,8 @@ namespace BaseballDynasty
         public int ForeignCapViolationStreak;
         public int DomesticCapSettledSeason;
         public float DomesticCapSettledEok;
+        public int DomesticCapPenaltySeason, DomesticCapUpperStreak, DomesticCapLowerStreak;
+        public float DomesticCapPenaltyEok;
         public int FranchiseCapClubId = -1, FranchiseCapChoiceSeason;
         public PlayerData FranchiseCapChoice;
         public string FranchiseCapSettledName;

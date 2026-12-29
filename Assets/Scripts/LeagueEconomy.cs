@@ -1,10 +1,34 @@
 using System;
 namespace BaseballDynasty
 {
-    // Deterministic nominal economy; no stored state or random draws.
+    // Nominal inflation indices and legacy/default references. Actual caps are saved per league season.
+    public sealed class DomesticCapBand
+    {
+        public int Year;
+        public float AverageEok, LowerEok, UpperEok;
+        public bool Estimated; // opening roster estimate or legacy reference, rather than a full settlement
+
+        public float Excess(float payroll) => Math.Max(0f, payroll - UpperEok);
+        public float Shortfall(float payroll) => Math.Max(0f, LowerEok - payroll);
+        public float Penalty(float payroll, int upperStreak, int lowerStreak)
+        {
+            // Independent consecutive-season streaks; a compliant year resets both.
+            return (float)Math.Round(Excess(payroll) * (upperStreak <= 1 ? .50f : upperStreak == 2 ? 1f : 1.50f) +
+                Shortfall(payroll) * (lowerStreak <= 1 ? .25f : lowerStreak == 2 ? .50f : 1f), 2);
+        }
+
+        public static DomesticCapBand FromAverage(int year, float average, bool estimated = false) =>
+            new DomesticCapBand { Year = year, AverageEok = average, Estimated = estimated,
+                LowerEok = (float)Math.Round(average * LeagueEconomy.DomesticCapLowerRatio, 2),
+                UpperEok = (float)Math.Round(average * LeagueEconomy.DomesticCapUpperRatio, 2) };
+    }
+
     public static class LeagueEconomy
     {
         public const int BaseYear = 2027;
+        public const float DomesticCapUpperRatio = 1.20f;
+        public const float DomesticCapLowerRatio = .75f;
+
         public const float AnnualCostGrowth = .025f;
         public const float AnnualRevenueGrowth = .020f;
         public const float AnnualSalaryGrowth = .035f;

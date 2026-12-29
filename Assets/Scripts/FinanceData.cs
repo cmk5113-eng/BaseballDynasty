@@ -125,6 +125,43 @@ namespace BaseballDynasty
         public BudgetData Budget = new();
         public List<FACompensationReceipt> FACompensationReceipts = new();
         public DateTime FACompensationTrackingSince;
+        public Dictionary<int, DomesticCapBand> DomesticCapBands = new();
+
+        // A band is fixed once per season. Future years are not forecast as actual policy.
+        public DomesticCapBand GetDomesticCapBand(int year)
+        {
+            if (DomesticCapBands != null && DomesticCapBands.TryGetValue(year, out var band)) return band;
+            return new DomesticCapBand { Year = year, AverageEok = LeagueEconomy.PayrollThreshold(year) / LeagueEconomy.DomesticCapUpperRatio,
+                LowerEok = LeagueEconomy.PayrollFloor(year), UpperEok = LeagueEconomy.PayrollThreshold(year), Estimated = true };
+        }
+
+        public void InitializeDomesticCapBand(int year, IEnumerable<RosterData> rosters)
+        {
+            DomesticCapBands ??= new Dictionary<int, DomesticCapBand>();
+            if (DomesticCapBands.ContainsKey(year)) return;
+            var teams = rosters.ToList();
+            bool settled = teams.Count > 0 && teams.All(r => r.DomesticCapSettledSeason == year - 1);
+            // Gross top-40 pay is the league reference, before each team's franchise exemption.
+            float average = teams.Count == 0 ? 0f : teams.Average(r => settled ?
+                r.DomesticCapSettledEok + r.FranchiseCapSettledExemptionEok :
+                GetDomesticCapSummary(r, year).GrossEok);
+            DomesticCapBands[year] = average > 0f ? DomesticCapBand.FromAverage(year, average, !settled) : GetDomesticCapBand(year);
+        }
+
+        public float SettleDomesticCapPenalty(RosterData roster, int year)
+        {
+            if (roster.DomesticCapSettledSeason != year || roster.DomesticCapPenaltySeason >= year) return 0f;
+            var band = GetDomesticCapBand(year);
+            // A missing intervening year is not a consecutive violation.
+            if (roster.DomesticCapPenaltySeason != year - 1)
+                roster.DomesticCapUpperStreak = roster.DomesticCapLowerStreak = 0;
+            float payroll = roster.DomesticCapSettledEok;
+            roster.DomesticCapUpperStreak = band.Excess(payroll) > .001f ? roster.DomesticCapUpperStreak + 1 : 0;
+            roster.DomesticCapLowerStreak = band.Shortfall(payroll) > .001f ? roster.DomesticCapLowerStreak + 1 : 0;
+            roster.DomesticCapPenaltySeason = year;
+            roster.DomesticCapPenaltyEok = band.Penalty(payroll, roster.DomesticCapUpperStreak, roster.DomesticCapLowerStreak);
+            return roster.DomesticCapPenaltyEok;
+        }
         // Runtime-only link; restored after reading a save (the saved GameSession.Difficulty is authoritative).
         [NonSerialized] internal GameSession DifficultySession;
         public BusinessData Business { get; set; }

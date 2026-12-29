@@ -218,7 +218,8 @@ public static class BaseballDynastySalarySmokeTest
         foreach (var other in s.Trades.Clubs.Skip(1)) other.PayrollBudgetEok = 0f;
         var p = new PlayerData { Name = "FA 시장 테스트", Type = PlayerType.Batter, PrimaryPosition = "1B",
             Age = 28, SalaryEok = 4f, ContractYears = 0, Contact = 95, Power = 95, Discipline = 95, Athleticism = 95,
-            LastSeasonRegistrationDays = RosterManagement.RegistrationDaysPerSeason };
+            LastSeasonRegistrationDays = RosterManagement.RegistrationDaysPerSeason,
+            Ambition = new PlayerAmbitionState { Kind = PlayerAmbitionKind.Money } };
         var candidate = new FACandidate { Player = p, Grade = "C", Origin = null, PreviousSalaryEok = p.SalaryEok,
             Asking = new FAOffer { Years = 3, SalaryEok = 20f, BonusEok = 15f }, Preference = "보장액 우선",
             PreviousContractEnd = FAMarket.OpeningDate(market.WindowYear - 1) };
@@ -242,7 +243,31 @@ public static class BaseballDynastySalarySmokeTest
         Check(market.Candidates.Count == count && p.ContractYears == 0 && p.SalaryEok == 4f &&
             club.Roster.FirstTeam.Count == 0 && club.CashEok == 200f && market.OwnAcquisitions == 0,
             "Virtual price discovery does not consume cash, roster slots or acquisitions");
-        Debug.Log("Independent FA bids, falling unsigned demand and pure price discovery passed.");
+        // A higher player proposal is no longer guaranteed to be the final bid.
+        club.PayrollBudgetEok = 100f;
+        bid = market.BestRivalBid(date, candidate);
+        var playerOffer = new FAOffer { Years = bid.Offer.Years, SalaryEok = bid.Offer.SalaryEok,
+            BonusEok = bid.Offer.BonusEok + .10f, OptionEok = bid.Offer.OptionEok, Terms = bid.Offer.Terms };
+        float ownCash = s.Finance.CashEok;
+        Check(market.Review(date, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty) == null &&
+            candidate.CounterRounds == 0, "Offer preview does not submit a counter");
+        string result = market.Sign(date, s.ClubName, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty);
+        Check(result != null && result.Contains("재입찰") && candidate.CounterRounds == 1 &&
+            market.Candidates.Contains(candidate) && club.CashEok == 200f && s.Finance.CashEok == ownCash,
+            "AI can counter a valid user offer without spending money or signing");
+        Check(market.BestRivalBid(date, candidate) == candidate.CounterBids.Single() &&
+            market.Review(date, candidate, playerOffer, Array.Empty<PlayerData>(), 100, s.Difficulty) != null,
+            "Actual counter remains on the table and cannot be bypassed");
+        var restoredCounter = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var restoredCandidate = restoredCounter.FreeAgents.Candidates.Single(x => x.Player.Name == p.Name);
+        Check(restoredCandidate.CounterRounds == 1 && restoredCandidate.CounterBids.Count == 1 &&
+            ReferenceEquals(restoredCandidate.CounterBids[0].Club, restoredCounter.Trades.Clubs[0]),
+            "Counteroffer and its rival club reference survive save/load");
+        // A large but financially valid voluntary bid exceeds every AI ceiling.
+        var final = new FAOffer { Years = 3, SalaryEok = 100f };
+        Check(market.Sign(date, s.ClubName, candidate, final, Array.Empty<PlayerData>(), 100, s.Difficulty) == null &&
+            !market.Candidates.Contains(candidate), "AI cannot raise indefinitely beyond willingness");
+        Debug.Log("Independent FA bids, falling unsigned demand, counteroffers and pure price discovery passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
