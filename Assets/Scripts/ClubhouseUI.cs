@@ -76,7 +76,7 @@ namespace BaseballDynasty
                     var p=players[i];var m=ClubhouseData.ReadProfile(p);
                     var thought=snapshots[p].Primary;
                     var row=LeagueRow(content,i,m.TradeRequest,()=>ShowClubhousePlayer(p,returnToList:RememberModalScroll(ShowClubhouseCenter)));
-                    LeagueColumns(row.transform,new[]{"#"+p.JerseyNumber+" "+p.Name,ClubhouseData.PersonalityLabel(p),ClubhouseData.RoleLabel(m.Role),
+                    LeagueColumns(row.transform,new[]{"#"+p.JerseyNumber+" "+DisplayPlayerName(p),ClubhouseData.PersonalityLabel(p),ClubhouseData.RoleLabel(m.Role),
                         ClubhouseData.MoraleLabel(m.Morale),ClubhouseData.TrustLabel(m.ManagerTrust),""},bounds);
                     DrawThoughtBadge(row.transform,thought,bounds[5]+.006f,.09f,.987f,.91f);
                 }
@@ -249,7 +249,7 @@ namespace BaseballDynasty
         {
             var club=_session.League.Clubs.FirstOrDefault(c=>RosterManagement.Players(c.Roster).Contains(player));
             var dialog=RosterDialog("PlayerRelationships",.12f,.06f);
-            TradeLabel(dialog.transform,player.Name+" · 인간관계",34,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(player)+" · 인간관계",34,_white,.035f,.91f,.965f,.985f,true);
             var pair=club==null?null:TeamCulture.Mentoring(club.Roster,player);
             var rows=club?.Roster.Culture?.Relationships.Where(r=>r.Other(player)!=null).OrderByDescending(r=>r.Affinity).ToArray()??Array.Empty<TeammateRelationship>();
             TradeLabel(dialog.transform,"멘토: "+(pair?.Mentor.Name??"미지정")+" · 리더십: "+TeamCulture.LeadershipLabel(player),21,_muted,.035f,.825f,.965f,.905f);
@@ -279,7 +279,7 @@ namespace BaseballDynasty
             s.Clubhouse.CaptureRosters(s, date);
             var m = ClubhouseData.Profile(player);
             var dialog = RosterDialog("PlayerPsychology", .13f, .055f);
-            TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + " · 심리 및 면담", 36, _white, .035f, .91f, .96f, .985f, true);
+            TradeLabel(dialog.transform, DisplayPlayerName(player) + " · " + player.PrimaryPosition + " · 심리 및 면담", 36, _white, .035f, .91f, .96f, .985f, true);
             TradeLabel(dialog.transform, ClubhouseData.RoleLabel(m.Role) + "   /   " + (s.Roster.FirstTeam.Contains(player) ? "1군 소속" : s.Roster.SecondTeam.Contains(player) ? "2군 소속" : "미소속"),
                 23, _muted, .035f, .85f, .965f, .91f);
             AddMetricCard(dialog.transform, "성격", ClubhouseData.PersonalityLabel(player), "스카우트 관찰 성향", .035f, .70f, .255f, .83f);

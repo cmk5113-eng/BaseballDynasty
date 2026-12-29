@@ -49,7 +49,7 @@ namespace BaseballDynasty
                 bool unavailable = e.Unavailable(date);
                 string state = unavailable ? (!e.NeedsRehab(date) ? "복귀 대기" : e.OnInjuredList(date) ? "부상자 명단" : "치료·재활") : "복귀 완료";
                 var row = LeagueRow(content, i, unavailable, () => ShowInjuryDetail(e));
-                LeagueColumns(row.transform, new[] { e.Player.Name + " " + e.Player.PrimaryPosition,
+                LeagueColumns(row.transform, new[] { DisplayPlayerName(e.Player) + " " + e.Player.PrimaryPosition,
                     e.Diagnosis + " / " + InjuryData.SeverityLabel(e.Severity), e.Start.ToString("yy/M/d"),
                     (e.ActualReturn ?? e.ExpectedReturn).ToString("yy/M/d"), state, InjuryData.PlanLabel(e.Plan) }, bounds, false, unavailable ? MedicalWarning : _white);
             }
@@ -64,7 +64,7 @@ namespace BaseballDynasty
             bool current = episode.Unavailable(date);
             bool manageable = current && episode.NeedsRehab(date) && medical.CurrentClubId(episode.Player) == 0;
             var dialog = RosterDialog("MedicalDetail", 0.16f, 0.10f);
-            TradeLabel(dialog.transform, episode.Player.Name + "  ·  " + episode.Player.PrimaryPosition, 37, _white, 0.05f, 0.89f, 0.95f, 0.98f, true);
+            TradeLabel(dialog.transform, DisplayPlayerName(episode.Player) + "  ·  " + episode.Player.PrimaryPosition, 37, _white, 0.05f, 0.89f, 0.95f, 0.98f, true);
             TradeLabel(dialog.transform, episode.Diagnosis + "  /  " + InjuryData.SeverityLabel(episode.Severity) + "  /  " +
                 InjuryData.OriginLabel(episode.Origin) + (episode.Recurrence ? "  ·  재부상" : ""), 26, MedicalWarning, 0.05f, 0.80f, 0.95f, 0.89f, true);
             string il = episode.ListDays == 0 ? "해당 없음" : episode.ListDays + "일  (" + episode.ILStart.Value.ToString("M/d") + " ~ " + episode.ILEnd.Value.AddDays(-1).ToString("M/d") + ")";

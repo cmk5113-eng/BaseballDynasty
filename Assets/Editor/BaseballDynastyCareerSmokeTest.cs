@@ -145,6 +145,38 @@ public static class BaseballDynastyCareerSmokeTest
             old.League.Futures.Current.Players.Count == season.Players.Count, "v46 save migration preserves existing records");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Permanent Gold WAR Milestone")]
+    public static void RunGoldWarMilestone()
+    {
+        var s=new GameSession();var season=s.League.Current;
+        var star=s.Roster.FirstTeam.First(p=>!p.IsPitcher);
+        var ordinary=s.Roster.FirstTeam.First(p=>!p.IsPitcher&&p!=star);
+        var exact=new PlayerData{Name="Boundary"};
+        Check(!CareerWarMilestones.TryEarn(exact,10f)&&!exact.OverTenWar,"exact ten is not above ten");
+        Check(CareerWarMilestones.TryEarn(exact,10.01f)&&exact.OverTenWar,"strictly over ten earns gold");
+        Check(!CareerWarMilestones.TryEarn(exact,-5f)&&exact.OverTenWar,"earned flag never resets");
+        SeasonPlayerRecord Add(PlayerData p,int hits,int hr)
+        {
+            var record=new SeasonPlayerRecord{Player=p,BattingGames=144,LastClubId=0};
+            record.Batting.Player=p;record.Batting.PA=600;record.Batting.AB=600;
+            record.Batting.H=hits;record.Batting.HR=hr;
+            season.Players[p]=record;
+            return record;
+        }
+        var strong=Add(star,400,100);Add(ordinary,80,0);
+        Check(new LeagueWarModel(season).War(strong)>10f,"gold test fixture");
+        CareerWarMilestones.Refresh(s.League);
+        Check(star.OverTenWar&&!ordinary.OverTenWar,"only qualified player gets gold");
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV50ForTest(s),50);
+        Check(RosterManagement.Players(legacy.Roster).Single(p=>p.Name==star.Name).OverTenWar,"v50 backfill");
+        strong.Batting.H=0;strong.Batting.HR=0;
+        CareerWarMilestones.Refresh(s.League);
+        Check(star.OverTenWar,"later WAR decline cannot revoke gold");
+        var saved=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(RosterManagement.Players(saved.Roster).Single(p=>p.Name==star.Name).OverTenWar,"gold flag survives save/load even after WAR falls");
+        Debug.Log("Permanent WAR milestone threshold, sticky flag and v50 save migration passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Club WAR and Jersey Merit")]
     public static void RunClubWar()
     {

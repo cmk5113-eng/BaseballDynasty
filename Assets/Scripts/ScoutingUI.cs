@@ -137,7 +137,7 @@ namespace BaseballDynasty
                 var prospect=s.Draft.UncontractedProspect(p);
                 Action profile=()=>ShowPlayerDetail(p,()=>RefreshPagePreservingScroll(ShowScoutingCenter));
                 var row = LeagueRow(content, i, data.IsWatched(p), profile);
-                LeagueColumns(row.transform, new[] { p.Name + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
+                LeagueColumns(row.transform, new[] { DisplayPlayerName(p) + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
                     "", "",
                     data.ObservationLabel(s,p),
                     target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):data.Confidence(s,p) }, bounds);

@@ -199,14 +199,16 @@ namespace BaseballDynasty
                 actionText.text = active ? "해제" : "선택";
                 UpdateTradeSummary();
             });
-            string desc = (firstTeam ? "1군" : "2군") + "  " + player.Name + "  " + player.PrimaryPosition +
-                "  " + player.Age + "세  ·  " + player.SalaryLabel + " / " + player.ContractYears + "년";
+            string prefix=(firstTeam?"1군":"2군")+"  ";
+            string suffix="  "+player.PrimaryPosition+"  "+player.Age+"세  ·  "+player.SalaryLabel+" / "+player.ContractYears+"년";
+            string desc=prefix+player.Name+suffix;
             // The name/details and selection are independent hit targets, including ineligible trade players.
             var profile = RuntimeUI.Button(row.transform, desc, Color.clear, new Color(.65f,.83f,1f),
                 new Vector2(.025f,.50f),new Vector2(.82f,.99f),Vector2.zero,Vector2.zero,
                 () => ShowPlayerDetail(player, CloseModal, readOnly:true));
             var profileText=profile.GetComponentInChildren<Text>();
             profileText.fontSize=19; profileText.alignment=TextAnchor.MiddleLeft; profileText.raycastTarget=false;
+            if(player.OverTenWar)profileText.text=prefix+DisplayPlayerName(player)+suffix;
             string report = injury != null ? injury.Diagnosis + " · 복귀 예정 " + injury.ExpectedReturn.ToString("M/d") : unavailable ? "부상·재활 중" : player.IsForeignPlayer ? "외국인 선수 교환 제외" : player.ContractYears <= 0 ? "계약 만료 · 교환 제외" : tradeLocked ? "현재 계약·신분상 트레이드 제한" :
                 rival ? TradeMarket.ScoutSummary(player, scoutEval) : player.GetVisibleSummary();
             TradeLabel(row.transform, report, 18, _muted, 0.025f, 0.02f, 0.82f, 0.50f);

@@ -338,18 +338,18 @@ namespace BaseballDynasty
                 bool ip = p.Outs > 0, pa = b.PA > 0;
                 string[] values;
                 if (!advanced && pitching)
-                    values = new[] { r.Player.Name, club, r.PitchingGames.ToString(), p.Starts.ToString(), p.IP, p.W.ToString(), p.L.ToString(),
+                    values = new[] { DisplayPlayerName(r.Player), club, r.PitchingGames.ToString(), p.Starts.ToString(), p.IP, p.W.ToString(), p.L.ToString(),
                         p.Saves.ToString(), p.Holds.ToString(), Rate(p.ERA, ip), Rate(p.WHIP, ip), p.K.ToString(), p.BB.ToString() };
                 else if (!advanced)
-                    values = new[] { r.Player.Name, club, r.BattingGames.ToString(), b.PA.ToString(), Rate(b.AVG, b.AB > 0, "0.000"), b.HR.ToString(),
+                    values = new[] { DisplayPlayerName(r.Player), club, r.BattingGames.ToString(), b.PA.ToString(), Rate(b.AVG, b.AB > 0, "0.000"), b.HR.ToString(),
                         b.RBI.ToString(), b.SB.ToString(), Rate(b.OPS, pa, "0.000"), pa ? analytics.WrcPlus(b).ToString() : "-" };
                 else if (pitching)
-                    values = new[] { r.Player.Name, club, p.IP, Rate(p.ERA, ip), Rate(analytics.ParkAdjustedFip(p), ip),
+                    values = new[] { DisplayPlayerName(r.Player), club, p.IP, Rate(p.ERA, ip), Rate(analytics.ParkAdjustedFip(p), ip),
                         Rate(analytics.EraMinus(p), ip && analytics.LeagueEra > 0, "0"), Rate(LeagueAnalytics.PerNine(p.K, p.Outs), ip),
                         Rate(LeagueAnalytics.PerNine(p.BB, p.Outs), ip), Rate(LeagueAnalytics.PerNine(p.HR, p.Outs), ip),
                         Rate(LeagueAnalytics.Ratio(p.K, p.BB), p.BB > 0), Rate(war.PitchingWar(r), LeagueWarModel.HasPitching(r)) };
                 else
-                    values = new[] { r.Player.Name, club, b.PA.ToString(), Rate(b.OBP, b.AB + b.BB + b.HBP + b.SF > 0, "0.000"),
+                    values = new[] { DisplayPlayerName(r.Player), club, b.PA.ToString(), Rate(b.OBP, b.AB + b.BB + b.HBP + b.SF > 0, "0.000"),
                         Rate(b.SLG, b.AB > 0, "0.000"), Rate(LeagueAnalytics.Iso(b), b.AB > 0, "0.000"),
                         Rate(LeagueAnalytics.Babip(b), LeagueAnalytics.BallsInPlay(b) > 0, "0.000"),
                         Rate(LeagueAnalytics.Ratio(b.BB, b.PA), pa, "0.0%"), Rate(LeagueAnalytics.Ratio(b.K, b.PA), pa, "0.0%"),
@@ -426,7 +426,7 @@ namespace BaseballDynasty
                 var x=rows[i]; var p=x.Player;
                 bool futures = !x.Club.Roster.FirstTeam.Contains(p);
                 LeagueColumns(LeagueRow(content,i,x.Club.Id==0,()=>ShowPlayerDetail(p)).transform,
-                    new[]{ranks[p].ToString(),p.Name,LeagueName(x.Club) + (futures ? " (2군)" : ""),
+                    new[]{ranks[p].ToString(),DisplayPlayerName(p),LeagueName(x.Club) + (futures ? " (2군)" : ""),
                         PlayerPopularity.Score(p).ToString("0.0"),PlayerPopularity.Peak(p).ToString("0.0"),
                         p.Popularity?.LastChangeDate > DateTime.MinValue ? p.Popularity.LastChange.ToString("+0.00;-0.00;0.00") : "-",
                         PlayerPopularity.Label(PlayerPopularity.Score(p))},bounds);
@@ -469,7 +469,7 @@ namespace BaseballDynasty
             {
                 var x=rows[i];var r=x.Record;
                 LeagueColumns(LeagueRow(content,i,r.LastClubId==0,()=>ShowPlayerDetail(r.Player)).transform,
-                    new[]{(i+1).ToString(),r.Player.Name,LeagueName(_session.League.Clubs[r.LastClubId]),r.Player.PrimaryPosition,
+                    new[]{(i+1).ToString(),DisplayPlayerName(r.Player),LeagueName(_session.League.Clubs[r.LastClubId]),r.Player.PrimaryPosition,
                     r.Batting.PA.ToString(),r.Pitching.IP,LeagueWarModel.HasFielding(r)?war.FieldingRuns(r).ToString("+0.0;-0.0;0.0"):"-",LeagueWarModel.HasBatting(r)?x.Batting.ToString("0.00"):"-",
                     LeagueWarModel.HasPitching(r)?x.Pitching.ToString("0.00"):"-",(x.Batting+x.Pitching).ToString("0.00")},bounds);
             }
@@ -508,7 +508,7 @@ namespace BaseballDynasty
             {
                 var r=rows[i]; var f=r.Batting.Defense;
                 var row=LeagueRow(content,i,r.LastClubId==0,()=>ShowPlayerDetail(r.Player));
-                LeagueColumns(row.transform,new[]{r.Player.Name,LeagueName(_session.League.Clubs[r.LastClubId]),Position(r),
+                LeagueColumns(row.transform,new[]{DisplayPlayerName(r.Player),LeagueName(_session.League.Clubs[r.LastClubId]),Position(r),
                     f.Chances.ToString(),f.Converted.ToString(),f.OutsAboveExpected.ToString("+0.0;-0.0;0.0"),
                     f.SecondaryChances>0?f.SecondarySuccesses+"/"+f.SecondaryChances:"-",
                     war.FieldingRuns(r).ToString("+0.0;-0.0;0.0"),war.FieldingWar(r).ToString("+0.00;-0.00;0.00")},bounds);
@@ -637,7 +637,7 @@ namespace BaseballDynasty
             for (int i = 0; i < records.Count; i++)
             {
                 var r = records[i]; var row = LeagueRow(content, i, r.LastClubId == 0);
-                LeagueColumns(row.transform, new[] { r.Player.Name, LeagueName(_session.League.Clubs[r.LastClubId]),
+                LeagueColumns(row.transform, new[] { DisplayPlayerName(r.Player), LeagueName(_session.League.Clubs[r.LastClubId]),
                     (r.BattingGames + r.PitchingGames).ToString(), ChampionshipAwards.Summary(r) }, bounds);
             }
             RuntimeUI.Button(dialog.transform, "닫기", _session.ClubColor, _white, new Vector2(0.81f, 0.03f), new Vector2(0.965f, 0.105f), Vector2.zero, Vector2.zero, CloseModal);
@@ -706,7 +706,7 @@ namespace BaseballDynasty
                 {
                     var row = LeagueRow(content, index++, winner.LastClubId == 0);
                     LeagueColumns(row.transform, new[] { award.Category + (award.Winners.Count > 1 ? " (공동)" : ""),
-                        winner.Player.Name, LeagueName(_session.League.Clubs[winner.LastClubId]), award.Record }, bounds);
+                        DisplayPlayerName(winner.Player), LeagueName(_session.League.Clubs[winner.LastClubId]), award.Record }, bounds);
                 }
             }
         }
@@ -731,7 +731,7 @@ namespace BaseballDynasty
                     var honor=honors[i];
                     var row=LeagueRow(content,i,honor.ClubId==0,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowPlayerHonors(season,allStar,listView))));
                     LeagueColumns(row.transform,new[]{allStar ? honor.Position : honor.Date.AddMonths(-1).Month+"월",
-                        honor.Player.Name,LeagueName(_session.League.Clubs[honor.ClubId]),honor.Record,"보기 ▶"},bounds);
+                        DisplayPlayerName(honor.Player),LeagueName(_session.League.Clubs[honor.ClubId]),honor.Record,"보기 ▶"},bounds);
                 }
                 if (honors.Count==0) TradeLabel(content, allStar ? "올스타 발표 예정이거나 선정 가능한 선수가 없습니다." :
                     "아직 종료된 달의 MVP가 없습니다.",24,_muted,.02f,.82f,.98f,.98f);
@@ -748,7 +748,7 @@ namespace BaseballDynasty
         private void ShowHonorInterview(PlayerHonor honor, Action back)
         {
             var dialog=RosterDialog("HonorInterview",.15f,.09f);
-            TradeLabel(dialog.transform,honor.Category+" 인터뷰 · "+honor.Player.Name,34,_white,.04f,.86f,.96f,.97f,true);
+            TradeLabel(dialog.transform,honor.Category+" 인터뷰 · "+DisplayPlayerName(honor.Player),34,_white,.04f,.86f,.96f,.97f,true);
             TradeLabel(dialog.transform,LeagueName(_session.League.Clubs[honor.ClubId])+" · "+honor.Date.ToString("yyyy.MM.dd"),21,_muted,.04f,.79f,.96f,.86f);
             var content=RuntimeUI.ScrollArea(dialog.transform,"HonorInterviewBody",new Vector2(.04f,.18f),new Vector2(.96f,.78f),Vector2.zero,Vector2.zero,Mathf.Max(460f,(honor.Interview.Length/32f+12)*34f));
             RuntimeUI.Label(content,honor.Interview,24,_white,TextAnchor.UpperLeft,FontStyle.Normal,new Vector2(.02f,0),new Vector2(.98f,1),Vector2.zero,Vector2.zero);
@@ -767,7 +767,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, FormatDate(game.Date) + "  ·  " + (game.IsFutures ? "퓨처스리그 · " + (game.AwayInnings.Count > 9 ? "승부치기 · " : "") : "") + (game.PostseasonStage != -1 ? StageName(game.PostseasonStage) + " · " : "") + (game.Forfeit ? "엔트리 부족 몰수경기" : "경기 종료") + attendance + (game.Environment==null?"":" · "+game.Environment.WeatherShort),
                 21, _muted, 0.04f, 0.86f, 0.96f, 0.91f);
             var honor = PlayerHonors.Match(game);
-            TradeLabel(dialog.transform, honor == null ? "수훈선수 없음" : "★ 수훈선수  " + honor.Player.Name + " (" + LeagueName(_session.League.Clubs[honor.ClubId]) + ") · " + honor.Record,
+            TradeLabel(dialog.transform, honor == null ? "수훈선수 없음" : "★ 수훈선수  " + DisplayPlayerName(honor.Player) + " (" + LeagueName(_session.League.Clubs[honor.ClubId]) + ") · " + honor.Record,
                 20, _white, .04f,.805f,.76f,.855f,true);
             if (honor != null) RuntimeUI.Button(dialog.transform,"인터뷰",_panel2,_white,new Vector2(.78f,.805f),new Vector2(.96f,.855f),
                 Vector2.zero,Vector2.zero,()=>ShowHonorInterview(honor,RememberModalScroll(()=>ShowBoxScore(game,back))));

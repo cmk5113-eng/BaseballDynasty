@@ -77,7 +77,7 @@ namespace BaseballDynasty
             var s=_session;var management=s.RosterManagement;
             if(!management.Owns(p)||p.IsPitcher||p.Retired){(back??(Action)CloseModal)();return;}
             var dialog=RosterDialog("FieldingTraining",.09f,.06f);
-            TradeLabel(dialog.transform,p.Name+" · 수비 포지션 훈련",36,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(p)+" · 수비 포지션 훈련",36,_white,.035f,.91f,.965f,.985f,true);
             string current=FieldingAptitude.HasTraining(p)?p.FieldingTrainingPosition+" 훈련 중 · 다음 "+FieldingAptitude.NextGrade(p,p.FieldingTrainingPosition)+" / "+FieldingAptitude.ProgressPercent(p,p.FieldingTrainingPosition)+"%":"지정된 포지션 없음";
             if(FieldingAptitude.HasTraining(p))
             {
@@ -142,7 +142,7 @@ namespace BaseballDynasty
                 float y = -i * 64f;
                 var row = RuntimeUI.Panel(content, "RenewalRow", i % 2 == 0 ? _panel2 : _bg,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y));
-                TradeLabel(row.transform, (p.IsForeignPlayer ? "[외국인] " : "") + p.Name + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
+                TradeLabel(row.transform, (p.IsForeignPlayer ? "[외국인] " : "") + DisplayPlayerName(p) + "  " + p.PrimaryPosition + " / " + p.Age + "세", 22, _white, 0.025f, 0, 0.40f, 1, true);
                 TradeLabel(row.transform, p.RenewalPendingSeason + "년 / " + (p.ContractYears <= 0 ? "미계약" : "연봉 협상"), 20, _muted, 0.40f, 0, 0.68f, 1);
                 var quote = management.RenewalQuote(p, negotiation, batch);
                 TradeLabel(row.transform, (p.IsForeignPlayer ? "희망 총액 " : "희망 ") + ExactEok(quote.AskingTotalEok), 18, _white, 0.65f, 0, 0.83f, 1);
@@ -192,7 +192,7 @@ namespace BaseballDynasty
                 var item=plan[i]; var p=item.Player; float y=-i*64f;
                 var row=RuntimeUI.Panel(content,"UnsignedReleaseRow",i%2==0?_panel2:_bg,
                     new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-60f),new Vector2(0,y));
-                TradeLabel(row.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세"+(p.IsForeignPlayer?" · 외국인":""),22,_white,.025f,0,.47f,1,true);
+                TradeLabel(row.transform,DisplayPlayerName(p)+" · "+p.PrimaryPosition+" · "+p.Age+"세"+(p.IsForeignPlayer?" · 외국인":""),22,_white,.025f,0,.47f,1,true);
                 TradeLabel(row.transform,item.BlockReason==null?"방출 예정":"유지 · "+item.BlockReason,20,
                     item.BlockReason==null?danger:_muted,.47f,0,.98f,1);
             }
@@ -219,7 +219,7 @@ namespace BaseballDynasty
             if (!management.Owns(player) || player.RenewalPendingSeason <= 0) { (returnToList ?? (Action)ShowRenewalList)(); return; }
             var dialog = RosterDialog("PlayerRenewal", 0.17f, 0.10f);
             var quote = management.RenewalQuote(player, RosterNegotiation);
-            TradeLabel(dialog.transform, player.Name + (player.IsForeignPlayer ? " 외국인 재계약" : " 연봉 협상"), 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
+            TradeLabel(dialog.transform, DisplayPlayerName(player) + (player.IsForeignPlayer ? " 외국인 재계약" : " 연봉 협상"), 36, _white, 0.05f, 0.88f, 0.95f, 0.97f, true);
             bool foreign = player.IsForeignPlayer;
             string requested = foreign
                 ? "직전 총액 " + FormatUsd(ForeignPlayerMarket.PreviousContractUsd(player)) + " · 희망 연봉 " + ExactEok(quote.AskingEok) +
@@ -331,7 +331,7 @@ namespace BaseballDynasty
                 float y = -i * 72f;
                 var row = RuntimeUI.Panel(content, "SalaryOfferRow", i % 2 == 0 ? _panel2 : _bg,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 68f), new Vector2(0, y));
-                TradeLabel(row.transform, FormatDate(o.Date) + " · " + o.Player.Name + " / " + o.Season + "년", 21, _white, 0.02f, 0.52f, 0.98f, 1f, true);
+                TradeLabel(row.transform, FormatDate(o.Date) + " · " + DisplayPlayerName(o.Player) + " / " + o.Season + "년", 21, _white, 0.02f, 0.52f, 0.98f, 1f, true);
                 TradeLabel(row.transform, o.Outcome + " · 희망 연봉 " + ExactEok(o.AskingEok) + " / 제안 " + ExactEok(o.OfferedEok) +
                     (o.Player.IsForeignPlayer ? " · 계약금 " + ExactEok(o.AskingBonusEok) + " → " + ExactEok(o.OfferedBonusEok) : " · 기존 " + ExactEok(o.PreviousEok)),
                     18, _muted, 0.02f, 0.04f, 0.98f, 0.52f);

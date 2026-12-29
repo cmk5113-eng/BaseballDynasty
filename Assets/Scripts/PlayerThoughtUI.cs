@@ -72,7 +72,7 @@ namespace BaseballDynasty
                 float y=-i*62f;
                 var row=RuntimeUI.Button(content,"",i%2==0?_panel:new Color(.055f,.07f,.10f),_white,
                     new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-57f),new Vector2(0,y),()=>ShowPlayerDetail(p));
-                LeagueColumns(row.transform,new[]{p.JerseyNumber.ToString(),p.Name,p.PrimaryPosition,p.Age.ToString(),
+                LeagueColumns(row.transform,new[]{p.JerseyNumber.ToString(),DisplayPlayerName(p),p.PrimaryPosition,p.Age.ToString(),
                     ClubhouseData.MoraleLabel(m.Morale),""},bounds);
                 DrawThoughtBadge(row.transform,thought,bounds[5]+.006f,.09f,.987f,.91f);
             }

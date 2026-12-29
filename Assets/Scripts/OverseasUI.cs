@@ -40,7 +40,7 @@ namespace BaseballDynasty
                     var p=players[i];var entry=data.Active(p);
                     string problem=data.RequestProblem(_session,p,0,date);
                     var row=LeagueRow(content,i,true,()=>ShowOverseasDetail(p,entry,()=>ShowOverseasCenter(tab)));
-                    LeagueColumns(row.transform,new[]{p.Name,_session.ClubName,p.PrimaryPosition+" / "+p.Age+"세",
+                    LeagueColumns(row.transform,new[]{DisplayPlayerName(p),_session.ClubName,p.PrimaryPosition+" / "+p.Age+"세",
                         OverseasRules.Projected(p,date)+"시즌",entry?.StatusLabel??(problem==null?"신청 가능":"조건 확인"),"보기"},bounds);
                 }
                 if(players.Count==0)TradeLabel(content,"해외 진출 인정연수 7시즌을 충족한 소속 선수가 없습니다.",23,_muted,.025f,.84f,.975f,.98f);
@@ -56,7 +56,7 @@ namespace BaseballDynasty
                 {
                     var c=rows[i];var row=LeagueRow(content,i,c.OriginClubId==0,()=>ShowOverseasDetail(c.Player,c,()=>ShowOverseasCenter(tab)));
                     DateTime due=c.Away?c.ContractEnd:c.Pending?c.Deadline:c.Resolved;
-                    LeagueColumns(row.transform,new[]{c.Player.Name,_session.League.Clubs[c.OriginClubId].Name(_session.ClubName),
+                    LeagueColumns(row.transform,new[]{DisplayPlayerName(c.Player),_session.League.Clubs[c.OriginClubId].Name(_session.ClubName),
                         c.RouteLabel,c.StatusLabel,due==default?"-":due.ToString("yy.MM.dd"),c.Accepted==null?"-":c.FeeEok.ToString("0.0")+"억"},bounds);
                 }
                 if(rows.Count==0)TradeLabel(content,"현재 표시할 해외 진출 내역이 없습니다.",23,_muted,.025f,.84f,.975f,.98f);
@@ -68,7 +68,7 @@ namespace BaseballDynasty
         {
             var data=_session.Overseas;var date=_session.Calendar.CurrentDate;
             var dialog=RosterDialog("OverseasDetail",.17f,.09f);
-            TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.88f,entry?.Away==true ? .72f : .96f,.98f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(p)+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.88f,entry?.Away==true ? .72f : .96f,.98f,true);
             if(entry?.Away==true)
                 RuntimeUI.Button(dialog.transform,_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록",_panel2,_white,
                     new Vector2(.73f,.89f),new Vector2(.96f,.98f),Vector2.zero,Vector2.zero,()=>{

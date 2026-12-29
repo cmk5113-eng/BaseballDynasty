@@ -167,6 +167,57 @@ namespace BaseballDynasty
         }
     }
 
+    // Non-persisted carry cache. Only the earned flag is stored on PlayerData.
+    // Once a player crosses the threshold, no more individual milestone WAR
+    // is computed for that player, including after loading another save.
+    public static class CareerWarMilestones
+    {
+        public const float GoldThreshold=10f;
+        public static bool TryEarn(PlayerData p,float careerWar)
+        {
+            if(p==null||p.OverTenWar||!(careerWar>GoldThreshold))return false;
+            p.OverTenWar=true;return true;
+        }
+        private sealed class Carry
+        {
+            public int CompletedSeasons;
+            public readonly Dictionary<PlayerData,float> War=new();
+        }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueSimulation,Carry> States=new();
+
+        public static void Refresh(LeagueSimulation league)
+        {
+            if(league==null||league.Seasons.Count==0)return;
+            var state=States.GetValue(league,_=>new Carry());
+            // An old save is backfilled by completed season snapshots in order.
+            // Historical daily peak crossings are not guessed.
+            while(state.CompletedSeasons<league.Seasons.Count-1)
+            {
+                var season=league.Seasons[state.CompletedSeasons++];
+                Evaluate(season,state,true);
+            }
+            Evaluate(league.Current,state,false);
+        }
+
+        private static void Evaluate(LeagueSeason season,Carry state,bool finalize)
+        {
+            LeagueWarModel model=null;
+            foreach(var record in season.Players.Values)
+            {
+                var p=record.Player;
+                if(p==null||p.OverTenWar)continue;
+                var prior=state.War.TryGetValue(p,out float saved)?saved:0f;
+                model??=new LeagueWarModel(season);
+                float combined=prior+model.War(record);
+                if(TryEarn(p,combined))
+                {
+                    state.War.Remove(p);
+                }
+                else if(finalize)state.War[p]=combined;
+            }
+        }
+    }
+
     // Derived, non-persisted performance by club. Always use the same league
     // WAR baseline as the player's aggregate record, never prorate full WAR
     // solely by playing time when actual batting/pitching splits exist.

@@ -378,8 +378,16 @@ namespace BaseballDynasty
                 // 날짜순으로 두 리그를 함께 진행한다. 같은 날에는 1군을 우선 처리한다.
                 var pending = Current.Schedule.Concat(Futures.Current.Schedule)
                     .Where(g => !g.Played && g.Date < to).OrderBy(g => g.Date).ThenBy(g => g.IsFutures ? 1 : 0).ToList();
+                DateTime warDay=default;
                 foreach (var game in pending)
                 {
+                    // Settle the milestone after all first-team games of a day,
+                    // including every day traversed during fast-forward.
+                    if(warDay!=default&&game.Date.Date!=warDay)
+                    {
+                        CareerWarMilestones.Refresh(this);
+                        warDay=default;
+                    }
                     AdvancePopularity(game.Date);
                     SimulateAndRecord(game, game.IsFutures ? 12 : 11);
                     if (game.IsFutures)
@@ -395,6 +403,7 @@ namespace BaseballDynasty
                         continue;
                     }
                     Current.ApplyResult(game);
+                    warDay=game.Date.Date;
                     report.LeagueGames++;
                     if (!game.Involves(0)) continue;
                     int result = game.ResultFor(0);
@@ -402,6 +411,7 @@ namespace BaseballDynasty
                     report.Runs += game.Home.Id == 0 ? game.HomeRuns : game.AwayRuns;
                     report.RunsAllowed += game.Home.Id == 0 ? game.AwayRuns : game.HomeRuns;
                 }
+                if(warDay!=default)CareerWarMilestones.Refresh(this);
                 if (Current.Complete)
                 {
                     if (Current.Postseason == null) Current.Postseason = new PostseasonBracket(Current);

@@ -21,7 +21,7 @@ namespace BaseballDynasty
             {
                 var p = players[i]; var row = LeagueRow(content, i, false, () => ShowDevelopmentProgram(p));
                 if (i == 0) row.name = "TutorialTrainingFirst";
-                LeagueColumns(row.transform, new[] { p.Name, p.Age.ToString(), s.Roster.FirstTeam.Contains(p) ? "1군" : "2군",
+                LeagueColumns(row.transform, new[] { DisplayPlayerName(p), p.Age.ToString(), s.Roster.FirstTeam.Contains(p) ? "1군" : "2군",
                     RosterManagement.FocusLabel(p), DevelopmentData.Label(d.Requested(p)), RosterManagement.ConditionLabel(p) }, bounds);
             }
             SupportButton(dialog.transform,"특별 회복 · 훈련 · 전지훈련",.37f,.025f,.73f,.10f,()=>OpenPremiumSupportCenter(1,OpenDevelopmentCenter));
@@ -36,7 +36,7 @@ namespace BaseballDynasty
             var d=roster.Development; var dialog=RosterDialog("DevelopmentProgram",.075f,.045f);
             RecordTutorial(TutorialAction.Training);
             Action close=back??(Action)(()=>RefreshPagePreservingScroll(OpenDevelopmentCenter));
-            TradeLabel(dialog.transform,p.Name+" · 개인 육성 프로그램",36,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(p)+" · 개인 육성 프로그램",36,_white,.035f,.91f,.965f,.985f,true);
             string team=s.Roster.FirstTeam.Contains(p)?"1군":"2군";
             TradeLabel(dialog.transform,p.PrimaryPosition+" · "+p.Age+"세 · "+team+" · 컨디션 "+RosterManagement.ConditionLabel(p)+
                 " · 멘토 "+(TeamCulture.Mentoring(s.Roster,p)?.Mentor.Name??"미지정")+" · 구단 방침 "+RosterManagement.PolicyLabel(roster.Policy),

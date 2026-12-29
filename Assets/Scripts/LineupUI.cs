@@ -147,9 +147,9 @@ namespace BaseballDynasty
                 float top = .8f - i * .073f;
                 var row = RuntimeUI.Panel(parent, "Batter" + slot, i % 2 == 0 ? _panel2 : _bg,
                     new Vector2(.04f, top - .068f), new Vector2(.96f, top), Vector2.zero, Vector2.zero);
-                LeagueColumns(row.transform, new[] { lineup.KnownOrder ? slot.ToString() : "-", entry?.Position ?? "-", entry?.Player?.Name ?? "미정" }, bounds);
+                LeagueColumns(row.transform, new[] { lineup.KnownOrder ? slot.ToString() : "-", entry?.Position ?? "-", entry?.Player==null?"미정":DisplayPlayerName(entry.Player) }, bounds);
             }
-            TradeLabel(parent, "선발투수  " + (lineup.StartingPitcher?.Name ?? "미정"), 23, _white, .045f, .035f, .955f, .13f, true);
+            TradeLabel(parent, "선발투수  " + (lineup.StartingPitcher==null?"미정":DisplayPlayerName(lineup.StartingPitcher)), 23, _white, .045f, .035f, .955f, .13f, true);
         }
 
         private void DrawLineupDepth(Transform parent, LineupSnapshot lineup)
@@ -184,7 +184,7 @@ namespace BaseballDynasty
                         new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-52f),new Vector2(0,y),
                         () => ShowLineupPlayer(lineup,p,pos));
                     string grade = lineup.Actual ? "" : " · " + ScoutingStars.GradeLabel(ScoutingStars.Get(_session,p).Current);
-                    var name=TradeLabel(row.transform,p.Name+"  "+pos+grade,20,_white,.035f,.50f,.965f,.98f,true);
+                    var name=TradeLabel(row.transform,DisplayPlayerName(p)+"  "+pos+grade,20,_white,.035f,.50f,.965f,.98f,true);
                     name.resizeTextForBestFit=true;name.resizeTextMinSize=14;name.resizeTextMaxSize=20;
                     string detail = hitter ? (positions.Length==0 ? (lineup.Actual ? "교체 출전" : "수비 대체 포지션 없음") :
                         (lineup.Actual ? "교체: " : "대체: ")+string.Join(" · ",positions)) : (lineup.Actual ? "계투 출전" :
@@ -222,7 +222,7 @@ namespace BaseballDynasty
                 new Vector2(.02f, .70f), new Vector2(.98f, .98f), Vector2.zero, Vector2.zero);
             role.resizeTextForBestFit = true; role.resizeTextMinSize = 11; role.resizeTextMaxSize = 17; role.raycastTarget = false;
             string grade = player != null && !lineup.Actual ? " · " + ScoutingStars.GradeLabel(ScoutingStars.Get(_session,player).Current) : "";
-            var name = RuntimeUI.Label(button.transform, player == null ? "미정" : player.Name+grade, 25, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+            var name = RuntimeUI.Label(button.transform, player == null ? "미정" : DisplayPlayerName(player)+grade, 25, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.02f, .33f), new Vector2(.98f, .71f), Vector2.zero, Vector2.zero);
             name.resizeTextForBestFit = true; name.resizeTextMinSize = 14; name.resizeTextMaxSize = 25; name.raycastTarget = false;
             var backup = lineup.BackupAt(pos);
@@ -237,7 +237,7 @@ namespace BaseballDynasty
         private void ShowLineupPlayer(LineupSnapshot lineup, PlayerData player, string position)
         {
             var dialog = RosterDialog("LineupPlayer", .16f, .12f);
-            TradeLabel(dialog.transform, player.Name + " · " + position, 38, _white, .045f, .91f, .955f, .98f, true);
+            TradeLabel(dialog.transform, DisplayPlayerName(player) + " · " + position, 38, _white, .045f, .91f, .955f, .98f, true);
             TradeLabel(dialog.transform, LeagueName(lineup.Club) + (lineup.Actual ? " (경기 당시 소속)" : "") +
                 "  /  " + player.Age + "세  /  " + player.HandednessLabel, 23, _muted, .045f, .83f, .955f, .91f);
             if (!player.Retired)

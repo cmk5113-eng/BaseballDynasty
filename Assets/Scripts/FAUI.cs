@@ -94,7 +94,7 @@ namespace BaseballDynasty
                 float y = -i * 64;
                 var row = RuntimeUI.Button(content, "", i % 2 == 0 ? _panel : _panel2, _white,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y - 60f), new Vector2(0, y), () => BeginFANegotiation(c));
-                TradeLabel(row.transform, (_session.Injuries.IsUnavailable(c.Player, _session.Calendar.CurrentDate) ? "[부상] " : "") + c.Player.Name + "  " + c.Player.PrimaryPosition, 22, _white, 0.025f, 0, 0.22f, 1, true);
+                TradeLabel(row.transform, (_session.Injuries.IsUnavailable(c.Player, _session.Calendar.CurrentDate) ? "[부상] " : "") + DisplayPlayerName(c.Player) + "  " + c.Player.PrimaryPosition, 22, _white, 0.025f, 0, 0.22f, 1, true);
                 TradeLabel(row.transform, market.OriginName(c, _session.ClubName), 18, _muted, 0.23f, 0, 0.37f, 1);
                 TradeLabel(row.transform, c.Grade, 23, c.Grade == "A" ? new Color(1f, 0.79f, 0.35f) : c.Grade == "B" ? new Color(0.48f, 0.68f, 1f) : _muted,
                     0.38f, 0, 0.44f, 1, true);
@@ -138,7 +138,7 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "FANegotiation", _panel,
                 new Vector2(0.13f, 0.07f), new Vector2(0.87f, 0.93f), Vector2.zero, Vector2.zero);
             var injury = _session.Injuries.Active(c.Player, _session.Calendar.CurrentDate);
-            TradeLabel(dialog.transform, c.Player.Name + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.70f, 0.98f, true);
+            TradeLabel(dialog.transform, DisplayPlayerName(c.Player) + "  /  " + c.Grade + "등급 FA" + (injury == null ? "" : "  ·  부상"), 38, _white, 0.045f, 0.90f, 0.70f, 0.98f, true);
             RuntimeUI.Button(dialog.transform, "커리어", _panel2, _white,
                 new Vector2(.75f,.91f), new Vector2(.955f,.975f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -300,7 +300,7 @@ namespace BaseballDynasty
             void Draw()
             {
                 var dialog=RosterDialog("ContractTerms",.095f,.035f);
-                TradeLabel(dialog.transform,player.Name+" · 세부 계약 조건",35,_white,.035f,.925f,.965f,.99f,true);
+                TradeLabel(dialog.transform,DisplayPlayerName(player)+" · 세부 계약 조건",35,_white,.035f,.925f,.965f,.99f,true);
                 TradeLabel(dialog.transform,"야망 "+ContractRules.AmbitionLabel(player)+" · 연봉 "+ExactEok(salary)+" · 등록 옵션 "+ExactEok(baseOption)+
                     " · 세부 성과급은 연봉 이하 한도",20,_muted,.035f,.86f,.965f,.92f);
                 RuntimeUI.Button(dialog.transform,"주전 약속: "+(draft.StarterPromise?"수락":"없음"),draft.StarterPromise?_session.ClubColor:_panel2,_white,
@@ -395,7 +395,7 @@ namespace BaseballDynasty
             var date=_session.Calendar.CurrentDate;
             var d=player.ContractDetails;
             var dialog=RosterDialog("PlayerContract",.12f,.06f);
-            TradeLabel(dialog.transform,player.Name+" · 계약 및 야망",35,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(player)+" · 계약 및 야망",35,_white,.035f,.91f,.965f,.985f,true);
             TradeLabel(dialog.transform,"야망 "+ContractRules.AmbitionLabel(player)+" · 만족 "+ContractRules.AmbitionStatus(player)+
                 " / "+(player.Ambition?.LastReport??"시즌 평가 전"),22,_muted,.035f,.83f,.965f,.905f);
             AddMetricCard(dialog.transform,"보장 잔여 기간",player.ContractYears>0?player.ContractYears+"년":"만료",player.SalaryLabel,.035f,.70f,.33f,.82f);
@@ -459,7 +459,7 @@ namespace BaseballDynasty
                 float y = -i * 58f;
                 var row = RuntimeUI.Panel(content, "ProtectionRow", _panel2, new Vector2(0, 1), new Vector2(1, 1),
                     new Vector2(0, y - 54f), new Vector2(0, y));
-                TradeLabel(row.transform, player.Name + "  " + player.PrimaryPosition + "  " + player.Age + "세  /  " + player.SalaryLabel +
+                TradeLabel(row.transform, DisplayPlayerName(player) + "  " + player.PrimaryPosition + "  " + player.Age + "세  /  " + player.SalaryLabel +
                     "  /  " + player.GetVisibleSummary(), 20, _white, 0.025f, 0, 0.76f, 1);
                 var b = RuntimeUI.Button(row.transform, _faProtected.Contains(player) ? "보호 중" : "미보호", _panel, _white,
                     new Vector2(0.79f, 0.06f), new Vector2(0.98f, 0.94f), Vector2.zero, Vector2.zero, null);
@@ -515,7 +515,7 @@ namespace BaseballDynasty
             {
                 bool allowed=market.CanSelectCompensation(pending,p);
                 var row=LeagueRow(content,i++,false,()=> { if(allowed) Select(p); else ShowModal("선택 불가","국내 선수 정원 또는 선수 상태를 확인하세요.","확인"); });
-                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,p.Age+"세",p.SalaryLabel,TradeMarket.ScoutSummary(p,ScoutingData.FieldEvaluation(_session)),allowed?"선택 ▶":"선택 불가"},new[]{0f,.18f,.25f,.33f,.43f,.83f,1f});
+                LeagueColumns(row.transform,new[]{DisplayPlayerName(p),p.PrimaryPosition,p.Age+"세",p.SalaryLabel,TradeMarket.ScoutSummary(p,ScoutingData.FieldEvaluation(_session)),allowed?"선택 ▶":"선택 불가"},new[]{0f,.18f,.25f,.33f,.43f,.83f,1f});
             }
             var prev=RuntimeUI.Button(dialog.transform,"이전",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.15f,.14f),Vector2.zero,Vector2.zero,()=>ShowPendingFACompensation(index-1));
             prev.interactable=index>0;

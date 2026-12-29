@@ -615,6 +615,8 @@ namespace BaseballDynasty
         public int JerseyNumber;
         public PlayerAppearance Appearance;
         public bool Retired;
+        // Permanent first-team career milestone; the display never recalculates WAR.
+        public bool OverTenWar;
         public PlayerPsychology Psychology;
         public PlayerLifeData Life; // persistent reputation, conduct and life-event history
         public PlayerPopularityData Popularity;

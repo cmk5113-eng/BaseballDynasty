@@ -259,6 +259,7 @@ namespace BaseballDynasty
             var label = go.GetComponent<Text>();
             label.font = Font;
             label.text = text;
+            label.supportRichText = true;
             label.fontSize = size;
             label.color = color;
             label.alignment = alignment;
@@ -432,6 +433,11 @@ namespace BaseballDynasty
         private readonly Color _white = new(0.95f, 0.97f, 1f, 1f);
         private readonly Color _accent = new(0.10f, 0.35f, 0.78f, 1f);
         private readonly Color _green = new(0.18f, 0.72f, 0.42f, 1f);
+
+        // Only the name receives the milestone color; never alter identity or
+        // sorting keys, and never calculate WAR while drawing a name.
+        private static string DisplayPlayerName(PlayerData p)
+            => p==null?"":p.OverTenWar?"<color=#F5C85B>"+p.Name+"</color>":p.Name;
 
         private Canvas _canvas;
         private GameObject _screen;
@@ -984,7 +990,7 @@ namespace BaseballDynasty
             {
                 var p=candidates[i];
                 var row=LeagueRow(content,i,result.ExemptPlayer==p,()=>ChooseFranchiseCap(p,year));
-                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,
+                LeagueColumns(row.transform,new[]{DisplayPlayerName(p),p.PrimaryPosition,
                     FinanceData.FranchiseRegisteredSeasons(p,roster.FranchiseCapClubId,year,true)+"시즌",
                     "보수 "+FormatMoney(FinanceData.DomesticCapAmount(p,year)),
                     p == result.ExemptPlayer ? "적용 중" : "지정"},new[]{0f,.25f,.36f,.53f,.80f,1f});
@@ -1186,7 +1192,7 @@ namespace BaseballDynasty
             if (blank != null)
                 blank.text = "";
 
-            RuntimeUI.Label(row.transform, candidate.Player.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(row.transform, DisplayPlayerName(candidate.Player), 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.02f, 0), new Vector2(0.18f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, candidate.Source, 17, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
                 new Vector2(0.19f, 0), new Vector2(0.35f, 1), Vector2.zero, Vector2.zero);
@@ -1301,7 +1307,7 @@ namespace BaseballDynasty
                 slotPanel.name = "ForeignSlot" + slot;
                 slotPanel.interactable = p != null;
                 TradeLabel(slotPanel.transform, slot < 3 ? "일반 외국인 " + (slot + 1) : "아시아쿼터", 17, _muted, 0.04f, 0.68f, 0.96f, 0.98f);
-                TradeLabel(slotPanel.transform, p == null ? "빈 슬롯" : p.Name + " · " + p.PrimaryPosition, 20, p == null ? _muted : _white, 0.04f, 0.31f, 0.96f, 0.69f, true);
+                TradeLabel(slotPanel.transform, p == null ? "빈 슬롯" : DisplayPlayerName(p) + " · " + p.PrimaryPosition, 20, p == null ? _muted : _white, 0.04f, 0.31f, 0.96f, 0.69f, true);
                 TradeLabel(slotPanel.transform, p == null ? "영입 가능" : pending ? "미계약 · 재계약/포기 ▶" : FormatUsd(ForeignPlayerMarket.ContractUsd(p, capYear)) + " · 1년", 16, pending ? _green : _muted, 0.04f, 0.04f, 0.96f, 0.32f);
             }
 
@@ -1345,7 +1351,7 @@ namespace BaseballDynasty
                 candidate.IsAsianQuota ? new Color(0.54f, 0.82f, 0.62f) : new Color(0.48f, 0.68f, 1f),
                 TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.01f, 0), new Vector2(0.11f, 1), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(row.transform, candidate.Player.Name, 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(row.transform, DisplayPlayerName(candidate.Player), 20, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.12f, 0), new Vector2(0.27f, 1), Vector2.zero, Vector2.zero);
             RuntimeUI.Label(row.transform, candidate.Player.Nationality + " / " + candidate.SourceLeague, 16, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
@@ -1999,7 +2005,7 @@ namespace BaseballDynasty
 
             float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
             bool unsigned = player.ContractYears <= 0 && player.RenewalPendingSeason > 0;
-            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (unsigned ? "[미계약] " : MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + player.Name,
+            LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (unsigned ? "[미계약] " : MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + DisplayPlayerName(player),
                 player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, unsigned ? "미계약" : player.SalaryLabel, "", "", RosterGames(player).ToString(), PlayerPopularity.Score(player).ToString("0.0") }, bounds);
             var rating = ScoutingStars.Get(_session, player);
             DrawScoutStars(row.transform, rating.Current, .505f, .14f, .645f, .86f);
@@ -2020,14 +2026,14 @@ namespace BaseballDynasty
             for (int i=0;i<players.Count;i++)
             {
                 var p=players[i]; var row=LeagueRow(content,i,MilitaryRules.CanDecide(p),()=>ShowMilitaryPlayer(p));
-                LeagueColumns(row.transform,new[]{p.Name,p.PrimaryPosition,p.Age+"세",MilitaryRules.Label(p)},new[]{0f,.20f,.30f,.42f,1f});
+                LeagueColumns(row.transform,new[]{DisplayPlayerName(p),p.PrimaryPosition,p.Age+"세",MilitaryRules.Label(p)},new[]{0f,.20f,.30f,.42f,1f});
             }
             RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.65f,.025f),new Vector2(.965f,.105f),Vector2.zero,Vector2.zero,CloseModal);
         }
         private void ShowMilitaryPlayer(PlayerData p, Action back = null)
         {
             var dialog=RosterDialog("MilitaryPlayer",.18f,.13f);
-            TradeLabel(dialog.transform,p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.84f,.96f,.97f,true);
+            TradeLabel(dialog.transform,DisplayPlayerName(p)+" · "+p.PrimaryPosition+" · "+p.Age+"세",36,_white,.04f,.84f,.96f,.97f,true);
             TradeLabel(dialog.transform,MilitaryRules.Label(p),28,_white,.04f,.71f,.96f,.83f,true);
             TradeLabel(dialog.transform,"21세부터 입영 대상 · 연기 최대 3회 (80% → 50% → 25%)\n상무 시험 합격 시 18개월 복무하며 평소의 65% 훈련일수로 육성됩니다.\n불합격 또는 연기 실패 시 일반 복무 18개월. 입대 중 원소속 경기·FA 보상 제외.",22,_muted,.04f,.35f,.96f,.70f);
             bool can=_session.RosterManagement.Owns(p)&&MilitaryRules.CanDecide(p);
@@ -2088,7 +2094,7 @@ namespace BaseballDynasty
             var dialog = RuntimeUI.Panel(_modalLayer.transform, "PlayerDialog", new Color(.075f,.093f,.13f),
                 new Vector2(.09f,.045f), new Vector2(.91f,.955f), Vector2.zero, Vector2.zero);
             string title = PlayerTitles.Primary(player);
-            TradeLabel(dialog.transform, player.Name + "  ·  " + player.PrimaryPosition, 40, _white, .045f,.895f,.73f,.975f,true);
+            TradeLabel(dialog.transform, DisplayPlayerName(player) + "  ·  " + player.PrimaryPosition, 40, _white, .045f,.895f,.73f,.975f,true);
             TradeLabel(dialog.transform, (title.Length == 0 ? "" : "「" + title + "」  ·  ") +
                 player.Age + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
                 .045f,.845f,.73f,.895f);
