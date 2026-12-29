@@ -203,11 +203,11 @@ namespace BaseballDynasty
             var foreign=s.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==p);
             if(tryout!=null||foreign!=null)
             {
-                int depth=CandidateDepth(p,tryout!=null?tryout.ObservationLevel:foreign.ObservationLevel);
+                int candidateDepth=CandidateDepth(p,tryout!=null?tryout.ObservationLevel:foreign.ObservationLevel);
                 if(!s.Finance.TrySpend(Price(s,p),date,BudgetCategory.Recruitment,
                     (tryout!=null?"트라이아웃":"외국인")+" 추가 관찰: "+p.Name))return "관찰 비용 지출 실패";
-                if(tryout!=null)tryout.ObservationLevel=depth+1;
-                else foreign.ObservationLevel=depth+1;
+                if(tryout!=null)tryout.ObservationLevel=candidateDepth+1;
+                else foreign.ObservationLevel=candidateDepth+1;
                 return null;
             }
             var target = ActiveTargets(s).First(t => t.Player == p);
