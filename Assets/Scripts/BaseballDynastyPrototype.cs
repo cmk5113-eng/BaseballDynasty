@@ -808,8 +808,8 @@ namespace BaseballDynasty
                 new Vector2(.275f,.885f), new Vector2(.46f,.96f), Vector2.zero, Vector2.zero, () => ShowUniformCenter());
             RuntimeUI.Button(main.transform, "선수단 분위기", _panel2, _white,
                 new Vector2(0.48f, 0.885f), new Vector2(0.70f, 0.96f), Vector2.zero, Vector2.zero, OpenClubhouseCenter);
-            RuntimeUI.Button(main.transform, "구단 역사 / 통산 기록", _session.ClubColor, _white,
-                new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero, OpenCareerCenter);
+            RuntimeUI.Button(main.transform, "구단 역사 / 10개 구단", _session.ClubColor, _white,
+                new Vector2(0.72f, 0.885f), new Vector2(0.965f, 0.96f), Vector2.zero, Vector2.zero,()=>OpenClubHistory(0));
             RuntimeUI.Button(main.transform, "모기업 / 경영", _panel2, _white, new Vector2(0.035f, 0.82f), new Vector2(0.235f, 0.875f), Vector2.zero, Vector2.zero, OpenOwnerBoard);
             RuntimeUI.Label(main.transform, "난이도 " + DifficultyRules.Name(_session.Difficulty) + "  /  모기업 신임 " + OwnerBoardData.TrustLabel(_session.Board.Trust), 21, _muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal,
@@ -850,16 +850,22 @@ namespace BaseballDynasty
             AddInfoLine(ownerCard.transform, "연고지", _session.HomeCity, 0.27f);
             AddInfoLine(ownerCard.transform, "모기업 지원 잔액", FormatMoney(_session.Board.Current?.RemainingSupportEok ?? _session.Finance.ParentCompanySupportLimitEok), 0.14f);
 
-            var outlook = RuntimeUI.Panel(main.transform, "Outlook", _panel,
-                new Vector2(0.035f, 0.08f), new Vector2(0.965f, 0.34f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(outlook.transform, "시즌 재무 전망", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
-                new Vector2(0.04f, 0.68f), new Vector2(0.96f, 0.91f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(outlook.transform,
-                "예상 연간 영업손익  " + FormatSignedMoney(_session.Finance.GetProjectedAnnualNet(_session.Roster, _session.Staff, _session.Calendar.CurrentDate.Year)) +
-                "     /     누적 영업손익  " + FormatSignedMoney(_session.Finance.GetYearNetIncome(_session.Calendar.CurrentDate.Year)) +
-                "     /     연간 운영예산  " + FormatMoney(_session.Finance.AnnualOperatingBudgetEok),
-                24, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
-                new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.64f), Vector2.zero, Vector2.zero);
+            var history=ClubHistorySummary.Build(_session.League,0);
+            var legacy=ClubLegacyPlayers(0);
+            var outlook=RuntimeUI.Panel(main.transform,"ClubHistorySummary",_panel,
+                new Vector2(.035f,.08f),new Vector2(.965f,.34f),Vector2.zero,Vector2.zero);
+            TradeLabel(outlook.transform,"구단 역사",27,_white,.04f,.73f,.60f,.93f,true);
+            RuntimeUI.Button(outlook.transform,"전체 구단 역사 보기",_panel2,_white,new Vector2(.72f,.73f),new Vector2(.96f,.93f),
+                Vector2.zero,Vector2.zero,()=>OpenClubHistory(0));
+            TradeLabel(outlook.transform,"통산 "+history.Wins+"승 "+history.Losses+"패 "+history.Ties+"무 · 승률 "+(history.Wins+history.Losses==0?"-":BaseballRate(history.WinPct))+
+                "     /     우승 "+history.Championships+"회 · 준우승 "+history.RunnersUp+"회",24,_white,.04f,.48f,.96f,.72f,true);
+            string LegacyNames(int level)
+            {
+                var list=legacy.Where(x=>x.Level==level).ToList();
+                return list.Count==0?"없음":string.Join(", ",list.Take(3).Select(x=>x.Player.Name))+(list.Count>3?" 외 "+(list.Count-3)+"명":"");
+            }
+            TradeLabel(outlook.transform,"레전드 · "+LegacyNames(2),22,_muted,.04f,.25f,.96f,.48f);
+            TradeLabel(outlook.transform,"프랜차이즈 스타 · "+LegacyNames(1),22,_muted,.04f,.03f,.96f,.25f);
         }
 
         private int _financePeriod;

@@ -305,6 +305,16 @@ namespace BaseballDynasty
         public float PitchingWar(SeasonPlayerRecord r) => !HasPitching(r) ? 0f :
             (PitchingRuns(r) + PitcherReplacementRuns(r)) / RunsPerWin;
         public float War(SeasonPlayerRecord r) => BattingWar(r) + PitchingWar(r);
+        // Use the full-season starter/reliever mix for replacement credit so
+        // split WAR is additive even when a traded pitcher changes roles.
+        public float SplitWar(SeasonPlayerRecord part, SeasonPlayerRecord full)
+        {
+            float batting=BattingWar(part);
+            if(!HasPitching(part))return batting;
+            float share=StarterShare(full);
+            float replacement=(StarterReplacementWinsPerNine*share+RelieverReplacementWinsPerNine*(1f-share))*part.Pitching.Outs/27f;
+            return batting+PitchingRuns(part)/RunsPerWin+replacement;
+        }
 
         // Synthetic WAR=0 targets, assuming neutral baserunning and one full season at the listed position.
         public float ReplacementWrcPlus(string position)

@@ -145,6 +145,53 @@ public static class BaseballDynastyCareerSmokeTest
             old.League.Futures.Current.Players.Count == season.Players.Count, "v46 save migration preserves existing records");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Club WAR and Jersey Merit")]
+    public static void RunClubWar()
+    {
+        var session=new GameSession();var league=session.League;var season=league.Current;
+        var player=session.Roster.FirstTeam.First(p=>!p.IsPitcher);
+        var pitcher=session.Roster.FirstTeam.First(p=>p.IsPitcher);
+        var first=season.Schedule.First(g=>g.Involves(0));
+        int other=first.Home.Id==0?first.Away.Id:first.Home.Id;
+        var second=season.Schedule.First(g=>g.Date>first.Date&&g.Involves(other));
+        void Add(BallGame game,int club,bool strong)
+        {
+            var bats=game.Home.Id==club?game.HomeBatters:game.AwayBatters;
+            var arms=game.Home.Id==club?game.HomePitchers:game.AwayPitchers;
+            var b=new BattingLine{Player=player,Position=strong?"SS":"DH",LineupSlot=1,FieldingOuts=strong?27:0,
+                PA=4,AB=4,H=strong?4:0,HR=strong?2:0,R=strong?2:0};
+            if(strong)b.FieldingRecord().RecordRange(true,.2f);
+            bats.Add(b);
+            arms.Add(new PitchingLine{Player=pitcher,Outs=strong?24:3,Starts=strong?1:0,K=strong?8:0,HR=strong?0:2,ER=strong?0:3,R=strong?0:3});
+            game.HomeRuns=strong?5:1;game.AwayRuns=strong?0:3;
+            season.ApplyResult(game);
+        }
+        Add(first,0,true);Add(second,other,false);
+        var context=new CareerWarContext(league);
+        foreach(var p in new[]{player,pitcher})
+        {
+            var record=season.Record(p);var splits=context.SeasonClubWars(season,record);
+            Check(splits.Count==2&&Mathf.Abs(splits.Values.Sum()-context.SeasonWar(season,record))<.0001f,"split WAR reconciles with season WAR, including pitcher role");
+            Check(splits[0]>splits[other]&&record.LastClubId==other&&context.Representative(p).ClubId==0,"best WAR club differs from last team");
+        }
+        var history=ClubHistorySummary.Build(league,0);
+        Check(history.Wins==season.Standings[0].Wins&&history.Losses==season.Standings[0].Losses&&history.Ties==season.Standings[0].Ties&&history.Seasons==1,"club history aggregates standings");
+        var totals=new CareerTotals{Player=player,Seasons=8,BattingGames=800};
+        totals.Batting.H=1100;totals.Batting.HR=160;
+        var club=new ClubCareerWar{ClubId=0,Seasons=8,MeaningfulSeasons=8,War=40};
+        club.SeasonWars.AddRange(new[]{6f,6f,6f,5f,5f,4f,4f,4f});
+        var review=CareerData.AssessJersey(totals,club,3,2);
+        Check(review.Qualified&&!review.Traditional&&review.Score>=70,"WAR merit path for a high-impact franchise player");
+        totals.Batting.H=1600;club.War=2;
+        Check(!CareerData.AssessJersey(totals,club,10,6).Qualified,"volume and trophies alone cannot bypass club WAR floor");
+        club.War=40;club.MeaningfulSeasons=7;
+        Check(!CareerData.AssessJersey(totals,club,10,6).Qualified,"long service minimum");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(session));
+        var restoredPlayer=RosterManagement.Players(restored.Roster).First(x=>x.Name==player.Name);
+        Check(new CareerWarContext(restored.League).Representative(restoredPlayer).ClubId==0,"derived club WAR survives current save roundtrip");
+        Debug.Log("Club history, additive traded-player WAR, representative club and jersey review passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {

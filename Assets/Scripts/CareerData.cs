@@ -167,6 +167,159 @@ namespace BaseballDynasty
         }
     }
 
+    // Derived, non-persisted performance by club. Always use the same league
+    // WAR baseline as the player's aggregate record, never prorate full WAR
+    // solely by playing time when actual batting/pitching splits exist.
+    public sealed class ClubCareerWar
+    {
+        public int ClubId, Seasons, MeaningfulSeasons, Games;
+        public float War;
+        public readonly List<float> SeasonWars = new();
+        public float PeakWar => SeasonWars.OrderByDescending(x=>x).Take(5).Sum();
+    }
+
+    public sealed class CareerWarContext
+    {
+        private readonly LeagueSimulation _league;
+        private readonly Dictionary<LeagueSeason,LeagueWarModel> _models=new();
+        private readonly Dictionary<SeasonPlayerRecord,Dictionary<int,float>> _multiWar=new();
+        private readonly Dictionary<LeagueSeason,Dictionary<(PlayerData Player,int Club),SeasonPlayerRecord>> _positions=new();
+        private readonly Dictionary<PlayerData,List<ClubCareerWar>> _career=new();
+        public CareerWarContext(LeagueSimulation league){_league=league;}
+        // During a season, completed historical baselines are immutable. Keep
+        // them when the UI revisits club history after another game.
+        public void InvalidateSeason(LeagueSeason season)
+        {
+            _models.Remove(season);_positions.Remove(season);
+            foreach(var record in season.Players.Values)_multiWar.Remove(record);
+            _career.Clear();
+        }
+        public LeagueWarModel Model(LeagueSeason season)
+        {
+            if(!_models.TryGetValue(season,out var model))_models.Add(season,model=new LeagueWarModel(season));
+            return model;
+        }
+        public float SeasonWar(LeagueSeason season,SeasonPlayerRecord record)=>record==null?0f:Model(season).War(record);
+
+        private Dictionary<(PlayerData Player,int Club),SeasonPlayerRecord> Positions(LeagueSeason season)
+        {
+            if(_positions.TryGetValue(season,out var found))return found;
+            var result=new Dictionary<(PlayerData Player,int Club),SeasonPlayerRecord>();
+            _positions.Add(season,result);
+            var traded=new HashSet<PlayerData>(season.Players.Values.Where(r=>r.ClubSplits!=null&&r.ClubSplits.Count>1).Select(r=>r.Player));
+            if(traded.Count==0)return result;
+            void Add(int club,List<BattingLine> bats,List<PitchingLine> arms)
+            {
+                int outs=arms.Sum(x=>x.Outs);
+                foreach(var b in bats)
+                {
+                    if(!traded.Contains(b.Player))continue;
+                    var key=(b.Player,club);
+                    if(!result.TryGetValue(key,out var r))result.Add(key,r=new SeasonPlayerRecord{Player=b.Player});
+                    r.RecordPosition(b.Position,b.LineupSlot>0?b.FieldingOuts:outs,b.PA);
+                    r.RecordFielding(b.Position,b.Defense);
+                }
+            }
+            foreach(var game in season.Schedule.Where(x=>x.Played&&!x.Forfeit))
+            {
+                Add(game.Away.Id,game.AwayBatters,game.AwayPitchers);
+                Add(game.Home.Id,game.HomeBatters,game.HomePitchers);
+            }
+            return result;
+        }
+        public IReadOnlyDictionary<int,float> SeasonClubWars(LeagueSeason season,SeasonPlayerRecord record)
+        {
+            if(record==null||record.ClubSplits==null||record.ClubSplits.Count==0)return new Dictionary<int,float>();
+            float total=SeasonWar(season,record);
+            if(record.ClubSplits.Count==1)return new Dictionary<int,float>{{record.ClubSplits.Keys.First(),total}};
+            if(_multiWar.TryGetValue(record,out var cached))return cached;
+            var result=new Dictionary<int,float>();
+            var positions=Positions(season);
+            var model=Model(season);
+            float weightSum=0f;
+            var weights=new Dictionary<int,float>();
+            foreach(var pair in record.ClubSplits)
+            {
+                var split=pair.Value;
+                var part=new SeasonPlayerRecord{Player=record.Player,BattingGames=split.BattingGames,PitchingGames=split.PitchingGames};
+                part.Batting.Add(split.Batting);part.Pitching.Add(split.Pitching);
+                if(positions.TryGetValue((record.Player,pair.Key),out var field))
+                {
+                    foreach(var pos in field.PositionOuts)part.PositionOuts[pos.Key]=pos.Value;
+                    part.DhPA=field.DhPA;part.FieldingByPosition=field.FieldingByPosition;
+                }
+                result[pair.Key]=model.SplitWar(part,record);
+                float weight=split.Batting.PA+split.Pitching.Outs+part.PositionOuts.Values.Sum()/27f;
+                weights[pair.Key]=weight;weightSum+=weight;
+            }
+            // Legacy saves may lack some positional opportunities. Distribute
+            // only the unassigned residual (not the main WAR) by recorded work.
+            float residual=total-result.Values.Sum();
+            foreach(int id in result.Keys.ToList())
+                result[id]+=residual*(weightSum>0f?weights[id]/weightSum:1f/result.Count);
+            _multiWar.Add(record,result);
+            return result;
+        }
+        public float ClubSeasonWar(LeagueSeason season,SeasonPlayerRecord record,int clubId)
+            =>SeasonClubWars(season,record).TryGetValue(clubId,out var war)?war:0f;
+
+        public List<ClubCareerWar> ClubWars(PlayerData player)
+        {
+            if(_career.TryGetValue(player,out var cached))return cached;
+            var clubs=new Dictionary<int,ClubCareerWar>();
+            foreach(var season in _league.Seasons)
+            {
+                var record=season.Record(player);
+                if(record?.ClubSplits==null)continue;
+                foreach(var pair in SeasonClubWars(season,record))
+                {
+                    var split=record.ClubSplits[pair.Key];
+                    if(!clubs.TryGetValue(pair.Key,out var club))clubs.Add(pair.Key,club=new ClubCareerWar{ClubId=pair.Key});
+                    club.Seasons++;club.Games+=player.IsPitcher?split.PitchingGames:split.BattingGames;
+                    if(CareerData.JerseyMeaningful(split))club.MeaningfulSeasons++;
+                    club.War+=pair.Value;club.SeasonWars.Add(pair.Value);
+                }
+            }
+            cached=clubs.Values.OrderByDescending(x=>x.War).ThenByDescending(x=>x.MeaningfulSeasons)
+                .ThenByDescending(x=>x.Games).ThenBy(x=>x.ClubId).ToList();
+            _career[player]=cached;return cached;
+        }
+
+        public float TotalWar(PlayerData player)=>_league.Seasons.Sum(season=>SeasonWar(season,season.Record(player)));
+        public ClubCareerWar Representative(PlayerData player)=>ClubWars(player).FirstOrDefault();
+        public ClubCareerWar ForClub(PlayerData player,int clubId)=>ClubWars(player).FirstOrDefault(x=>x.ClubId==clubId);
+    }
+
+    public sealed class ClubHistorySummary
+    {
+        public int Wins,Losses,Ties,Championships,RunnersUp,Seasons,FirstYear;
+        public readonly List<int> TitleYears=new();
+        public float WinPct=>Wins+Losses==0?0f:(float)Wins/(Wins+Losses);
+        public static ClubHistorySummary Build(LeagueSimulation league,int clubId)
+        {
+            var h=new ClubHistorySummary();
+            foreach(var season in league.Seasons)
+            {
+                var standing=season.Standings.FirstOrDefault(x=>x.Club.Id==clubId);
+                if(standing==null)continue;
+                if(standing.Games>0){if(h.Seasons++==0)h.FirstYear=season.Year;}
+                h.Wins+=standing.Wins;h.Losses+=standing.Losses;h.Ties+=standing.Ties;
+                if(season.Postseason?.Complete!=true)continue;
+                if(season.Postseason.Champion?.Id==clubId){h.Championships++;h.TitleYears.Add(season.Year);}
+                if(season.Postseason.RunnerUp?.Id==clubId)h.RunnersUp++;
+            }
+            return h;
+        }
+    }
+
+    public sealed class JerseyReview
+    {
+        public CareerTotals Totals;
+        public int MeaningfulSeasons,ChampionshipSeasons,Awards,Number;
+        public bool Reliever,Traditional,Qualified;
+        public float War,PeakWar,WarPoints,PeakPoints,TenurePoints,VolumePoints,HonorPoints,Score;
+    }
+
     public sealed class CareerData
     {
         public readonly List<RetirementRecord> Retirements = new();
@@ -377,7 +530,8 @@ namespace BaseballDynasty
             return count;
         }
         public const int JerseyMinimumSeasons = 8;
-        public const string JerseyCriteria = "해당 구단 유효 8시즌 이상 + 타자 1,200안타 또는 200홈런 / 투수 100승, 180세이브, 200홀드, 세이브+홀드 250개 또는 1,100탈삼진 중 하나";
+        public const string JerseyCriteria = "은퇴 후 해당 구단 유효 8시즌 이상. 종합 70점 및 구단 WAR 20(불펜 12) 이상 또는 기존 누적 기록 기준 및 구단 WAR 15(불펜 9) 이상. 영구결번 기록은 유지.";
+        public const string JerseyScoreCriteria = "구단 통산 WAR 45점(타자·선발 35 / 불펜 22), 최고 5시즌 WAR 20점(22 / 13), 유효 시즌 15점(12시즌 만점), 누적 기록 10점, MVP·골든글러브·수비상·우승 시즌 10점. 유효 시즌: 250PA / 80IP / 30등판.";
         // At least a meaningful amount of regular-season work must have been played
         // FOR THIS CLUB; a single late-season appearance no longer earns a season.
         public static bool JerseyMeaningful(ClubSeasonSplit split) =>
@@ -402,39 +556,82 @@ namespace BaseballDynasty
                     t.Pitching.Saves + t.Pitching.Holds >= 250 || t.Pitching.K >= 1100
                 : t.Batting.H >= 1200 || t.Batting.HR >= 200;
         }
-        public static string JerseyProgress(LeagueSimulation league, PlayerData p, int clubId)
+        private static float JerseyFraction(float value,float target)=>Math.Max(0f,Math.Min(1f,value/target));
+        public static JerseyReview AssessJersey(CareerTotals totals,ClubCareerWar club,int honors,int championships)
         {
-            var totals = Totals(league, p, clubId);
-            string stats = p.IsPitcher
-                ? totals.Pitching.W + "/100승 · " + totals.Pitching.Saves + "/180SV · " +
-                    totals.Pitching.Holds + "/200HLD · SV+HLD " + (totals.Pitching.Holds + totals.Pitching.Saves) +
-                    "/250 · " + totals.Pitching.K + "/1,100K"
-                : totals.Batting.H + "/1,200안타 · " + totals.Batting.HR + "/200홈런";
-            return "구단 유효 시즌 " + JerseySeasons(league, p, clubId) + "/" + JerseyMinimumSeasons + " · " + stats;
+            var p=totals.Pitching;var b=totals.Batting;
+            var h=new JerseyReview{Totals=totals,MeaningfulSeasons=club?.MeaningfulSeasons??0,
+                War=club?.War??0f,PeakWar=club?.PeakWar??0f,Awards=honors,ChampionshipSeasons=championships,
+                Reliever=totals.Player.IsPitcher&&totals.PitchingGames>0&&p.Starts*2<totals.PitchingGames};
+            h.WarPoints=45f*JerseyFraction(h.War,h.Reliever?22f:35f);
+            h.PeakPoints=20f*JerseyFraction(h.PeakWar,h.Reliever?13f:22f);
+            h.TenurePoints=15f*JerseyFraction(h.MeaningfulSeasons,12);
+            float volume=totals.Player.IsPitcher
+                ? Math.Max(JerseyFraction(p.W,100),Math.Max(JerseyFraction(p.K,1100),Math.Max(JerseyFraction(p.Saves,180),Math.Max(JerseyFraction(p.Holds,200),JerseyFraction(p.Saves+p.Holds,250)))))
+                : Math.Max(JerseyFraction(b.H,1200),JerseyFraction(b.HR,200));
+            h.VolumePoints=10f*volume;
+            h.HonorPoints=Math.Min(10f,honors+championships*2f);
+            h.Score=(float)Math.Round(h.WarPoints+h.PeakPoints+h.TenurePoints+h.VolumePoints+h.HonorPoints,1,MidpointRounding.AwayFromZero);
+            h.Traditional=JerseyMerit(totals)&&h.War>=(h.Reliever?9f:15f);
+            h.Qualified=h.MeaningfulSeasons>=JerseyMinimumSeasons&&
+                (h.Traditional||h.Score>=70f&&h.War>=(h.Reliever?12f:20f));
+            return h;
         }
-        public string JerseyProblem(PlayerData p, int clubId, LeagueSimulation league, out int number)
+        public JerseyReview ReviewJersey(PlayerData p,int clubId,LeagueSimulation league,CareerWarContext context=null)
         {
-            number = 0;
-            var retired = Retirement(p);
-            if (retired == null) return "은퇴 선수만 지정할 수 있습니다.";
-            if (clubId < 0 || clubId >= league.Clubs.Count) return "구단 정보가 없습니다.";
-            if (JerseyHonors.Any(h => h.Player == p && h.ClubId == clubId)) return "이미 이 구단의 영구결번입니다.";
-            var totals = Totals(league, p, clubId);
-            if (totals.Seasons < JerseyMinimumSeasons) return "해당 구단 8시즌 기준 미달";
-            if (!JerseyMerit(totals)) return "해당 구단 통산 레전드 기록 기준 미달";
-            if (JerseySeasons(league, p, clubId) < JerseyMinimumSeasons) return "구단 유효 8시즌 기준 미달";
-            number = retired.LastClubId == clubId && retired.LastJerseyNumber > 0 ? retired.LastJerseyNumber : totals.LastJerseyNumber;
-            if (number < 1 || number > 99) return "이 구단에서 사용한 과거 등번호 기록이 없습니다.";
-            if (!league.Clubs[clubId].Roster.CanRetireNumber(number)) return "해당 등번호는 사용 중이거나 이미 영구결번입니다.";
+            context??=new CareerWarContext(league);
+            var totals=Totals(league,p,clubId);
+            int honors=0,championships=0;
+            var numbers=new List<(int Number,int Year,bool Meaningful)>();
+            foreach(var season in league.Seasons)
+            {
+                var record=season.Record(p);
+                if(record?.ClubSplits==null||!record.ClubSplits.TryGetValue(clubId,out var split))continue;
+                bool meaningful=JerseyMeaningful(split);
+                if(split.LastJerseyNumber>=1&&split.LastJerseyNumber<=99)numbers.Add((split.LastJerseyNumber,season.Year,meaningful));
+                if(meaningful&&season.Postseason?.Complete==true&&season.Postseason.Champion?.Id==clubId)championships++;
+                if(season.Awards?.Mvp?.Player==p&&season.Awards.Mvp.LastClubId==clubId)honors+=3;
+                if(season.Awards!=null)
+                    honors+=season.Awards.Awards.Count(a=>a.Category!=null&&(a.Category.StartsWith("골든글러브",StringComparison.Ordinal)||a.Category.StartsWith("수비상",StringComparison.Ordinal))&&a.Winners.Any(w=>w.Player==p&&w.LastClubId==clubId));
+            }
+            var review=AssessJersey(totals,context.ForClub(p,clubId),honors,championships);
+            review.Number=numbers.GroupBy(n=>n.Number).OrderByDescending(g=>g.Count(n=>n.Meaningful))
+                .ThenByDescending(g=>g.Count()).ThenByDescending(g=>g.Max(n=>n.Year)).ThenBy(g=>g.Key)
+                .Select(g=>g.Key).FirstOrDefault();
+            var retired=Retirement(p);
+            // Legacy seasons may not know the exact number. Never borrow it from another club.
+            if(review.Number==0&&retired?.LastClubId==clubId&&retired.LastJerseyNumber>=1&&retired.LastJerseyNumber<=99)
+                review.Number=retired.LastJerseyNumber;
+            return review;
+        }
+        public static string JerseyProgress(LeagueSimulation league,PlayerData p,int clubId)
+        {
+            // Kept for call sites that only need performance (not number ownership).
+            var totals=Totals(league,p,clubId);
+            var c=new CareerWarContext(league).ForClub(p,clubId);
+            return "구단 유효 시즌 "+(c?.MeaningfulSeasons??0)+"/"+JerseyMinimumSeasons+" · 구단 WAR "+(c?.War??0).ToString("0.0")+" · "+totals.Brief;
+        }
+        public string JerseyProblem(PlayerData p,int clubId,LeagueSimulation league,out int number,CareerWarContext context=null)
+        {
+            number=0;
+            if(Retirement(p)==null)return "은퇴 선수만 지정할 수 있습니다.";
+            if(clubId<0||clubId>=league.Clubs.Count)return "구단 정보가 없습니다.";
+            if(JerseyHonors.Any(h=>h.Player==p&&h.ClubId==clubId))return "이미 이 구단의 영구결번입니다.";
+            if(JerseySeasons(league,p,clubId)<JerseyMinimumSeasons)return "구단 유효 8시즌 기준 미달";
+            var review=ReviewJersey(p,clubId,league,context);
+            if(!review.Qualified)return "구단 WAR·공헌도 종합 기준 미달";
+            number=review.Number;
+            if(number<1||number>99)return "이 구단에서 사용한 과거 등번호 기록이 없습니다.";
+            if(!league.Clubs[clubId].Roster.CanRetireNumber(number))return "대표 등번호가 사용 중이거나 이미 영구결번입니다.";
             return null;
         }
-        public string HonorJersey(PlayerData p, int clubId, LeagueSimulation league, DateTime date)
+        public string HonorJersey(PlayerData p,int clubId,LeagueSimulation league,DateTime date,CareerWarContext context=null)
         {
-            string error = JerseyProblem(p, clubId, league, out int number);
-            if (error != null) return error;
-            if (!league.Clubs[clubId].Roster.ReserveRetiredNumber(number)) return "등번호 상태가 변경되었습니다.";
-            JerseyHonors.Add(new JerseyHonor { Player = p, ClubId = clubId, Number = number, Date = date });
-            if (ContractRules.Ambition(p)==PlayerAmbitionKind.RetiredNumber) { var ambition=ContractRules.EnsureAmbition(p); ambition.Achieved=true; ambition.Satisfaction=100f; ambition.LastReport="영구결번 목표 달성"; }
+            string error=JerseyProblem(p,clubId,league,out int number,context);
+            if(error!=null)return error;
+            if(!league.Clubs[clubId].Roster.ReserveRetiredNumber(number))return "등번호 상태가 변경되었습니다.";
+            JerseyHonors.Add(new JerseyHonor{Player=p,ClubId=clubId,Number=number,Date=date});
+            if(ContractRules.Ambition(p)==PlayerAmbitionKind.RetiredNumber){var ambition=ContractRules.EnsureAmbition(p);ambition.Achieved=true;ambition.Satisfaction=100f;ambition.LastReport="영구결번 목표 달성";}
             return null;
         }
 
@@ -467,11 +664,12 @@ namespace BaseballDynasty
             // Resolve actual year-end retirees before AI clubs may retire their jersey numbers.
             LegendSuccession.ResolveRetirements(session,date);
             int inducted = ReviewHallOfFame(league,date), jersey = 0;
+            var jerseyWar=new CareerWarContext(league);
             foreach (var entry in Retirements)
             {
                 // 상대 구단은 구단 성적 기준을 충족하는 선수의 번호를 자동으로 영구결번한다.
                 for (int id = 1; id < league.Clubs.Count; id++)
-                    if (HonorJersey(entry.Player, id, league, date) == null) jersey++;
+                    if (HonorJersey(entry.Player, id, league, date,jerseyWar) == null) jersey++;
             }
             session.Staff.SyncRetiredCandidates(this, date);
             var ownRetired = Retirements.Where(r => r.Date == date && (r.LastClubId == 0 || Totals(league, r.Player, 0).Played)).ToList();

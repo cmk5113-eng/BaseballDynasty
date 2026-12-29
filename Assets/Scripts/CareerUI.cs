@@ -13,6 +13,150 @@ namespace BaseballDynasty
         private bool _careerTableDescending = true;
         private int _hallReviewPage;
         private bool _hallOwnOnly;
+        private CareerWarContext _historyWar;
+        private LeagueSimulation _historyWarLeague;
+        private int _historyWarSeasons=-1,_historyWarGames=-1,_historyWarFuturesGames=-1,_historyWarFuturesSeasons=-1;
+        private int _clubHistoryId,_clubHistoryTab;
+
+        private CareerWarContext HistoryWar()
+        {
+            var league=_session.League;
+            if(_historyWar==null||_historyWarLeague!=league||_historyWarSeasons!=league.Seasons.Count||_historyWarFuturesSeasons!=league.Futures.Seasons.Count)
+            {
+                _historyWar=new CareerWarContext(league);_historyWarLeague=league;
+            }
+            else
+            {
+                if(_historyWarGames!=league.Current.GamesPlayed)_historyWar.InvalidateSeason(league.Current);
+                if(_historyWarFuturesGames!=league.Futures.Current.GamesPlayed)_historyWar.InvalidateSeason(league.Futures.Current);
+            }
+            _historyWarSeasons=league.Seasons.Count;_historyWarGames=league.Current.GamesPlayed;
+            _historyWarFuturesGames=league.Futures.Current.GamesPlayed;_historyWarFuturesSeasons=league.Futures.Seasons.Count;
+            return _historyWar;
+        }
+
+        private sealed class ClubLegacyEntry
+        {
+            public PlayerData Player;
+            public ClubCareerWar Performance;
+            public int Level;
+            public bool Current,Hall,Jersey;
+        }
+
+        private List<ClubLegacyEntry> ClubLegacyPlayers(int clubId)
+        {
+            var league=_session.League;var war=HistoryWar();var date=_session.Calendar.CurrentDate;
+            var current=new HashSet<PlayerData>(RosterManagement.Players(league.Clubs[clubId].Roster).Where(p=>TeamCulture.Member(p,date)));
+            var counts=new Dictionary<PlayerData,int>();
+            foreach(var season in league.Seasons)
+                foreach(var r in season.Players.Values)
+                    if(r.ClubSplits!=null&&r.ClubSplits.TryGetValue(clubId,out var split)&&CareerData.JerseyMeaningful(split))
+                        counts[r.Player]=counts.TryGetValue(r.Player,out int count)?count+1:1;
+            var jersey=new HashSet<PlayerData>(_session.Career.JerseyHonors.Where(h=>h.ClubId==clubId).Select(h=>h.Player));
+            var hall=new HashSet<PlayerData>(_session.Career.HallOfFame.Where(h=>war.Representative(h.Player)?.ClubId==clubId).Select(h=>h.Player));
+            var candidates=counts.Where(x=>x.Value>=5).Select(x=>x.Key)
+                .Concat(current.Where(p=>p.ClubIdentity?.ClubId==clubId&&TeamCulture.FranchiseLevel(p,date)>0))
+                .Concat(jersey).Concat(hall).Distinct();
+            var entries=new List<ClubLegacyEntry>();
+            foreach(var player in candidates)
+            {
+                var performance=war.ForClub(player,clubId);
+                int meaningful=performance?.MeaningfulSeasons??0;float value=performance?.War??0f;
+                var totals=CareerData.Totals(league,player,clubId);
+                bool relief=player.IsPitcher&&totals.PitchingGames>0&&totals.Pitching.Starts*2<totals.PitchingGames;
+                int level=current.Contains(player)&&player.ClubIdentity?.ClubId==clubId?TeamCulture.FranchiseLevel(player,date):0;
+                if(jersey.Contains(player)||hall.Contains(player)||meaningful>=8&&value>=(relief?18f:30f))level=2;
+                else if(meaningful>=5&&value>=(relief?8f:12f))level=Math.Max(level,1);
+                if(level>0)entries.Add(new ClubLegacyEntry{Player=player,Performance=performance,Level=level,Current=current.Contains(player),Hall=hall.Contains(player),Jersey=jersey.Contains(player)});
+            }
+            return entries.OrderByDescending(x=>x.Level).ThenByDescending(x=>x.Performance?.War??0f).ThenBy(x=>x.Player.Name).ToList();
+        }
+
+        private void OpenClubHistory(int clubId)
+        {
+            _clubHistoryId=clubId;_clubHistoryTab=0;ShowClubHistory();
+        }
+
+        private void ShowClubHistory()
+        {
+            var league=_session.League;int id=Mathf.Clamp(_clubHistoryId,0,league.Clubs.Count-1);
+            _clubHistoryId=id;var summary=ClubHistorySummary.Build(league,id);
+            var dialog=RosterDialog("ClubHistory",.065f,.05f);
+            TradeLabel(dialog.transform,CareerClub(id)+" · 구단 역사",38,_white,.035f,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"게임 내 정규시즌 누계 · 한국시리즈 우승 및 준우승",21,_muted,.035f,.85f,.965f,.91f);
+            for(int i=0;i<league.Clubs.Count;i++)
+            {
+                int selected=i;float x=.035f+i*.93f/league.Clubs.Count;
+                var b=RuntimeUI.Button(dialog.transform,CareerClub(i),i==id?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.77f),new Vector2(x+.93f/league.Clubs.Count-.006f,.84f),Vector2.zero,Vector2.zero,()=>{_clubHistoryId=selected;ShowClubHistory();});
+                var label=b.GetComponentInChildren<UnityEngine.UI.Text>();label.resizeTextForBestFit=true;label.resizeTextMinSize=14;label.resizeTextMaxSize=23;
+            }
+            AddMetricCard(dialog.transform,"통산 승-패-무",summary.Wins+"-"+summary.Losses+"-"+summary.Ties,
+                "승률 "+(summary.Wins+summary.Losses==0?"-":BaseballRate(summary.WinPct)),.035f,.625f,.335f,.765f);
+            AddMetricCard(dialog.transform,"한국시리즈 우승",summary.Championships+"회",
+                summary.TitleYears.Count==0?"우승 기록 없음":"최근 "+summary.TitleYears.Last()+"년",.35f,.625f,.55f,.765f);
+            AddMetricCard(dialog.transform,"한국시리즈 준우승",summary.RunnersUp+"회",
+                summary.Seasons+"시즌 경기 기록",.565f,.625f,.765f,.765f);
+            AddMetricCard(dialog.transform,"영구결번",_session.Career.JerseyHonors.Count(x=>x.ClubId==id)+"명",
+                "구단 역대 지정 선수",.78f,.625f,.965f,.765f);
+            string[] tabs={"레전드 / 프랜차이즈","시즌별 역사","영구결번"};
+            for(int i=0;i<tabs.Length;i++)
+            {
+                int tab=i;float x=.035f+i*.23f;
+                RuntimeUI.Button(dialog.transform,tabs[i],tab==_clubHistoryTab?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.55f),new Vector2(x+.215f,.61f),Vector2.zero,Vector2.zero,()=>{_clubHistoryTab=tab;ShowClubHistory();});
+            }
+            if(_clubHistoryTab==0)
+            {
+                var entries=ClubLegacyPlayers(id);
+                float[] bounds={0,.24f,.42f,.56f,.70f,.82f,1f};
+                var content=CareerTable(dialog.transform,new[]{"선수","구단 역사","상태","구단 WAR","유효 시즌","헌액 / 결번"},bounds,entries.Count,.535f);
+                for(int i=0;i<entries.Count;i++)
+                {
+                    var x=entries[i];var row=LeagueRow(content,i,x.Level==2,()=>ShowPlayerDetail(x.Player,RememberModalScroll(ShowClubHistory)));
+                    LeagueColumns(row.transform,new[]{x.Player.Name+" "+x.Player.PrimaryPosition,x.Level==2?"레전드":"프랜차이즈 스타",
+                        x.Player.Retired?"은퇴":x.Current?"현 소속":"타 구단 / 미소속",
+                        x.Performance==null?"-":x.Performance.War.ToString("0.0"),
+                        (x.Performance?.MeaningfulSeasons??0).ToString(),(x.Hall?"명전":"")+(x.Hall&&x.Jersey?" · ":"")+(x.Jersey?"결번":"")},bounds);
+                }
+                if(entries.Count==0)TradeLabel(content,"아직 구단을 대표할 레전드·프랜차이즈 스타가 없습니다.",23,_muted,.02f,.83f,.98f,.99f);
+                TradeLabel(dialog.transform,"레전드 "+entries.Count(x=>x.Level==2)+"명 / 스타 "+entries.Count(x=>x.Level==1)+"명",18,_muted,.74f,.55f,.965f,.61f);
+            }
+            else if(_clubHistoryTab==1)DrawSelectedClubSeasons(dialog.transform,id,.535f);
+            else
+            {
+                var list=_session.Career.JerseyHonors.Where(x=>x.ClubId==id).OrderBy(x=>x.Number).ToList();
+                float[] bounds={0,.15f,.47f,.66f,.83f,1f};
+                var content=CareerTable(dialog.transform,new[]{"등번호","선수","지정일","구단 WAR","상태"},bounds,list.Count,.535f);
+                var war=HistoryWar();
+                for(int i=0;i<list.Count;i++)
+                {
+                    var h=list[i];var row=LeagueRow(content,i,true,()=>ShowPlayerDetail(h.Player,RememberModalScroll(ShowClubHistory)));
+                    LeagueColumns(row.transform,new[]{"#"+h.Number,h.Player.Name,h.Date.ToString("yyyy.MM.dd"),(war.ForClub(h.Player,id)?.War??0f).ToString("0.0"),"영구결번"},bounds,false,_green);
+                }
+                if(list.Count==0)TradeLabel(content,"아직 지정된 영구결번이 없습니다.",23,_muted,.02f,.83f,.98f,.99f);
+            }
+            RuntimeUI.Button(dialog.transform,"리그 통산 기록 / 명전",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.30f,.09f),Vector2.zero,Vector2.zero,OpenCareerCenter);
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.09f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void DrawSelectedClubSeasons(Transform parent,int id,float top)
+        {
+            var seasons=_session.League.Seasons.AsEnumerable().Reverse().ToList();
+            string[] headers={"시즌","1군 순위","승-패-무","승률","한국시리즈","우승 구단"};
+            float[] bounds={0,.12f,.25f,.43f,.55f,.73f,1f};
+            var content=CareerTable(parent,headers,bounds,seasons.Count,top);
+            for(int i=0;i<seasons.Count;i++)
+            {
+                var season=seasons[i];var t=season.Standings[id];int rank=season.Ranked().FindIndex(x=>x.Club.Id==id)+1;
+                bool won=season.Postseason?.Complete==true&&season.Postseason.Champion?.Id==id;
+                bool runner=season.Postseason?.Complete==true&&season.Postseason.RunnerUp?.Id==id;
+                string status=won?"우승":runner?"준우승":season.Postseason?.Complete==true?(rank<=5?"PS 진출":"탈락"):t.Games==0?"개막 전":"진행 중";
+                var row=LeagueRow(content,i,won);
+                LeagueColumns(row.transform,new[]{season.Year.ToString(),t.Games==0?"-":rank+"위",WinLine(t),t.Games==0?"-":BaseballRate(t.WinPct),status,
+                    season.Postseason?.Complete==true?CareerClub(season.Postseason.Champion.Id):"-"},bounds,false,won?_green:_white);
+            }
+        }
 
         private void OpenCareerCenter()
         {
@@ -170,20 +314,23 @@ namespace BaseballDynasty
             var stats = _session.League.Seasons.SelectMany(s => s.Players.Keys).Distinct().Where(p => p.IsPitcher == pitching)
                 .Select(p => CareerData.Totals(_session.League, p, clubId)).Where(t => t.Played);
             if (_careerTableSort < 0 && _careerSort == 2) stats = pitching ? stats.Where(t => t.Pitching.Outs >= 900) : stats.Where(t => t.Batting.PA >= 500);
+            var recorded=stats.ToList();var warContext=HistoryWar();
+            var wars=recorded.ToDictionary(t=>t.Player,t=>clubId.HasValue?(warContext.ForClub(t.Player,clubId.Value)?.War??0f):warContext.TotalWar(t.Player));
             var ordered = pitching ?
-                (_careerSort == 2 ? stats.OrderBy(t => t.Pitching.ERA) : stats.OrderByDescending(t => _careerSort == 1 ? t.Pitching.Saves : t.Pitching.W)).ToList() :
-                stats.OrderByDescending(t => _careerSort == 2 ? t.Batting.OPS : _careerSort == 1 ? t.Batting.HR : t.Batting.H).ToList();
+                (_careerSort == 2 ? recorded.OrderBy(t => t.Pitching.ERA) : recorded.OrderByDescending(t => _careerSort == 1 ? t.Pitching.Saves : t.Pitching.W)).ToList() :
+                recorded.OrderByDescending(t => _careerSort == 2 ? t.Batting.OPS : _careerSort == 1 ? t.Batting.HR : t.Batting.H).ToList();
+            int warColumn=pitching?11:10;
             if (_careerTableSort > 0)
-                ordered = (_careerTableSort == 1 ? ByText(stats, t => t.Player.Name, _careerTableDescending)
-                    : ByNumber(stats, t => CareerSortValue(t, pitching, _careerTableSort), _careerTableDescending)).ToList();
-            string[] headers = pitching ? new[] { "#", "선수", "시즌", "G", "IP", "W", "L", "SV", "K", "ERA", "WHIP" } :
-                new[] { "#", "선수", "시즌", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
-            float[] bounds = pitching ? new[] { 0, .06f, .23f, .30f, .37f, .46f, .53f, .60f, .68f, .78f, .89f, 1f }
-                : new[] { 0, .06f, .24f, .31f, .39f, .50f, .60f, .70f, .80f, .90f, 1f };
+                ordered = (_careerTableSort == 1 ? ByText(recorded, t => t.Player.Name, _careerTableDescending)
+                    : ByNumber(recorded, t => _careerTableSort==warColumn?(double?)wars[t.Player]:CareerSortValue(t,pitching,_careerTableSort), _careerTableDescending)).ToList();
+            string[] headers = pitching ? new[] { "#", "선수", "시즌", "G", "IP", "W", "L", "SV", "K", "ERA", "WHIP","WAR" } :
+                new[] { "#", "선수", "시즌", "G", "PA", "H", "HR", "RBI", "AVG", "OPS","WAR" };
+            float[] bounds = pitching ? new[] { 0, .055f, .215f, .285f, .35f, .43f, .49f, .55f, .62f, .70f, .80f, .90f, 1f }
+                : new[] { 0, .055f, .225f, .29f, .36f, .46f, .55f, .64f, .73f, .815f, .90f, 1f };
             var content = CareerTable(parent, headers, bounds, ordered.Count, .69f, next =>
             {
                 if (next == 0) _careerTableSort = -1;
-                else ChangeSort(ref _careerTableSort, ref _careerTableDescending, next, next > 1 && !(pitching && next >= 9));
+                else ChangeSort(ref _careerTableSort, ref _careerTableDescending, next, next > 1 && !(pitching && (next == 9 || next == 10)));
                 ShowCareerCenter();
             }, _careerTableSort, _careerTableDescending);
             for (int i = 0; i < ordered.Count; i++)
@@ -193,9 +340,9 @@ namespace BaseballDynasty
                 var row = LeagueRow(content, i, _session.RosterManagement.Owns(p), () => ShowPlayerDetail(p, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, pitching ?
                     new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.PitchingGames.ToString(), a.IP, a.W.ToString(), a.L.ToString(),
-                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),wars[p].ToString("0.0") } :
                     new[] { (i + 1).ToString(), name, record.Seasons.ToString(), record.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
-                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
+                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS),wars[p].ToString("0.0") }, bounds);
             }
             if (ordered.Count == 0) TradeLabel(content, "해당하는 통산 기록이 없습니다.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
         }
@@ -235,7 +382,7 @@ namespace BaseballDynasty
         private void DrawJerseyHistory(Transform parent)
         {
             CareerScope(parent);
-            TradeLabel(parent, "은퇴 선수 상세에서 지정 · 해당 구단 유효 8시즌 및 레전드 통산 기록 기준", 20, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
+            TradeLabel(parent, "은퇴 선수 상세에서 지정 · 8유효 시즌 + 구단 WAR·공헌도 심사", 20, _muted, 0.21f, 0.70f, 0.965f, 0.755f);
             var list = _session.Career.JerseyHonors.Where(h => !_careerOwnOnly || h.ClubId == 0).OrderBy(h => h.ClubId).ThenBy(h => h.Number).ToList();
             float[] bounds = { 0,.12f,.35f,.58f,.78f,1f };
             var content = CareerTable(parent, new[] { "번호", "구단", "선수", "지정일", "상태" }, bounds, list.Count);
@@ -262,20 +409,22 @@ namespace BaseballDynasty
                 DrawHallReviewCandidates(parent);
                 return;
             }
-            TradeLabel(parent,"현역·은퇴 선수 정규시즌 기록 심사",20,_muted,.52f,.70f,.965f,.755f);
+            TradeLabel(parent,"대표 구단: 통산 구단별 WAR 최고",20,_muted,.52f,.70f,.965f,.755f);
             var list = _session.Career.HallOfFame.OrderByDescending(h => h.Date).ThenBy(h => h.Player.Name).ToList();
-            float[] bounds = { 0,.14f,.31f,.42f,.77f,.87f,1f };
-            var content = CareerTable(parent, new[] { "헌액일", "선수", "헌액 구분", "헌액 업적", "시즌", "최근 구단" }, bounds, list.Count);
+            float[] bounds = { 0,.12f,.28f,.39f,.68f,.77f,1f };
+            var content = CareerTable(parent, new[] { "헌액일", "선수", "헌액 구분", "헌액 업적", "시즌", "대표 구단 / WAR" }, bounds, list.Count);
+            var war=HistoryWar();
             for (int i = 0; i < list.Count; i++)
             {
-                var h = list[i]; var r = _session.Career.Retirement(h.Player);
+                var h = list[i];
                 var totals=CareerData.Totals(_session.League,h.Player);
-                int clubId=r?.LastClubId??totals.LastClubId;
+                var representative=war.Representative(h.Player);
+                int clubId=representative?.ClubId??-1;
                 var row = LeagueRow(content, i, clubId==0, () => ShowHallReviewDetail(h.Player, RememberModalScroll(ShowCareerCenter)));
                 LeagueColumns(row.transform, new[] { h.Date.ToString("yyyy.MM.dd"), h.Player.Name + " " + h.Player.PrimaryPosition,
                     h.WhileActive?"현역 헌액":"은퇴 헌액",
                     h.WhileActive?h.Achievement.Substring(HallInduction.ActivePrefix.Length):h.Achievement,
-                    totals.Seasons + "시즌", CareerClub(clubId) }, bounds, false, _green);
+                    totals.Seasons + "시즌", representative==null?"기록 없음":CareerClub(clubId)+" "+representative.War.ToString("0.0") }, bounds, false, _green);
             }
             if (list.Count == 0) TradeLabel(content,"헌액된 선수가 없습니다. 심사 현황에서 현역·은퇴 선수의 평가를 확인하세요.",23,_muted,.02f,.77f,.98f,.99f);
         }
@@ -359,7 +508,9 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform,"전성기 WAR",h.PeakWar.ToString("0.00"),"최고 5시즌 · "+h.PeakPoints.ToString("0.0")+" / 30점",.27f,.69f,.49f,.83f);
             AddMetricCard(dialog.transform,"누적 / 수상",(h.VolumePoints+h.AwardPoints).ToString("0.0"),"누적 "+h.VolumePoints.ToString("0.0")+" / 20 · 수상 "+h.AwardPoints.ToString("0.0")+" / 10",.505f,.69f,.725f,.83f);
             AddMetricCard(dialog.transform,"종합 평가",h.Score.ToString("0.0")+"점","75점 기준 · "+h.MeaningfulSeasons+" 유효 시즌",.74f,.69f,.965f,.83f);
-            string body="정규시즌 "+h.Total.Seasons+"시즌 (유효 "+h.MeaningfulSeasons+"시즌) · "+h.Total.Brief+
+            var representative=HistoryWar().Representative(player);
+            string body="대표 구단: "+(representative==null?"기록 없음":CareerClub(representative.ClubId)+" · 구단 WAR "+representative.War.ToString("0.0"))+"\n"+
+                "정규시즌 "+h.Total.Seasons+"시즌 (유효 "+h.MeaningfulSeasons+"시즌) · "+h.Total.Brief+
                 "\nMVP "+h.Total.MvpAwards+"회 · 골든글러브 "+h.GoldGloves+"회 · 수비상 "+h.DefenseAwards+"회 · 개인 타이틀 "+h.StatTitles+"회"+
                 "\n\n성적 평가: "+h.Verdict+(h.Achievement==null?"":"\n충족 경로: "+h.Achievement)+
                 (inducted==null?"":"\n역사적 헌액 기록: "+inducted.Date.ToString("yyyy.MM.dd")+" · "+inducted.Achievement)+
@@ -382,7 +533,8 @@ namespace BaseballDynasty
             var overseas = _session.Overseas.Active(player);
             bool away = overseas?.Away == true;
             var careerSeasons = (futures ? league.Futures.Seasons : league.Seasons).Where(x => x.Record(player) != null);
-            float careerWar = careerSeasons.Sum(x => new LeagueWarModel(x).War(x.Record(player)));
+            var warContext=HistoryWar();
+            float careerWar=careerSeasons.Sum(x=>warContext.SeasonWar(x,x.Record(player)));
             var dialog = RosterDialog("PlayerCareer", 0.08f, 0.06f);
             if (_session.RosterManagement.Owns(player)) RecordTutorial(TutorialAction.Career);
             TradeLabel(dialog.transform, player.Name + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + (futures ? " · 일반 2군 ~WAR " : " · 통산 ~WAR ") + careerWar.ToString("0.00") +
@@ -418,17 +570,17 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "최근 경기", _panel2, _white,
                 new Vector2(.77f, .63f), new Vector2(.965f, .685f), Vector2.zero, Vector2.zero,
                 () => ShowRecentPlayerGames(player, futures ? 2 : 0, RememberModalScroll(() => ShowCareerPlayer(player, futures, returnToList))));
-            var rows = new List<(int Year, int Age, ClubSeasonSplit Split)>();
+            var rows = new List<(int Year, int Age, ClubSeasonSplit Split, float? War)>();
             foreach (var season in (futures ? league.Futures.Seasons : league.Seasons).AsEnumerable().Reverse())
             {
                 foreach (var row in CareerData.SeasonRecords(season, player, futures)
-                    .SelectMany(r => r.ClubSplits.Values.Select(split => (Age: r.FirstAge, Split: split)))
+                    .SelectMany(r => r.ClubSplits.Values.Select(split => (Age:r.FirstAge,Split:split,War:split.ClubId==FuturesLeague.SangmuClubId?(float?)null:warContext.ClubSeasonWar(season,r,split.ClubId))))
                     .OrderByDescending(x => x.Split.LastGameDate))
-                    rows.Add((season.Year, row.Age, row.Split));
+                    rows.Add((season.Year,row.Age,row.Split,row.War));
             }
-            string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP" } :
-                new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS" };
-            float[] bounds = { 0,.10f,.18f,.36f,.43f,.53f,.63f,.70f,.80f,.90f,1f };
+            string[] headers = player.IsPitcher ? new[] { "시즌", "나이", "구단", "G", "IP", "W-L", "SV", "K", "ERA", "WHIP","WAR" } :
+                new[] { "시즌", "나이", "구단", "G", "PA", "H", "HR", "RBI", "AVG", "OPS","WAR" };
+            float[] bounds = { 0,.085f,.15f,.31f,.38f,.47f,.56f,.63f,.72f,.81f,.90f,1f };
             var content = CareerTable(dialog.transform, headers, bounds, rows.Count + (totals.Played ? 1 : 0), 0.62f);
             for (int i = 0; i < rows.Count; i++)
             {
@@ -436,9 +588,9 @@ namespace BaseballDynasty
                 var row = LeagueRow(content, i, v.Split.ClubId == 0);
                 LeagueColumns(row.transform, player.IsPitcher ?
                     new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
-                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),v.War?.ToString("0.00")??"-" } :
                     new[] { v.Year.ToString(), v.Age + "세", CareerClub(v.Split.ClubId), v.Split.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
-                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS) }, bounds);
+                        b.HR.ToString(), b.RBI.ToString(), BaseballRate(b.AVG), BaseballRate(b.OPS),v.War?.ToString("0.00")??"-" }, bounds);
             }
             // Keep the footer in the same scroll area so even long careers can
             // reach the final row. Use season totals, not averages of split rates.
@@ -448,40 +600,75 @@ namespace BaseballDynasty
                 var row = LeagueRow(content, rows.Count, false);
                 LeagueColumns(row.transform, player.IsPitcher ?
                     new[] { "통산", totals.Seasons + "시즌", "전체 구단", totals.PitchingGames.ToString(), a.IP, a.W + "-" + a.L,
-                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00") } :
-                    new[] { "통산", totals.Seasons + "시즌", "전체 구단", totals.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
+                        a.Saves.ToString(), a.K.ToString(), a.Outs == 0 ? "-" : a.ERA.ToString("0.00"), a.Outs == 0 ? "-" : a.WHIP.ToString("0.00"),careerWar.ToString("0.00") } :
+                    new[] { "통산", totals.Seasons + "시즌", futures?"일반 WAR만":"전체 구단", totals.BattingGames.ToString(), b.PA.ToString(), b.H.ToString(),
                         b.HR.ToString(), b.RBI.ToString(), b.AB == 0 ? "-" : BaseballRate(b.AVG),
-                        b.PA == 0 ? "-" : BaseballRate(b.OPS) }, bounds, false, _green);
+                        b.PA == 0 ? "-" : BaseballRate(b.OPS),careerWar.ToString("0.00") }, bounds, false, _green);
             }
             else if (rows.Count == 0) TradeLabel(content, "아직 집계된 경기 기록이 없습니다.", 23, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
-            if (retired != null)
+            if(!futures)
             {
-                string error = _session.Career.JerseyProblem(player, 0, league, out int number);
-                RuntimeUI.Button(dialog.transform, error == null ? "#" + number + " 영구결번" : "결번 기준 확인", _session.ClubColor, _white,
-                    new Vector2(0.035f, 0.025f), new Vector2(0.22f, 0.09f), Vector2.zero, Vector2.zero,
-                    () =>
-                    {
-                        if (error != null)
-                        {
-                            ShowModal("영구결번 심사", error + "\n\n" + CareerData.JerseyProgress(league, player, 0) +
-                                "\n\n" + CareerData.JerseyCriteria + "\n유효 시즌: 타자 250타석, 투수 80이닝 또는 30경기 이상. 지정은 은퇴 후 가능합니다.", "확인");
-                            return;
-                        }
-                        ShowConfirmModal("영구결번 지정", player.Name + "의 #" + number + "를 영구결번으로 지정합니다. 이후 새 선수에게 배정되지 않습니다.", "지정", () =>
-                        {
-                            string failure = _session.Career.HonorJersey(player, 0, league, _session.Calendar.CurrentDate);
-                            ShowCareerPlayer(player, futures, returnToList);
-                            ShowModal(failure == null ? "영구결번 지정 완료" : "지정 불가", failure ?? player.Name + "의 등번호 #" + number + " 지정 완료", "확인");
-                        });
-                    });
-                TradeLabel(dialog.transform, error ?? "우리 구단 통산 기준 충족", 18, _muted, 0.23f, 0.025f, 0.60f, 0.09f);
+                RuntimeUI.Button(dialog.transform,"구단별 WAR",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.215f,.09f),
+                    Vector2.zero,Vector2.zero,()=>ShowPlayerClubWars(player,RememberModalScroll(()=>ShowCareerPlayer(player,false,returnToList))));
+                RuntimeUI.Button(dialog.transform,"영구결번 심사",_panel2,_white,new Vector2(.23f,.025f),new Vector2(.43f,.09f),
+                    Vector2.zero,Vector2.zero,()=>ShowJerseyReview(player,0,RememberModalScroll(()=>ShowCareerPlayer(player,false,returnToList))));
             }
             RuntimeUI.Button(dialog.transform, returnToList == null ? "역사 메뉴" : "목록으로", _panel2, _white,
                 new Vector2(0.62f, 0.025f), new Vector2(0.785f, 0.09f), Vector2.zero, Vector2.zero, returnToList ?? (Action)ShowCareerCenter);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.80f, 0.025f), new Vector2(0.965f, 0.09f), Vector2.zero, Vector2.zero, returnToList ?? (Action)CloseModal);
         }
+
+        private void ShowPlayerClubWars(PlayerData player,Action back)
+        {
+            var dialog=RosterDialog("PlayerClubWars",.15f,.10f);
+            var context=HistoryWar();var list=context.ClubWars(player);
+            TradeLabel(dialog.transform,player.Name+" · 구단별 통산 WAR",36,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"정규시즌 구단별 실적 · 가장 높은 WAR 구단이 명예의 전당 대표 소속",22,_muted,.035f,.81f,.965f,.90f);
+            float[] bounds={0,.31f,.48f,.65f,.82f,1f};
+            var content=CareerTable(dialog.transform,new[]{"구단","시즌","통산 WAR","최고 5시즌","경기"},bounds,list.Count,.795f);
+            for(int i=0;i<list.Count;i++)
+            {
+                var x=list[i];var row=LeagueRow(content,i,i==0);
+                LeagueColumns(row.transform,new[]{CareerClub(x.ClubId)+(i==0?" · 대표":""),x.Seasons.ToString(),x.War.ToString("0.00"),x.PeakWar.ToString("0.00"),x.Games.ToString()},bounds);
+            }
+            if(list.Count==0)TradeLabel(content,"구단별 경기 기록이 없습니다.",24,_muted,.02f,.83f,.98f,.99f);
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.09f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
+        }
+
+        private void ShowJerseyReview(PlayerData player,int clubId,Action back)
+        {
+            var league=_session.League;var career=_session.Career;var context=HistoryWar();
+            var h=career.ReviewJersey(player,clubId,league,context);
+            string error=career.JerseyProblem(player,clubId,league,out int number,context);
+            var dialog=RosterDialog("JerseyReview",.10f,.07f);
+            TradeLabel(dialog.transform,player.Name+" · 영구결번 심사",36,_white,.035f,.91f,.965f,.98f,true);
+            for(int i=0;i<league.Clubs.Count;i++)
+            {
+                int chosen=i;float x=.035f+i*.93f/league.Clubs.Count;
+                var b=RuntimeUI.Button(dialog.transform,CareerClub(i),clubId==i?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.825f),new Vector2(x+.93f/league.Clubs.Count-.006f,.90f),Vector2.zero,Vector2.zero,()=>ShowJerseyReview(player,chosen,back));
+                var text=b.GetComponentInChildren<UnityEngine.UI.Text>();text.resizeTextForBestFit=true;text.resizeTextMinSize=14;text.resizeTextMaxSize=22;
+            }
+            AddMetricCard(dialog.transform,"구단 WAR",h.War.ToString("0.0"),h.WarPoints.ToString("0.0")+" / 45점",.035f,.68f,.255f,.81f);
+            AddMetricCard(dialog.transform,"최고 5시즌",h.PeakWar.ToString("0.0"),h.PeakPoints.ToString("0.0")+" / 20점",.27f,.68f,.49f,.81f);
+            AddMetricCard(dialog.transform,"유효 시즌",h.MeaningfulSeasons+"/8",h.TenurePoints.ToString("0.0")+" / 15점",.505f,.68f,.725f,.81f);
+            AddMetricCard(dialog.transform,"종합 점수",h.Score.ToString("0.0")+"점",h.Qualified?"성적 기준 충족":"70점 및 대체 기준",.74f,.68f,.965f,.81f);
+            string status=career.JerseyHonors.Any(x=>x.Player==player&&x.ClubId==clubId)?"영구결번 지정 완료":error??(clubId==0?"지정 가능":"AI 구단 시즌 결산에서 지정 가능");
+            string body="심사 결과: "+status+"\n대표 등번호: "+(h.Number==0?"기록 없음":"#"+h.Number)+" (시즌별 마지막 등번호 중 유효 시즌 최다 기록)"+
+                "\n"+h.Totals.Brief+"\n누적 기록 "+h.VolumePoints.ToString("0.0")+"/10점 · 수상·우승 "+h.HonorPoints.ToString("0.0")+"/10점 · 우승 기여 시즌 "+h.ChampionshipSeasons+
+                "\n\n"+CareerData.JerseyCriteria+"\n"+CareerData.JerseyScoreCriteria+
+                "\n기존 누적 기록: 타자 1,200안타 또는 200홈런, 투수 100승 / 180SV / 200HLD / SV+HLD 250 / 1,100K 중 하나.";
+            var content=RuntimeUI.ScrollArea(dialog.transform,"JerseyReviewBody",new Vector2(.035f,.13f),new Vector2(.965f,.66f),Vector2.zero,Vector2.zero,Mathf.Max(400f,body.Split('\n').Sum(x=>Mathf.Max(1,Mathf.CeilToInt(x.Length/48f)))*32f));
+            RuntimeUI.Label(content,body,23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
+            if(clubId==0&&error==null)
+                RuntimeUI.Button(dialog.transform,"#"+number+" 영구결번 지정",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.31f,.095f),Vector2.zero,Vector2.zero,()=>
+                    ShowConfirmModal("영구결번 지정",player.Name+"의 #"+number+"를 영구결번합니다.","지정",()=>{
+                        string failure=career.HonorJersey(player,clubId,league,_session.Calendar.CurrentDate,HistoryWar());
+                        string saved=failure==null?AutoSaveReport():"";
+                        ShowModal(failure==null?"영구결번 지정 완료":"지정 불가",(failure??player.Name+" #"+number+" 영구결번")+saved,"확인","심사로 돌아가기",()=>ShowJerseyReview(player,clubId,back));
+                    }));
+            RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
+        }
     }
 }
-
-

@@ -201,7 +201,7 @@ namespace BaseballDynasty
                     t.Ties.ToString(), t.Games == 0 ? "-" : BaseballRate(t.WinPct),
                     season.GamesPlayed == 0 ? "-" : season.GamesBehind(t).ToString("0.0"),
                     t.Runs.ToString(), t.RunsAllowed.ToString(), t.RunDiff.ToString("+#;-#;0") };
-                var row = LeagueRow(content, i, t.Club.Id == 0);
+                var row = LeagueRow(content, i, t.Club.Id == 0,()=>OpenClubHistory(t.Club.Id));
                 LeagueColumns(row.transform, vals, bounds, false, season.Complete && (season.IsFutures ? rankIndex % 5 == 0 : rankIndex < 5) ? _green : _white);
             }
         }
