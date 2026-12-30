@@ -105,10 +105,11 @@ namespace BaseballDynasty
         private float MedicalLevel(int clubId, DateTime day) => 1f + (_facilities?.EffectiveLevelBonus(FacilityKind.Medical, day, clubId) ?? 0f);
         private float Rate(InjuryEpisode item, int clubId, DateTime day)
         {
+            var support=_facilities?.SupportAt(day,clubId)??default;
             float plan = item.Plan == RehabPlan.Protection ? 0.88f : item.Plan == RehabPlan.Intensive ? 1.16f : 1f;
             return Clamp((0.80f + item.Player.Recovery * 0.0025f + (MedicalRating(clubId) - 50f) * 0.0035f
                 + (MedicalLevel(clubId, day) - 1) * 0.065f) * plan *
-                PlayerAging.RehabRateMultiplier(item.Player, PlayerAging.Burden(item.Player, this, day)), 0.65f, 1.65f);
+                PlayerAging.RehabRateMultiplier(item.Player, PlayerAging.Burden(item.Player, this, day)) * (1f+support.RehabSpeed), 0.65f, 1.65f+Math.Min(.15f,support.RehabSpeed));
         }
         private void UpdateEstimate(InjuryEpisode item, int clubId, DateTime day)
         {
@@ -166,7 +167,9 @@ namespace BaseballDynasty
         private float Risk(PlayerData p, int clubId, DateTime day, float baseline)
         {
             float medical = Clamp(1.04f - (MedicalRating(clubId) - 45f) * .003f - (MedicalLevel(clubId, day) - 1) * .045f, .65f, 1.1f);
-            return Clamp(baseline * PhysicalRiskMultiplier(p) * medical * RecentReturnRisk(p, day) *
+            var support=_facilities?.SupportAt(day,clubId)??default;
+            float recent=1f+(RecentReturnRisk(p,day)-1f)*(1f-support.RecurrenceReduction);
+            return Clamp(baseline * PhysicalRiskMultiplier(p) * medical * (1f-support.InjuryReduction) * recent *
                 PlayerAging.InjuryRiskMultiplier(PlayerAging.Burden(p, this, day)) * PlayerSkillRules.InjuryMultiplier(p), 0f, .055f);
         }
 
@@ -177,7 +180,8 @@ namespace BaseballDynasty
             if (_random.NextDouble() >= Risk(player, club.Id, day, baseline)) return null;
             var previous = LastAt(player, day);
             bool recent = previous != null && previous.ActualReturn.HasValue && (day - previous.ActualReturn.Value).Days < 60;
-            bool recurrence = recent && _random.NextDouble() < (previous.Plan == RehabPlan.Intensive ? 0.56 : previous.Plan == RehabPlan.Protection ? 0.18 : 0.34);
+            float recurrenceReduction=_facilities?.SupportAt(day,club.Id).RecurrenceReduction??0f;
+            bool recurrence = recent && _random.NextDouble() < (previous.Plan == RehabPlan.Intensive ? 0.56f : previous.Plan == RehabPlan.Protection ? 0.18f : 0.34f)*(1f-recurrenceReduction);
             string[] diagnoses = player.IsPitcher
                 ? new[] { "어깨 부상", "팔꿈치 부상", "허리 부상", "손가락 부상", "허벅지 부상" }
                 : new[] { "허벅지 부상", "손목 부상", "발목 부상", "어깨 부상", "허리 부상", "무릎 부상" };
@@ -252,7 +256,7 @@ namespace BaseballDynasty
                 float policyLoad = club.Id == 0 && _roster.Policy == DevelopmentPolicy.Recovery ? 0.75f :
                     club.Id == 0 && _roster.Policy == DevelopmentPolicy.Youth ? 1.08f : 1f;
                 bool rosterChanged = false;
-                float recoveryFacility=(MedicalLevel(club.Id,day)-1)*.025f;
+                float recoveryFacility=(MedicalLevel(club.Id,day)-1)*.025f+(_facilities?.SupportAt(day,club.Id).DailyRecovery??0f);
                 foreach (var player in players)
                 {
                     if (MilitaryRules.IsServing(player, day)) continue;

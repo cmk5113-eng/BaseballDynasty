@@ -44,7 +44,7 @@ namespace BaseballDynasty
                 _salaryRows = Open(folder, "balance_salary.csv",
                     "year,group,players_with_rate,mean_rate_eok,median_rate_eok,p90_rate_eok,p99_rate_eok,max_rate_eok,total_paid_eok,consecutive_rate_count,median_change_pct,p90_change_pct,raises_over_50_pct,cuts_over_20_pct,salary_war_sample,salary_war_pearson,prior_war_raise_sample,prior_war_raise_pearson,base_year_median_rate_eok,major_regular_count,major_regular_base_year_median_eok,farm_regular_count,farm_regular_base_year_median_eok,other_count,other_base_year_median_eok,domestic_minimum_rate_share");
                 _clubRows = Open(folder, "balance_clubs.csv",
-                    "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok,cap_floor_distribution_eok,fans,popularity,loyalty,owner_trust,core_fans,regular_fans,light_fans,home_attendance,home_occupancy,stadium_seats,mean_facility_level,mean_facility_condition,facility_capital_eok,venue_revenue_eok,venue_service_expense_eok,venue_amenity_level_sum,memorial_count");
+                    "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok,cap_floor_distribution_eok,fans,popularity,loyalty,owner_trust,core_fans,regular_fans,light_fans,home_attendance,home_occupancy,stadium_seats,mean_facility_level,mean_facility_condition,facility_capital_eok,venue_revenue_eok,venue_service_expense_eok,venue_amenity_level_sum,memorial_count,theme_park_revenue_eok,mall_revenue_eok,hotel_revenue_eok,resort_revenue_eok,amenity_installed_count,facility_injury_risk_reduction,facility_rehab_bonus,facility_farm_growth,facility_mentor_speed,facility_discipline_reduction,facility_analytics_prep");
                 _rosterRows = Open(folder, "balance_rosters.csv",
                     "date,club_id,club_name,first_total,second_total,first_hitters,first_pitchers,second_hitters,second_pitchers,first_eligible_hitters,first_eligible_pitchers,second_eligible_hitters,second_eligible_pitchers,contracted,unsigned,injured,military,suspended,foreign,mean_age,annual_payroll_eok,cap_base_eok,cap_with_options_eok,cap_lower_eok,cap_upper_eok,cash_eok,ai_payroll_budget_eok,own_operating_budget_eok");
                 _forfeits = Open(folder, "balance_forfeits.csv",
@@ -340,6 +340,7 @@ namespace BaseballDynasty
                 float capital = own ? facilities.YearCapitalSpent(year) :
                     facilities.Management.Rivals.FirstOrDefault(x=>x.ClubId==club.Id)?.Projects.Where(p=>p.Start.Year==year).Sum(p=>p.CostEok) ?? 0f;
                 if(!own)capital+=facilities.StadiumBusiness.CapitalSpent(year,clubId:club.Id);
+                var support=facilities.SupportAt(date,club.Id);
                 Row(_clubRows, year, date, club.Id, club.Name(s.ClubName), st.Wins, st.Losses, st.Ties, st.Runs, st.RunsAllowed,
                     ranks.FindIndex(x => x.Club.Id == club.Id) + 1, regular.Postseason?.Champion?.Id == club.Id, regular.Postseason?.RunnerUp?.Id == club.Id,
                     Failures(year, club.Id, "regular"), Failures(year, club.Id, "futures"), Failures(year, club.Id, "postseason"),
@@ -357,7 +358,10 @@ namespace BaseballDynasty
                     facilities.Definitions.Average(d=>facilities.ConditionAt(d.Kind,date,club.Id)),capital,
                     attendance.VenueRevenueEok,attendance.VenueServiceExpenseEok,
                     StadiumBusinessData.Definitions.Sum(d=>facilities.StadiumBusiness.LevelAt(d.Kind,date,club.Id)),
-                    facilities.StadiumBusiness.MemorialCount(club.Id));
+                    facilities.StadiumBusiness.MemorialCount(club.Id),
+                    attendance.VenueThemeParkEok,attendance.VenueMallEok,attendance.VenueHotelEok,attendance.VenueResortEok,
+                    StadiumBusinessData.Definitions.Count(d=>facilities.StadiumBusiness.LevelAt(d.Kind,date,club.Id)>0),
+                    support.InjuryReduction,support.RehabSpeed,support.FarmGrowth,support.MentorSpeed,support.DisciplineReduction,support.Preparation);
                 _floorDistributions.Remove((year, club.Id));
             }
         }

@@ -490,7 +490,7 @@ namespace BaseballDynasty
                         ? session.Facilities.StadiumBusiness.InvestRival(team,date,previous) : null;
                     if(amenity!=null)
                     {
-                        Record(date,team.Id,"구장 사업시설 투자",StadiumBusinessData.Definition(amenity.Kind).Name+
+                        Record(date,team.Id,"부대시설 투자",StadiumBusinessData.Definition(amenity.Kind).Name+
                             " Lv."+amenity.TargetLevel+" · "+amenity.CostEok.ToString("0.0")+"억");
                         continue;
                     }

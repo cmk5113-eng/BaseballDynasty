@@ -392,6 +392,9 @@ namespace BaseballDynasty
             if(total<=0) return;
             int pick=rng.Next(total); var chosen=options[0];
             foreach(var option in options) { if(pick<option.Weight){chosen=option;break;}pick-=option.Weight; }
+            // Prevention reduces this club's absolute event chance, not by diverting cases to other clubs.
+            float prevention=s.Facilities.SupportAt(date,chosen.Club.Id).DisciplineReduction;
+            if(prevention>0f&&rng.Next(1000)<prevention*1000f)return;
             int type=rng.Next(100);
             var kind=type<3?PlayerLifeEventKind.MatchFixing:type<12?PlayerLifeEventKind.Drugs:
                 type<28?PlayerLifeEventKind.Doping:type<55?PlayerLifeEventKind.Gambling:PlayerLifeEventKind.DrunkDriving;

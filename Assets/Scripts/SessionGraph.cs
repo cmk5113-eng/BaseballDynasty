@@ -51,6 +51,9 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (type == typeof(StadiumBusinessData) && field.Name == "_supportCache") return false;
+            if (version < 58 && (type == typeof(BusinessMonth) || type == typeof(MonthlyFinanceReport)) &&
+                (field.Name == "VenueThemeParkEok" || field.Name == "VenueMallEok" || field.Name == "VenueHotelEok" || field.Name == "VenueResortEok")) return false;
             if (version < 57 && ((type == typeof(FacilityManagement) && field.Name == nameof(FacilityManagement.StadiumBusiness)) ||
                 ((type == typeof(BusinessMonth) || type == typeof(MatchBusinessRecord) || type == typeof(MonthlyFinanceReport)) && field.Name.StartsWith("Venue", StringComparison.Ordinal)))) return false;
             if (version < 56 && ((type == typeof(FacilityData) && field.Name == nameof(FacilityData.Management)) ||

@@ -76,7 +76,7 @@ public static class BaseballDynastyVenueSmokeTest
         Check(f.RivalPeriodMaintenance(team.Id,ai.Finish.Year,ai.Finish.Month)>0f,"AI maintenance without main facility plan");
 
         var copy=GameSaveStore.Decode(GameSaveStore.Encode(s));
-        Check(copy.Facilities.StadiumBusiness.Projects(0).Count()==2&&copy.Facilities.StadiumBusiness.Projects(team.Id).Count()==1,"v57 project save round trip");
+        Check(copy.Facilities.StadiumBusiness.Projects(0).Count()==2&&copy.Facilities.StadiumBusiness.Projects(team.Id).Count()==1,"project save round trip");
         var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV56ForTest(s),56);
         Check(legacy.Facilities.StadiumBusiness.Portfolios.Count==0&&legacy.Facilities.StadiumBusiness.Memorials.Count==0,"v56 migration");
 
@@ -126,6 +126,92 @@ public static class BaseballDynastyVenueSmokeTest
             ReferenceEquals(restored.Facilities.StadiumBusiness.Memorials[0].Player,restored.Career.Retirements.Last().Player),"preserve memorial player identity");
     }
 
+    private static void VerifyEightLevels()
+    {
+        var s=new GameSession();var f=s.Facilities;var date=s.Calendar.CurrentDate;
+        s.Finance.CashEok=50000f;float cash=s.Finance.CashEok;
+        Check(FacilityData.MaxLevel==8,"eight main facility levels");
+        foreach(var d in f.Definitions)
+        {
+            Check(d.Costs.Length==7&&d.Days.Length==7&&d.Maintenance.Length==8,"catalog array dimensions");
+            for(int i=1;i<d.Costs.Length;i++)
+                Check(Math.Abs(d.Costs[i]/d.Costs[i-1]-FacilityData.UpgradeCostGrowth)<.03f&&d.Maintenance[i+1]>d.Maintenance[i],"geometric construction and upkeep");
+            for(int level=2;level<=FacilityData.MaxLevel;level++)
+            {
+                var q=f.Quote(d.Kind,date);Check(q!=null&&q.TargetLevel==level&&q.CostEok>0,"higher-level quote");
+                Check(f.TryStart(d.Kind,date,out var project,out _),"higher-level construction");
+                Check(f.LevelAt(d.Kind,date)==level-1,"construction inactive until completion");
+                // Complete the fixture without simulating years of games.
+                project.Finish=date;
+                Check(f.LevelAt(d.Kind,date)==level,"new level effective on completion");
+            }
+            Check(f.Quote(d.Kind,date)==null,"reject level nine");
+        }
+        Check(f.StadiumCapacityAt(date)==f.BaseStadiumSeats+34000,"level eight stadium seats");
+        Check(f.EffectiveLevelBonus(FacilityKind.Training,date)>4f&&f.EffectiveLevelBonus(FacilityKind.Training,date)<7f,"diminishing elite returns");
+        Check(Math.Abs(cash-s.Finance.CashEok-f.YearCapitalSpent(date.Year))<.15f,"all 42 main upgrades paid exactly once");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(restored.Facilities.Definitions.All(d=>d.Costs.Length==7)&&restored.Facilities.LevelAt(FacilityKind.Stadium,date)==8,"v58 level eight roundtrip");
+        var old=new GameSession();var oldDate=old.Calendar.CurrentDate;
+        Check(old.Facilities.TryStart(FacilityKind.Training,oldDate,out var paid,out _),"old facility project");
+        // Emulate the actual v57 catalog (four upgrade costs; five upkeep levels).
+        old.Facilities.Definitions=old.Facilities.Definitions.Select(d=>new FacilityDefinition(d.Kind,d.Name,d.Description,d.Costs.Take(4).ToArray(),d.Days.Take(4).ToArray(),d.Maintenance.Take(5).ToArray())).ToArray();
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV57ForTest(old),57);
+        Check(legacy.Facilities.Definitions.All(d=>d.Costs.Length==7)&&legacy.Facilities.Projects.Single().CostEok==paid.CostEok,
+            "v57 migration refreshes catalog but preserves paid construction");
+    }
+
+    private static void VerifyExtendedAmenities()
+    {
+        var s=new GameSession();var f=s.Facilities;var b=f.StadiumBusiness;var date=s.Calendar.CurrentDate;
+        s.Finance.CashEok=50000f;float cash=s.Finance.CashEok;
+        var youth=new PlayerData { Age=22 };
+        float baseFarm=f.DevelopmentMultiplier(youth,false,date),baseRecovery=f.RecoveryBonus(date),basePrep=f.AnalyticsPreparation(date);
+        Check(StadiumBusinessData.Definitions.Length==26&&StadiumBusinessData.Definitions.Select(x=>x.Kind).Distinct().Count()==26,"all 19 new amenities and original seven");
+        foreach(var d in StadiumBusinessData.Definitions.Skip(7))
+        {
+            Check(d.Costs.Length==3&&d.Monthly.Length==3&&d.Days.Length==3,"amenity catalog dimensions");
+            Check(b.TryBuild(f,s.Finance,d.Kind,date,out _),"new amenity construction "+d.Name);
+            var p=b.Active(d.Kind,date);Check(p!=null&&b.LevelAt(d.Kind,date)==0,"uncompleted amenity inactive");
+            if(d.Kind==StadiumAmenityKind.TrainingCamp)
+            {
+                Check(f.SupportAt(p.Finish.AddDays(-1)).CampGrowth==0f&&f.SupportAt(p.Finish).CampGrowth>0f,"support activates on exact completion day");
+                Check(f.NextTrainingCompletion(date,p.Finish.AddDays(1))==p.Finish,"split training at support completion");
+            }
+            p.Finish=date;b.InvalidateSupportCache();
+        }
+        Check(Math.Abs(cash-s.Finance.CashEok-b.CapitalSpent(date.Year))<.15f,"all 19 amenities paid once");
+        Check(b.Projects(0).Count()==19&&b.Maintenance(date)>0f,"amenity maintenance and project count");
+        var support=f.SupportAt(date);
+        Check(support.CampGrowth>0&&support.FarmGrowth>0&&support.YouthGrowth>0&&support.MentorSpeed>0&&
+            support.DisciplineReduction>0&&support.Morale>0&&support.UnrestRelief>0&&support.Recovery>0&&support.DailyRecovery>0&&
+            support.InjuryReduction>0&&support.RehabSpeed>0&&support.RecurrenceReduction>0&&support.Preparation>0&&support.Evaluation>0&&
+            support.CommunityLoyalty>0&&support.CommunityFans>0,"all noncommercial support pathways active");
+        Check(f.DevelopmentMultiplier(youth,false,date)>baseFarm&&f.RecoveryBonus(date)>baseRecovery&&f.AnalyticsPreparation(date)>basePrep,
+            "support wired to growth, recovery and match preparation");
+        var receipts=StadiumBusinessData.DailyReceipts(b.Effects(date,0,100f),s.Business.Own,date,0);
+        Check(receipts.ThemePark>0&&receipts.Mall>0&&receipts.Hotel>0&&receipts.Resort>0&&receipts.Service>0,"four commercial revenue streams");
+        var half=StadiumBusinessData.DailyReceipts(b.Effects(date,0,50f),s.Business.Own,date,0);
+        Check(half.Total<receipts.Total,"facility wear reduces commercial income");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s));
+        Check(restored.Facilities.StadiumBusiness.Projects(0).Count()==19&&
+            Math.Abs(restored.Facilities.SupportAt(date).InjuryReduction-support.InjuryReduction)<.001f,"support derives from restored projects, not serialized cache");
+        var forecast=s.Finance.ForecastReport(date.Year,date.Month,s.Roster,s.Staff);
+        Check(forecast.VenueThemeParkEok>0&&forecast.VenueMallEok>0&&forecast.VenueHotelEok>0&&forecast.VenueResortEok>0,"forecast includes new commercial revenue");
+        Check(s.Business.ActualMonth(date.Year,date.Month).VenueRevenueEok==0f,"forecast does not settle receipts");
+        var next=date.AddMonths(1);
+        s.Business.AdvanceTo(next);
+        s.Finance.SettleBetween(date,next,s.Roster,s.Staff);
+        var actual=s.Finance.GetReport(date.Year,date.Month);
+        var m=s.Business.ActualMonth(date.Year,date.Month);
+        Check(actual!=null&&Math.Abs(actual.VenueRevenueEok-m.VenueRevenueEok)<.001f&&
+            Math.Abs(actual.VenueServiceExpenseEok-m.VenueServiceExpenseEok)<.001f,"settled business revenue and expense reconcile");
+        // Check legacy migration before any actual new receipts in an independent session.
+        var old=new GameSession();
+        var legacy=GameSaveStore.Decode(GameSaveStore.EncodeV57ForTest(old),57);
+        Check(legacy.Business.YearTotals(legacy.Calendar.CurrentDate.Year).VenueThemeParkEok==0f,"v57 lacks new revenue fields");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Venue Smoke Test")]
     public static void Run()
     {
@@ -138,6 +224,8 @@ public static class BaseballDynastyVenueSmokeTest
         VerifyMaintenance();
         VerifyStadiumBusiness();
         VerifyMemorial();
+        VerifyEightLevels();
+        VerifyExtendedAmenities();
         Debug.Log("Venue and facility management smoke tests passed.");
     }
 }

@@ -27,7 +27,8 @@ namespace BaseballDynasty
         public float TravelExpenseEok;
         public float CampaignExpenseEok, MatchdayExpenseEok;
         public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueAdsEok, VenueMuseumEok, VenueServiceExpenseEok;
-        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok;
+        public float VenueThemeParkEok, VenueMallEok, VenueHotelEok, VenueResortEok;
+        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok+VenueThemeParkEok+VenueMallEok+VenueHotelEok+VenueResortEok;
         public float FacilityCapitalInvestmentEok; // 착공 시 이미 현금에서 지출. 영업비용에 재합산하지 않는다.
 
         public float TotalRevenueEok;
@@ -99,6 +100,10 @@ namespace BaseballDynasty
             Add(Revenue,"식음료 매장",r.VenueFoodEok);
             Add(Revenue,"전광판 광고",r.VenueAdsEok);
             Add(Revenue,"역사관",r.VenueMuseumEok);
+            Add(Revenue,"테마파크",r.VenueThemeParkEok);
+            Add(Revenue,"쇼핑몰",r.VenueMallEok);
+            Add(Revenue,"호텔",r.VenueHotelEok);
+            Add(Revenue,"리조트",r.VenueResortEok);
             float otherRevenue=r.TotalRevenueEok-(r.TicketRevenueEok+r.BroadcastingRevenueEok+r.SponsorshipRevenueEok+r.MerchandiseRevenueEok+r.VenueRevenueEok);
             if(Math.Abs(otherRevenue)>.005f)Add(Revenue,"기타 영업수익 (이전 기록)",otherRevenue);
             Add(Expense,"선수 급여",r.PlayerPayrollExpenseEok);
@@ -108,7 +113,7 @@ namespace BaseballDynasty
             Add(Expense,"캠페인·팬 행사",r.CampaignExpenseEok);
             Add(Expense,"홈경기 운영비",r.MatchdayExpenseEok);
             Add(Expense,"이동·원정비",r.TravelExpenseEok);
-            Add(Expense,"구장 사업 운영비",r.VenueServiceExpenseEok);
+            Add(Expense,"부대시설 사업 운영비",r.VenueServiceExpenseEok);
             float otherExpense=r.TotalExpenseEok-(r.PlayerPayrollExpenseEok+r.FrontOfficeExpenseEok+r.FacilityExpenseEok+
                 r.MarketingExpenseEok+r.CampaignExpenseEok+r.MatchdayExpenseEok+r.TravelExpenseEok+r.VenueServiceExpenseEok);
             if(Math.Abs(otherExpense)>.005f)Add(Expense,"기타 영업비용 (이전 기록)",otherExpense);
@@ -459,6 +464,7 @@ namespace BaseballDynasty
                     MerchandiseRevenueEok=m.MerchandiseRevenueEok,MarketingExpenseEok=m.MarketingExpenseEok,
                     CampaignExpenseEok=m.CampaignExpenseEok,MatchdayExpenseEok=m.MatchdayExpenseEok,TravelExpenseEok=m.TravelExpenseEok,
                     VenuePremiumEok=m.VenuePremiumEok, VenueSkyboxEok=m.VenueSkyboxEok, VenueShopEok=m.VenueShopEok, VenueFoodEok=m.VenueFoodEok, VenueAdsEok=m.VenueAdsEok, VenueMuseumEok=m.VenueMuseumEok, VenueServiceExpenseEok=m.VenueServiceExpenseEok,
+                    VenueThemeParkEok=m.VenueThemeParkEok, VenueMallEok=m.VenueMallEok, VenueHotelEok=m.VenueHotelEok, VenueResortEok=m.VenueResortEok,
                     TotalRevenueEok=m.TicketRevenueEok+m.SponsorshipRevenueEok+m.MerchandiseRevenueEok+m.VenueRevenueEok,
                     TotalExpenseEok=m.MarketingExpenseEok+m.CampaignExpenseEok+m.MatchdayExpenseEok+m.TravelExpenseEok+m.VenueServiceExpenseEok};
                 result.AddOperating(accrued);
@@ -545,6 +551,10 @@ namespace BaseballDynasty
                 total.VenueFoodEok+=r.VenueFoodEok;
                 total.VenueAdsEok+=r.VenueAdsEok;
                 total.VenueMuseumEok+=r.VenueMuseumEok;
+                total.VenueThemeParkEok+=r.VenueThemeParkEok;
+                total.VenueMallEok+=r.VenueMallEok;
+                total.VenueHotelEok+=r.VenueHotelEok;
+                total.VenueResortEok+=r.VenueResortEok;
                 total.VenueServiceExpenseEok+=r.VenueServiceExpenseEok;
                 total.TotalRevenueEok += r.TotalRevenueEok;
                 total.TotalExpenseEok += r.TotalExpenseEok;
@@ -681,6 +691,10 @@ namespace BaseballDynasty
                 VenueAdsEok=business?.VenueAdsEok??0f,
                 VenueMuseumEok=business?.VenueMuseumEok??0f,
                 VenueServiceExpenseEok=business?.VenueServiceExpenseEok??0f,
+                VenueThemeParkEok=business?.VenueThemeParkEok??0f,
+                VenueMallEok=business?.VenueMallEok??0f,
+                VenueHotelEok=business?.VenueHotelEok??0f,
+                VenueResortEok=business?.VenueResortEok??0f,
                 TravelExpenseEok = travel
             };
 

@@ -32,7 +32,7 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0f), Vector2.one, Vector2.zero, new Vector2(0f, -97f));
 
             TradeLabel(main.transform, _session.ClubName + " 시설 관리", 37, _white, 0.035f, 0.90f, 0.56f, 0.98f, true);
-            RuntimeUI.Button(main.transform,"구장 사업시설",_session.ClubColor,_white,new Vector2(.035f,.84f),new Vector2(.265f,.895f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness());
+            RuntimeUI.Button(main.transform,"부대시설",_session.ClubColor,_white,new Vector2(.035f,.84f),new Vector2(.265f,.895f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness());
             RuntimeUI.Button(main.transform,"역사관·기념시설",_panel2,_white,new Vector2(.28f,.84f),new Vector2(.535f,.895f),Vector2.zero,Vector2.zero,ShowStadiumMuseum);
             RuntimeUI.Button(main.transform, "리그 시설", _panel2, _white, new Vector2(.55f,.84f),new Vector2(.73f,.895f),Vector2.zero,Vector2.zero,ShowLeagueFacilities);
             RuntimeUI.Button(main.transform, "유지관리: " + FacilityData.MaintenanceLabel(facilities.MaintenancePolicyAt(date)), _panel2, _white,
@@ -101,7 +101,7 @@ namespace BaseballDynasty
             var quote = facilities.Quote(kind, date);
             var dialog = RosterDialog("FacilityDetail", 0.19f, 0.12f);
             var memorial=facilities.StadiumBusiness.NamedFacility(kind);
-            TradeLabel(dialog.transform, (memorial==null?definition.Name:memorial.Player.Name+" "+definition.Name) + " · Lv." + level, 36, _white, 0.045f, 0.85f, 0.95f, 0.98f, true);
+            TradeLabel(dialog.transform, (memorial==null?definition.Name:memorial.Player.Name+" "+definition.Name) + " · Lv." + level + "/" + FacilityData.MaxLevel, 36, _white, 0.045f, 0.85f, 0.95f, 0.98f, true);
             float condition = facilities.ConditionAt(kind, date);
             var last = facilities.LastRenewal(kind, date);
             TradeLabel(dialog.transform, definition.Description + " · 상태 " + condition.ToString("0.0") + "% / 최근 정비 " + last.ToString("yyyy.MM"), 22, _muted, 0.045f, 0.75f, 0.95f, 0.84f);
@@ -197,37 +197,65 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.78f,.045f),new Vector2(.955f,.13f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
-        private void ShowStadiumBusiness(int clubId=0)
+        private void ShowStadiumBusiness(int clubId=0,AmenityCategory category=AmenityCategory.Stadium)
         {
             var f=_session.Facilities;var b=f.StadiumBusiness;var date=_session.Calendar.CurrentDate;
             var year=_session.Business.YearTotals(date.Year,clubId);
             var dialog=RosterDialog("StadiumBusiness",.055f,.075f);
             string club=_session.League.Clubs[clubId].Name(_session.ClubName);
-            TradeLabel(dialog.transform,club+" · 구장 사업시설",34,_white,.035f,.90f,.965f,.98f,true);
-            TradeLabel(dialog.transform,"올해 추가 수익 "+Money2(year.VenueRevenueEok)+" / 사업 운영비 "+Money2(year.VenueServiceExpenseEok)+
-                " / 구장 상태 "+f.ConditionAt(FacilityKind.Stadium,date,clubId).ToString("0")+"%",21,_muted,.035f,.835f,.965f,.90f);
-            for(int i=0;i<StadiumBusinessData.Definitions.Length;i++)
+            var defs=StadiumBusinessData.Definitions.Where(d=>StadiumBusinessData.Category(d.Kind)==category).ToArray();
+            int installed=StadiumBusinessData.Definitions.Count(d=>b.LevelAt(d.Kind,date,clubId)>0);
+            float maintenance=b.Maintenance(date,clubId)*LeagueEconomy.CostIndex(date.Year)*(clubId==0?FacilityData.MaintenanceFactor(f.MaintenancePolicyAt(date)):1f);
+            TradeLabel(dialog.transform,club+" · 부대시설  "+installed+"/"+StadiumBusinessData.Definitions.Length,34,_white,.035f,.91f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"올해 부대시설 수익 "+Money2(year.VenueRevenueEok)+" / 사업 운영비 "+Money2(year.VenueServiceExpenseEok)+
+                " / 월 유지비 "+Money2(maintenance),21,_muted,.035f,.85f,.965f,.91f);
+            foreach(AmenityCategory c in Enum.GetValues(typeof(AmenityCategory)))
             {
-                var d=StadiumBusinessData.Definitions[i];float top=.815f-i*.10f;
+                var selected=c;float x=.035f+(int)c*.157f;
+                RuntimeUI.Button(dialog.transform,StadiumBusinessData.CategoryLabel(c),c==category?_session.ClubColor:_panel2,_white,
+                    new Vector2(x,.78f),new Vector2(x+.148f,.84f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness(clubId,selected));
+            }
+            var support=f.SupportAt(date,clubId);
+            string summary;
+            switch(category)
+            {
+                case AmenityCategory.Commercial: summary="연중 수익 · 성수기 수요 / 운영비와 유지비 별도";break;
+                case AmenityCategory.Development: summary="현재 비시즌 성장 +"+(support.CampGrowth*100f).ToString("0.#")+"% / 2군 성장 +"+(support.FarmGrowth*100f).ToString("0.#")+"%";break;
+                case AmenityCategory.Community: summary="유소년 성장 +"+(support.YouthGrowth*100f).ToString("0.#")+"% / 멘토링 진행 +"+(support.MentorSpeed*100f).ToString("0.#")+"% / 징계 위험 -"+(support.DisciplineReduction*100f).ToString("0.#")+"%";break;
+                case AmenityCategory.Medical: summary="전체 의료·연구 효과: 부상 위험 -"+(support.InjuryReduction*100f).ToString("0.#")+"% / 재활 속도 +"+(support.RehabSpeed*100f).ToString("0.#")+"% / 불만 완화 "+support.UnrestRelief.ToString("0.#")+"/월";break;
+                case AmenityCategory.Research: summary="월 훈련 피로 회복 +"+support.Recovery.ToString("0.#")+" / 경기 준비 +"+support.Preparation.ToString("0.##")+" / 선수 평가 +"+support.Evaluation.ToString("0.#");break;
+                default: summary="일반 입장권과 별도 추가 수익 · 좌석 수 중복 증가 없음";break;
+            }
+            TradeLabel(dialog.transform,summary,19,_muted,.035f,.725f,.965f,.775f);
+            for(int i=0;i<defs.Length;i++)
+            {
+                var d=defs[i];float top=.718f-i*.084f;
                 int level=b.LevelAt(d.Kind,date,clubId);var project=b.Active(d.Kind,date,clubId);var q=b.Quote(d.Kind,date,clubId);
                 float upkeep=level==0?0f:d.Monthly[level-1]*LeagueEconomy.CostIndex(date.Year)*(clubId==0?FacilityData.MaintenanceFactor(f.MaintenancePolicyAt(date)):1f);
-                var row=RuntimeUI.Panel(dialog.transform,"Amenity_"+d.Kind,i%2==0?_panel2:_panel,new Vector2(.035f,top-.093f),new Vector2(.965f,top),Vector2.zero,Vector2.zero);
-                TradeLabel(row.transform,d.Name+"  ·  "+(level==0?"미설치":"Lv."+level),23,_white,.02f,.45f,.38f,.97f,true);
-                TradeLabel(row.transform,d.Effect,18,_muted,.02f,.02f,.52f,.46f);
+                var row=RuntimeUI.Panel(dialog.transform,"Amenity_"+d.Kind,i%2==0?_panel2:_panel,new Vector2(.035f,top-.078f),new Vector2(.965f,top),Vector2.zero,Vector2.zero);
+                float condition=f.ConditionAt(StadiumBusinessData.ParentFacility(d.Kind),date,clubId);
+                TradeLabel(row.transform,d.Name+"  ·  "+(level==0?"미설치":"Lv."+level+" / 상태 "+condition.ToString("0")+"%"),22,_white,.02f,.45f,.51f,.98f,true);
+                string effect=d.Effect;
+                if(category==AmenityCategory.Commercial)
+                {
+                    float revenue=d.Kind==StadiumAmenityKind.ThemePark?year.VenueThemeParkEok:d.Kind==StadiumAmenityKind.ShoppingMall?year.VenueMallEok:d.Kind==StadiumAmenityKind.Hotel?year.VenueHotelEok:year.VenueResortEok;
+                    effect+=" · 올해 "+Money2(revenue);
+                }
+                TradeLabel(row.transform,effect,18,_muted,.02f,.01f,.53f,.45f);
                 string state=project!=null?"Lv."+project.TargetLevel+" 공사 · "+project.Finish.ToString("yy.MM.dd"):
                     q==null?"최고 단계": "다음 Lv."+q.TargetLevel+"  "+Money2(q.CostEok);
-                TradeLabel(row.transform,state+"\n월 유지비 "+Money2(upkeep),19,_white,.53f,.04f,.80f,.96f);
+                TradeLabel(row.transform,state+"\n월 유지비 "+Money2(upkeep),19,_white,.54f,.04f,.80f,.96f);
                 if(clubId==0&&q!=null&&project==null)
                     RuntimeUI.Button(row.transform,level==0?"설치":"증축",_session.ClubColor,_white,new Vector2(.82f,.12f),new Vector2(.98f,.88f),Vector2.zero,Vector2.zero,()=>ConfirmStadiumAmenity(d.Kind));
             }
             if(clubId!=0)
             {
-                RuntimeUI.Button(dialog.transform,"이전 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.20f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+9)%10));
-                RuntimeUI.Button(dialog.transform,"다음 구단",_panel2,_white,new Vector2(.22f,.025f),new Vector2(.39f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+1)%10));
+                RuntimeUI.Button(dialog.transform,"이전 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.20f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+9)%10,category));
+                RuntimeUI.Button(dialog.transform,"다음 구단",_panel2,_white,new Vector2(.22f,.025f),new Vector2(.39f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+1)%10,category));
             }
             else
             {
-                RuntimeUI.Button(dialog.transform,"다른 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.22f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness(1));
+                RuntimeUI.Button(dialog.transform,"다른 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.22f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness(1,category));
                 RuntimeUI.Button(dialog.transform,"역사관·기념시설",_panel2,_white,new Vector2(.24f,.025f),new Vector2(.48f,.10f),Vector2.zero,Vector2.zero,ShowStadiumMuseum);
             }
             RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.82f,.025f),new Vector2(.965f,.10f),Vector2.zero,Vector2.zero,CloseModal);
@@ -240,9 +268,9 @@ namespace BaseballDynasty
             if(reason!=null){ShowModal("착공 불가",reason,"확인");return;}
             var q=b.Quote(kind,date);var d=StadiumBusinessData.Definition(kind);
             ShowConfirmModal(d.Name+" Lv."+q.TargetLevel,d.Effect+"\n착공비 "+Money2(q.CostEok)+" / 완공 "+q.Finish.ToString("yyyy.MM.dd")+
-                "\n공사비 즉시 지출 · 완공 후 구장 상태에 따라 실제 효과 적용","착공",()=>{
+                "\n공사비 즉시 지출 · 완공 후 "+f.Definition(StadiumBusinessData.ParentFacility(kind)).Name+" 상태에 따라 효과 적용","착공",()=>{
                     if(b.TryBuild(f,_session.Finance,kind,_session.Calendar.CurrentDate,out string error))
-                    {AutoSaveReport();ShowStadiumBusiness();}
+                    {AutoSaveReport();ShowStadiumBusiness(0,StadiumBusinessData.Category(kind));}
                     else ShowModal("착공 불가",error,"확인");
                 });
         }
@@ -360,7 +388,7 @@ namespace BaseballDynasty
             foreach(var p in facilities.StadiumBusiness.Projects(0))
                 rows.Add((p.Start,new[]{StadiumBusinessData.Definition(p.Kind).Name,p.FromLevel+" → "+p.TargetLevel,
                     p.Start.ToString("yy.MM.dd"),p.Finish.ToString("yy.MM.dd"),Money2(p.CostEok),
-                    p.Finish<=date?"완공":"공사 중"},p.Active(date),()=>ShowStadiumBusiness()));
+                    p.Finish<=date?"완공":"공사 중"},p.Active(date),()=>ShowStadiumBusiness(0,StadiumBusinessData.Category(p.Kind))));
             foreach(var p in facilities.Venues)
                 rows.Add((p.Start,new[]{p.Name,"신구장",p.Start.ToString("yy.MM.dd"),p.Finish.ToString("yy.MM.dd"),Money2(p.CostEok),
                     p.Finish<=date?"완공":"공사 중"},p.Finish>date,OpenVenueCenter));

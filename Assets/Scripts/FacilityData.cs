@@ -77,9 +77,10 @@ namespace BaseballDynasty
 
     public sealed class FacilityData
     {
-        public const int MaxLevel = 5;
+        public const int MaxLevel = 8;
+        public const float UpgradeCostGrowth = 1.85f;
         public const int MaxConcurrentProjects = 2;
-        private static readonly int[] StadiumSeats = { 24000, 27000, 31000, 35000, 40000 };
+        private static readonly int[] StadiumSeats = { 24000, 27000, 31000, 35000, 40000, 45000, 51000, 58000 };
         private readonly FinanceData _finance;
         public int BaseStadiumSeats = 24000;
         public string BaseStadiumCity;
@@ -88,21 +89,34 @@ namespace BaseballDynasty
         public List<VenueProject> Venues = new();
         public FacilityManagement Management;
         public StadiumBusinessData StadiumBusiness => Management.StadiumBusiness;
-        public readonly FacilityDefinition[] Definitions =
+        // Keep the historical serialized field name/type; old catalogs are refreshed on load.
+        public FacilityDefinition[] Definitions = CreateDefinitions();
+        public void RefreshDefinitions() => Definitions = CreateDefinitions();
+        private static FacilityDefinition[] CreateDefinitions() => new[]
         {
-            new FacilityDefinition(FacilityKind.Stadium, "홈구장", "관중 수용 규모와 홈경기 매출 기회 확대",
-                new[] { 25f, 45f, 75f, 110f }, new[] { 60, 90, 120, 180 }, new[] { 0f, 0.16f, 0.35f, 0.60f, 0.95f }),
-            new FacilityDefinition(FacilityKind.Training, "훈련센터", "1·2군 훈련 효율 개선 (2군 우대)",
-                new[] { 8f, 15f, 25f, 40f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.10f, 0.22f, 0.38f, 0.60f }),
-            new FacilityDefinition(FacilityKind.Academy, "유소년 아카데미", "23세 이하 계약 선수 육성 지원",
-                new[] { 6f, 12f, 20f, 32f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.08f, 0.18f, 0.32f, 0.50f }),
-            new FacilityDefinition(FacilityKind.Medical, "메디컬센터", "선수 피로 회복, 부상 예방 및 재활 효율 개선",
-                new[] { 7f, 14f, 23f, 36f }, new[] { 45, 60, 90, 120 }, new[] { 0f, 0.10f, 0.21f, 0.36f, 0.56f }),
-            new FacilityDefinition(FacilityKind.Scouting, "스카우팅센터", "드래프트 평가 정확도 및 관찰비 개선",
-                new[] { 5f, 10f, 17f, 27f }, new[] { 30, 45, 60, 90 }, new[] { 0f, 0.06f, 0.13f, 0.23f, 0.38f }),
-            new FacilityDefinition(FacilityKind.Analytics, "전력분석센터", "상대 분석 및 경기 준비·선수 평가 지원",
-                new[] { 6f, 12f, 20f, 32f }, new[] { 30, 45, 60, 90 }, new[] { 0f, 0.08f, 0.18f, 0.30f, 0.48f })
+            Define(FacilityKind.Stadium,"홈구장","관중 수용 규모와 홈경기 매출 기회 확대",25f,.16f,new[]{60,90,120,180,240,330,420}),
+            Define(FacilityKind.Training,"훈련센터","1·2군 훈련 효율 개선 (2군 우대)",8f,.10f,new[]{45,60,90,120,180,240,300}),
+            Define(FacilityKind.Academy,"유소년 아카데미","23세 이하 계약 선수 육성 지원",6f,.08f,new[]{45,60,90,120,180,240,300}),
+            Define(FacilityKind.Medical,"메디컬센터","선수 피로 회복, 부상 예방 및 재활 효율 개선",7f,.10f,new[]{45,60,90,120,180,240,300}),
+            Define(FacilityKind.Scouting,"스카우팅센터","드래프트 평가 정확도 및 관찰비 개선",5f,.06f,new[]{30,45,60,90,135,180,240}),
+            Define(FacilityKind.Analytics,"전력분석센터","상대 분석 및 경기 준비·선수 평가 지원",6f,.08f,new[]{30,45,60,90,135,180,240})
         };
+        private static FacilityDefinition Define(FacilityKind kind,string name,string description,float baseCost,float baseMonthly,int[] days)
+        {
+            var costs=new float[MaxLevel-1];var upkeep=new float[MaxLevel];
+            for(int i=0;i<costs.Length;i++)
+            {
+                costs[i]=(float)Math.Round(baseCost*Math.Pow(UpgradeCostGrowth,i),1);
+                upkeep[i+1]=upkeep[i]+baseMonthly*(float)Math.Pow(1.55,i);
+            }
+            return new FacilityDefinition(kind,name,description,costs,days,upkeep);
+        }
+        // Preserve the first four steps; elite facilities have diminishing sporting returns.
+        public static float NominalLevelBonus(int level)
+        {
+            int n=Math.Max(0,Math.Min(MaxLevel,level)-1);
+            return Math.Min(4,n)+Math.Max(0,n-4)*.65f;
+        }
 
         public FacilityData(FinanceData finance, DateTime start, int baseStadiumSeats = 24000)
         {
@@ -143,7 +157,7 @@ namespace BaseballDynasty
             }
             var venue = VenueAt(date);
             if (venue != null) value += venue.CostEok * ConditionAt(FacilityKind.Stadium,date)/100f;
-            return value + StadiumBusiness.AssetValue(date)*ConditionAt(FacilityKind.Stadium,date)/100f;
+            return value + StadiumBusiness.AssetValue(date,this);
         }
         public FacilityMaintenancePolicy MaintenancePolicyAt(DateTime date)
         {
@@ -166,6 +180,7 @@ namespace BaseballDynasty
                 Management.Policies.RemoveAt(Management.Policies.Count - 1);
             if (MaintenancePolicyAt(date) != policy)
                 Management.Policies.Add(new FacilityPolicyChange { Date = date.Date, Policy = policy });
+            StadiumBusiness.InvalidateSupportCache();
             return true;
         }
         public DateTime LastRenewal(FacilityKind kind, DateTime date, int clubId = 0)
@@ -209,7 +224,7 @@ namespace BaseballDynasty
         {
             var p = LastCompleted(kind, date, clubId);
             if (p == null || p.TargetLevel <= 1) return 0f;
-            return (p.TargetLevel - 1) * ConditionAt(kind, date, clubId) / 100f;
+            return NominalLevelBonus(p.TargetLevel) * ConditionAt(kind, date, clubId) / 100f;
         }
         public float RivalMaintenance(int clubId, DateTime date)
         {
@@ -256,7 +271,7 @@ namespace BaseballDynasty
         {
             city=city?.Trim();
             if(date.Date!=CurrentDate || string.IsNullOrWhiteSpace(city) || city.Length>20) return "연고지 이름을 1~20자로 입력하세요.";
-            if(StadiumBusiness.ActiveCount(date)>0 || Venues.Any(v=>v.Finish>date) || ActiveProject(FacilityKind.Stadium,date)!=null || ActiveCount(date)>=MaxConcurrentProjects) return "다른 구장 공사 또는 공사 한도에 걸려 있습니다.";
+            if(StadiumBusiness.ActiveVenueCount(date)>0 || Venues.Any(v=>v.Finish>date) || ActiveProject(FacilityKind.Stadium,date)!=null || ActiveCount(date)>=MaxConcurrentProjects) return "다른 구장 공사 또는 공사 한도에 걸려 있습니다.";
             if(Venues.Count>0 && Venues.Last().Finish.AddYears(5)>date) return "신구장 완공 후 5년 동안 새 구장을 착공할 수 없습니다.";
             bool move=city!=currentCity;
             float cost=(move?220f:180f) * LeagueEconomy.CostIndex(date.Year);
@@ -273,27 +288,33 @@ namespace BaseballDynasty
                 foreach (var p in plan.Projects)
                     if ((p.Kind == FacilityKind.Training || p.Kind == FacilityKind.Academy || p.Kind == FacilityKind.Medical) && p.Finish > after && p.Finish < before)
                         before = p.Finish;
-            return before;
+            return StadiumBusiness.NextSupportCompletion(after,before);
         }
+
+        public FacilitySupportEffects SupportAt(DateTime date,int clubId=0) => StadiumBusiness.SupportAt(this,date,clubId);
 
         // 훈련시설은 성장분에만 적용. 잠재력과 선수 고유 능력치는 바꾸지 않는다.
         public float DevelopmentMultiplier(PlayerData player, bool firstTeam, DateTime date, int clubId = 0)
         {
             float training = EffectiveLevelBonus(FacilityKind.Training, date, clubId);
             float academy = EffectiveLevelBonus(FacilityKind.Academy, date, clubId);
-            return 1f + training * (firstTeam ? 0.025f : 0.065f) + (player.Age <= 23 ? academy * 0.075f : 0f);
+            var support=SupportAt(date,clubId);
+            float baseBonus=training*(firstTeam ? .025f : .065f)+(player.Age<=23?academy*.075f:0f);
+            float extra=support.CampGrowth*(date.Month<=2||date.Month>=11?1f:.30f)+(firstTeam?0f:support.FarmGrowth)+
+                (player.Age<=23?support.YouthGrowth:0f);
+            return 1f+baseBonus+Math.Min(.18f,extra);
         }
-        public float RecoveryBonus(DateTime date, int clubId = 0) => EffectiveLevelBonus(FacilityKind.Medical, date, clubId) * 1.4f;
+        public float RecoveryBonus(DateTime date, int clubId = 0) => EffectiveLevelBonus(FacilityKind.Medical, date, clubId) * 1.4f + SupportAt(date,clubId).Recovery;
         public int ScoutingBonus(DateTime date) => (int)Math.Round(EffectiveLevelBonus(FacilityKind.Scouting, date) * 4);
-        public float ObservationDiscount(DateTime date) => EffectiveLevelBonus(FacilityKind.Scouting, date) * 0.05f;
-        public float AnalyticsPreparation(DateTime date, int clubId = 0) => EffectiveLevelBonus(FacilityKind.Analytics, date, clubId) * 1.25f;
-        public int AnalyticsEvaluation(DateTime date) => (int)Math.Round(EffectiveLevelBonus(FacilityKind.Analytics, date) * 3);
+        public float ObservationDiscount(DateTime date) => Math.Min(.40f,EffectiveLevelBonus(FacilityKind.Scouting, date) * 0.05f);
+        public float AnalyticsPreparation(DateTime date, int clubId = 0) => EffectiveLevelBonus(FacilityKind.Analytics, date, clubId) * 1.25f + SupportAt(date,clubId).Preparation;
+        public int AnalyticsEvaluation(DateTime date) => (int)Math.Round(EffectiveLevelBonus(FacilityKind.Analytics, date) * 3 + SupportAt(date).Evaluation);
 
         public string EffectLabel(FacilityKind kind, int level, bool nominal = false)
         {
             level = Math.Max(1, Math.Min(MaxLevel, level));
             int n = level - 1;
-            float effective = n * (nominal ? 1f : ConditionAt(kind, CurrentDate) / 100f);
+            float effective = NominalLevelBonus(level) * (nominal ? 1f : ConditionAt(kind, CurrentDate) / 100f);
             switch (kind)
             {
                 case FacilityKind.Stadium: return ((VenueAt(CurrentDate)?.Seats ?? BaseStadiumSeats) + StadiumSeats[n] - StadiumSeats[0]).ToString("N0") + "석 / 굿즈 +" + (effective * 2f).ToString("0.#") + "%";
@@ -336,7 +357,7 @@ namespace BaseballDynasty
             if (!_finance.TrySpend(quote.CostEok)) { reason = "현금이 부족합니다."; return false; }
             project = new FacilityProject { Kind = kind, FromLevel = quote.TargetLevel - 1, TargetLevel = quote.TargetLevel,
                 Start = date.Date, Finish = date.Date.AddDays(quote.BuildDays), CostEok = quote.CostEok };
-            Projects.Add(project);
+            Projects.Add(project);StadiumBusiness.InvalidateSupportCache();
             return true;
         }
 
@@ -364,7 +385,7 @@ namespace BaseballDynasty
             if (!_finance.TrySpend(q.CostEok)) { reason = "공사 자금 부족"; return false; }
             Projects.Add(new FacilityProject { Kind = kind, FromLevel = q.TargetLevel, TargetLevel = q.TargetLevel, Start = date.Date,
                 Finish = date.Date.AddDays(q.BuildDays), CostEok = q.CostEok });
-            return true;
+            StadiumBusiness.InvalidateSupportCache();return true;
         }
 
         // Annual AI capital allocation. Prioritize a role suited to the club strategy,
@@ -380,8 +401,8 @@ namespace BaseballDynasty
             float reserve = 100f * index + RivalOperations.Payroll(club.Rival) * .30f;
             if (club.Rival.CashEok < reserve || plan.Projects.Any(p => p.Active(date))) return null;
             var priority = club.Rival.Strategy == "리빌딩"
-                ? new[] { FacilityKind.Academy, FacilityKind.Training, FacilityKind.Medical, FacilityKind.Analytics, FacilityKind.Stadium }
-                : new[] { FacilityKind.Medical, FacilityKind.Analytics, FacilityKind.Training, FacilityKind.Academy, FacilityKind.Stadium };
+                ? new[] { FacilityKind.Academy, FacilityKind.Training, FacilityKind.Medical, FacilityKind.Analytics, FacilityKind.Scouting, FacilityKind.Stadium }
+                : new[] { FacilityKind.Medical, FacilityKind.Analytics, FacilityKind.Training, FacilityKind.Academy, FacilityKind.Scouting, FacilityKind.Stadium };
             // Protect existing assets before expanding. Stadium expansion requires sustained demand.
             var ordered = priority.OrderByDescending(k => ConditionAt(k, date, club.Id) < 72f && LevelAt(k, date, club.Id) > 1)
                 .ThenBy(k => LevelAt(k, date, club.Id)).ToArray();
@@ -396,7 +417,7 @@ namespace BaseballDynasty
                 if (club.Rival.CashEok - q.CostEok < reserve) continue;
                 var p = new FacilityProject { Kind = k, FromLevel = level, TargetLevel = q.TargetLevel,
                     Start = date.Date, Finish = date.Date.AddDays(q.BuildDays), CostEok = q.CostEok };
-                club.Rival.CashEok -= q.CostEok; plan.Projects.Add(p); return p;
+                club.Rival.CashEok -= q.CostEok; plan.Projects.Add(p); StadiumBusiness.InvalidateSupportCache();return p;
             }
             return null;
         }

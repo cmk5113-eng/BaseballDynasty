@@ -394,6 +394,7 @@ namespace BaseballDynasty
                 foreach (var club in s.League.Clubs)
                 {
                     var roster = club.Roster; var c = Ensure(roster);
+                    var facilitySupport=s.Facilities.SupportAt(date.AddMonths(-1),club.Id);
                     if (c.LastMonth >= month) continue;
                     c.LastMonth = month;
                     foreach (var r in c.Relationships)
@@ -431,7 +432,7 @@ namespace BaseballDynasty
                         { pair.LastReport = "부상·재활로 교류 제한"; continue; }
                         pair.Months++;
                         var relation = Link(roster,pair.Mentor,pair.Pupil,date);
-                        relation.Affinity = Clip(relation.Affinity + 2.5f,0f,100f);
+                        relation.Affinity = Clip(relation.Affinity + 2.5f*(1f+facilitySupport.MentorSpeed),0f,100f);
                         var mood = ClubhouseData.Profile(pair.Pupil);
                         mood.Morale = Clip(mood.Morale + 1.2f,0f,100f);
                         pair.LastReport = "훈련 조언 및 적응 지원";
@@ -439,7 +440,7 @@ namespace BaseballDynasty
                         pair.SkillProgress = MentorProgress(pair);
                         if (skill != PlayerSpecialSkill.None)
                         {
-                            pair.SkillProgress = Math.Min(6f,pair.SkillProgress + .35f + Leadership(pair.Mentor) * .004f + relation.Affinity * .002f);
+                            pair.SkillProgress = Math.Min(6f,pair.SkillProgress + (.35f + Leadership(pair.Mentor) * .004f + relation.Affinity * .002f)*(1f+facilitySupport.MentorSpeed));
                             if (pair.Months >= 6 && pair.SkillProgress >= 6f && PlayerSkillRules.TryLearn(pair.Pupil,skill,SpecialSkillGrade.C))
                             {
                                 // Keep the historical flag for old saves/UI history; it no longer blocks further lessons.
@@ -741,6 +742,7 @@ namespace BaseballDynasty
             foreach (var team in session.League.Clubs)
             {
                 float management = Management(session, team);
+                var facilitySupport=session.Facilities.SupportAt(start,team.Id);
                 foreach (var p in RosterManagement.Players(team.Roster).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= to.Year))
                 {
                     var m = Profile(p);
@@ -786,7 +788,8 @@ namespace BaseballDynasty
 
                     m.Morale = Clip(m.Morale + moraleDelta * scale * sensitivity, 0f, 100f);
                     m.ManagerTrust = Clip(m.ManagerTrust + trustDelta * scale, 0f, 100f);
-                    m.Unrest = Clip(m.Unrest + unrestDelta * scale * sensitivity, 0f, 100f);
+                    m.Unrest = Clip(m.Unrest + unrestDelta * scale * sensitivity-facilitySupport.UnrestRelief*scale, 0f, 100f);
+                    m.Morale = Clip(m.Morale+facilitySupport.Morale*scale,0f,100f);
                     if (!string.IsNullOrEmpty(reason) && unrestDelta > 0) m.Concern = reason;
                     else if (m.Unrest < 35f) m.Concern = "";
                     if (m.Unrest >= 77f && m.ManagerTrust < 48f && m.Role != RoleExpectation.Development) m.TradeRequest = true;

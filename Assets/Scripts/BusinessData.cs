@@ -86,7 +86,8 @@ namespace BaseballDynasty
         public float TicketRevenueEok, MerchandiseRevenueEok, SponsorFixedEok, SponsorBonusEok;
         public float MarketingExpenseEok, CampaignExpenseEok, MatchdayExpenseEok, TravelExpenseEok;
         public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueAdsEok, VenueMuseumEok, VenueServiceExpenseEok;
-        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok;
+        public float VenueThemeParkEok, VenueMallEok, VenueHotelEok, VenueResortEok;
+        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok+VenueThemeParkEok+VenueMallEok+VenueHotelEok+VenueResortEok;
         public void AddVenue(StadiumReceipt r)
         {
             VenuePremiumEok += r.Premium;
@@ -95,6 +96,10 @@ namespace BaseballDynasty
             VenueFoodEok += r.Food;
             VenueAdsEok += r.Ads;
             VenueMuseumEok += r.Museum;
+            VenueThemeParkEok += r.ThemePark;
+            VenueMallEok += r.Mall;
+            VenueHotelEok += r.Hotel;
+            VenueResortEok += r.Resort;
             VenueServiceExpenseEok += r.Service;
         }
         public int FansEnd;
@@ -117,6 +122,10 @@ namespace BaseballDynasty
             VenueFoodEok += other.VenueFoodEok;
             VenueAdsEok += other.VenueAdsEok;
             VenueMuseumEok += other.VenueMuseumEok;
+            VenueThemeParkEok += other.VenueThemeParkEok;
+            VenueMallEok += other.VenueMallEok;
+            VenueHotelEok += other.VenueHotelEok;
+            VenueResortEok += other.VenueResortEok;
             VenueServiceExpenseEok += other.VenueServiceExpenseEok;
             FansEnd = other.FansEnd; PopularityEnd = other.PopularityEnd; LoyaltyEnd = other.LoyaltyEnd;
         }
@@ -487,7 +496,7 @@ namespace BaseballDynasty
                     }
                     // Every club must continuously retain its audience, even at the cap.
                     // Apply all gains and natural churn together, once per cursor day.
-                    float museum=0f;
+                    float museum=0f,communityLoyalty=0f,communityFans=0f;
                     var venues=_finance.Facilities?.StadiumBusiness;
                     if(venues?.HasPortfolio(club.ClubId)==true)
                     {
@@ -495,20 +504,23 @@ namespace BaseballDynasty
                         int memorials=e.Museum>0f?venues.MemorialCount(club.ClubId):0;
                         entry.AddVenue(StadiumBusinessData.DailyReceipts(e,club,day,memorials));
                         museum=e.Museum*(1f+Math.Min(6,memorials)*.05f);
+                        var support=_finance.Facilities.SupportAt(day,club.ClubId);
+                        communityLoyalty=support.CommunityLoyalty;
+                        communityFans=support.CommunityFans+Math.Min(75f,15f*e.ThemePark+5f*e.Mall+4f*e.Resort);
                         if(venues.MuseumOpenedOn(day,club.ClubId))
                         {
                             RecordFranchiseHonor(club.ClubId,day,"구단 역사관 개관",2f);
                             if(club.ClubId==0)_finance.DifficultySession?.Newsroom?.Publish(day,NewsCategory.Club,"구단 역사관 개관","구단의 역사와 레전드의 발자취를 기념하는 역사관이 문을 열었습니다.",0,true);
                         }
                     }
-                    AdvanceFanBase(club, day, budget, campaign != null,museum);
+                    AdvanceFanBase(club, day, budget, campaign != null,museum,communityLoyalty,communityFans);
                     Snapshot(entry, club);
                 }
                 Cursor = Cursor.AddDays(1);
             }
         }
 
-        private void AdvanceFanBase(ClubBusiness club, DateTime day, float budget, bool campaign,float museum)
+        private void AdvanceFanBase(ClubBusiness club, DateTime day, float budget, bool campaign,float museum,float communityLoyalty,float communityFans)
         {
             float pressure=club.ClubId==0?DifficultyRules.FanRetentionPressure(_finance.DifficultySession?.Difficulty):1f;
             float quietSeason=day.Month<=2||day.Month>=11?1.12f:1f;
@@ -525,10 +537,10 @@ namespace BaseballDynasty
 
             float effect=(float)Math.Sqrt(Math.Max(0f,budget))-1.20f;
             float popularityGain=effect*.055f+(campaign ? .025f : 0f);
-            float loyaltyGain=museum*.0035f+effect*.012f+(campaign ? .014f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day)*.5f;
+            float loyaltyGain=communityLoyalty+museum*.0035f+effect*.012f+(campaign ? .014f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day)*.5f;
             float trustTarget = 53f + (club.CoreShare - .3f) * 12f + Clamp(effect * 8f, -8f, 8f);
             club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (trustTarget-club.Community.OwnerTrust)*.001f,10f,100f);
-            float fanGain=effect*130f+(campaign?55f:0f);
+            float fanGain=communityFans+effect*130f+(campaign?55f:0f);
             if(club.ClubId==0)
             {
                 float strength=(float)Math.Sqrt(Math.Max(0f,budget)/1.8f);
