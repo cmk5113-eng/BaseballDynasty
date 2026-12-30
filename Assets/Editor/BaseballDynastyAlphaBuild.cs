@@ -48,7 +48,13 @@ public static class BaseballDynastyAlphaBuild
     [MenuItem("Baseball Dynasty/Release/Build Android Alpha APK")]
     public static void BuildAndroid() => Build(BuildTarget.Android, BuildTargetGroup.Android, "android", "BaseballDynasty.apk");
 
-    private static void Build(BuildTarget target, BuildTargetGroup group, string folder, string filename)
+    [MenuItem("Baseball Dynasty/Release/Build Windows DEV")]
+    public static void BuildWindowsDev() => Build(BuildTarget.StandaloneWindows64, BuildTargetGroup.Standalone, "windows", "BaseballDynasty.exe", true);
+
+    [MenuItem("Baseball Dynasty/Release/Build Android DEV APK")]
+    public static void BuildAndroidDev() => Build(BuildTarget.Android, BuildTargetGroup.Android, "android", "BaseballDynasty.apk", true);
+
+    private static void Build(BuildTarget target, BuildTargetGroup group, string folder, string filename, bool development = false)
     {
         CheckSettings();
         if (!BuildPipeline.IsBuildTargetSupported(group, target))
@@ -56,7 +62,7 @@ public static class BaseballDynastyAlphaBuild
         if (EditorUserBuildSettings.activeBuildTarget != target)
             throw new InvalidOperationException("Switch the active platform to " + target + " in Build Profiles and wait for script reimport before building.");
 
-        string dir = Path.Combine("Builds", "Alpha-" + GameVersion.Number, folder + "-" +
+        string dir = Path.Combine("Builds", (development ? "DEV-" : "Alpha-") + GameVersion.Number, folder + "-" +
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", System.Globalization.CultureInfo.InvariantCulture));
         Directory.CreateDirectory(dir);
         string output = Path.Combine(dir, filename);
@@ -69,14 +75,14 @@ public static class BaseballDynastyAlphaBuild
                 scenes = EditorBuildSettings.scenes.Where(x => x.enabled).Select(x => x.path).ToArray(),
                 locationPathName = output,
                 target = target,
-                options = BuildOptions.None
+                options = development ? BuildOptions.Development : BuildOptions.None
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);
             if (report.summary.result != BuildResult.Succeeded)
-                throw new InvalidOperationException("Alpha build did not succeed: " + report.summary.result +
+                throw new InvalidOperationException((development ? "DEV" : "Alpha") + " build did not succeed: " + report.summary.result +
                     " (" + report.summary.totalErrors + " errors). Inspect the Unity Console.");
             File.Copy("Assets/Resources/BaseballDynastyUI-LICENSE.txt", Path.Combine(dir, "FONT-LICENSE.txt"), true);
-            Debug.Log("Alpha build completed: " + Path.GetFullPath(output) +
+            Debug.Log((development ? "DEV" : "Alpha") + " build completed: " + Path.GetFullPath(output) +
                 ". Manual play/device validation remains required.");
         }
         finally

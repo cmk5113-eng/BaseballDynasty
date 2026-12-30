@@ -63,6 +63,7 @@ public static class BaseballDynastyIntegrationSuite
             ("Portrait image assets and layering", BaseballDynastyPortraitImageSmokeTest.Run),
             ("Save file integrity", BaseballDynastySaveFileIntegrityTest.Run),
             ("Alpha UI and resume", BaseballDynastyAlphaSmokeTest.Run),
+            ("DEV benchmark", BaseballDynastyDevBenchmarkSmokeTest.Run),
         };
         if (longRun) tests.Add(("3-season long run", BaseballDynastyLongRunTest.RunForIntegration));
         var report = new StringBuilder("Baseball Dynasty " + GameVersion.Display + " integration suite\n");

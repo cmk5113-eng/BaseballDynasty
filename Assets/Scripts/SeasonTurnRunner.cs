@@ -8,11 +8,15 @@ namespace BaseballDynasty
     public sealed class ProgressTiming
     {
         public long PreparationMs, LeagueMs, ManagementMs, NewsMs;
+        // Subsets, not additional phases: do not double-count these in the total.
+        public long NewsPreSyncMs, NewsAdvanceMs;
+        public long OtherPostMs => Math.Max(0, NewsMs - NewsAdvanceMs);
         public void Add(ProgressTiming other)
         {
             if (other == null) return;
             PreparationMs += other.PreparationMs; LeagueMs += other.LeagueMs;
             ManagementMs += other.ManagementMs; NewsMs += other.NewsMs;
+            NewsPreSyncMs += other.NewsPreSyncMs; NewsAdvanceMs += other.NewsAdvanceMs;
         }
         public string Describe(long saveMs) =>
             "처리 시간 (초) · 준비 " + (PreparationMs / 1000d).ToString("0.00") +
@@ -99,7 +103,9 @@ namespace BaseballDynasty
             string militarySummary = MilitaryRules.Advance(s, previousDate, true);
             string compensationSummary = s.FreeAgents.ResolveDue(planned.Date);
             if (!string.IsNullOrEmpty(militarySummary) || !string.IsNullOrEmpty(compensationSummary)) s.RosterManagement.ReviewAll(previousDate);
+            long beforeNewsSync = clock.ElapsedMilliseconds;
             s.Newsroom.Synchronize(s, previousDate);
+            timing.NewsPreSyncMs = clock.ElapsedMilliseconds - beforeNewsSync;
             s.Board.Ensure(s, previousDate);
             s.Clubhouse.CaptureRosters(s, previousDate);
             var milestone = s.Calendar.AdvanceThrough(planned.Date);
@@ -149,7 +155,9 @@ namespace BaseballDynasty
             s.Clubhouse.CaptureRosters(s, milestone.Date);
             LegendSuccession.Advance(s,previousDate,milestone.Date);
             timing.ManagementMs = clock.ElapsedMilliseconds - timing.PreparationMs - timing.LeagueMs;
+            long beforeNewsAdvance = clock.ElapsedMilliseconds;
             string newsSummary = s.Newsroom.Advance(s, previousDate, milestone.Date, leagueReport);
+            timing.NewsAdvanceMs = clock.ElapsedMilliseconds - beforeNewsAdvance;
             string boardSummary = s.Board.Advance(s, previousDate, milestone.Date, !finalTurn);
             string delegationSummary = finalTurn ? "" : s.Delegation.Advance(s);
             CareerPayHistory.CaptureSession(s, milestone.Date);

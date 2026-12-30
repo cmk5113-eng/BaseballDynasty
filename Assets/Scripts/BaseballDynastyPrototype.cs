@@ -625,6 +625,11 @@ namespace BaseballDynasty
             var music = RuntimeUI.Button(_screen.transform, "음악 설정", _panel2, _muted,
                 new Vector2(.03f, .04f), new Vector2(.18f, .09f), Vector2.zero, Vector2.zero, ShowBgmSettings);
             music.GetComponentInChildren<Text>().fontSize = 20;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var benchmark = RuntimeUI.Button(_screen.transform, "DEV 장기 검증", _panel2, _white,
+                new Vector2(.19f, .04f), new Vector2(.38f, .09f), Vector2.zero, Vector2.zero, ShowDevLongRunSetup);
+            benchmark.GetComponentInChildren<Text>().fontSize = 20;
+#endif
         }
 
         private void ShowAlphaGuide()

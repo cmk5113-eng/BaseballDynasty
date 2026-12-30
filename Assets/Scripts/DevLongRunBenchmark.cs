@@ -1,0 +1,310 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+
+namespace BaseballDynasty
+{
+    // All measurements belong to a fresh, disposable session. No live slot or UI
+    // session is read or written, even when the benchmark is cancelled or fails.
+    public sealed class DevBenchmarkTiming
+    {
+        public readonly ProgressTiming Parts = new ProgressTiming();
+        public readonly List<double> TurnTimes = new List<double>();
+        public double SelectMs, SimulationMs, DecisionsMs, MaxMs;
+        public DateTime SlowestTurn;
+        public int Steps => TurnTimes.Count;
+        public double AverageMs => Steps == 0 ? 0 : SimulationMs / Steps;
+        public double P95Ms
+        {
+            get
+            {
+                if (Steps == 0) return 0;
+                var sorted = TurnTimes.OrderBy(x => x).ToArray();
+                return sorted[Math.Max(0, (int)Math.Ceiling(sorted.Length * .95) - 1)];
+            }
+        }
+        public void Add(DateTime date, double select, double simulation, double decisions, ProgressTiming parts)
+        {
+            SelectMs += select; SimulationMs += simulation; DecisionsMs += decisions;
+            Parts.Add(parts);
+            TurnTimes.Add(simulation);
+            if (simulation >= MaxMs) { MaxMs = simulation; SlowestTurn = date; }
+        }
+    }
+
+    public sealed class DevBenchmarkYear
+    {
+        public int Year;
+        public readonly DevBenchmarkTiming Timing = new DevBenchmarkTiming();
+        public double SavePrepMs, SaveMs, LoadMs;
+        public long SaveBytes = -1, ManagedBytes = -1, AllocatedBytes = -1;
+        public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
+        public string Brief => Year + "년 · 진행 " + (Timing.SimulationMs / 1000d).ToString("0.00") +
+            "초 / 뉴스 " + (Timing.Parts.NewsAdvanceMs / 1000d).ToString("0.00") +
+            "초 / 저장 " + (SaveMs / 1000d).ToString("0.00") +
+            "초 / 불러오기 " + (LoadMs / 1000d).ToString("0.00") +
+            "초 / " + (SaveBytes / 1048576d).ToString("0.00") + " MiB";
+    }
+
+    // A step is either one real simulation turn or one isolated save/load stage.
+    // The caller can render and honour cancellation between steps on the Unity thread.
+    public sealed class DevLongRunBenchmark : IDisposable
+    {
+        private enum Stage { Advance, Save, Load, Record }
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        private const string TimingHeader = "steps,select_ms,simulation_ms,decision_ms,prep_ms,league_ms,management_ms,news_post_ms,news_pre_sync_ms,news_advance_ms,other_post_ms,avg_turn_ms,p95_turn_ms,max_turn_ms,slowest_turn";
+        private readonly Stopwatch _wall = Stopwatch.StartNew();
+        private readonly DateTime _end;
+        private readonly bool _gameSteps;
+        private readonly string _checkpoint;
+        private StreamWriter _turns, _months, _years, _summary;
+        private GameSession _simulation;
+        private DevBenchmarkYear _year;
+        private DevBenchmarkTiming _month = new DevBenchmarkTiming();
+        private DateTime _monthStart;
+        private Stage _stage;
+        private bool _disposed;
+        private int _totalTurns;
+        public readonly List<DevBenchmarkYear> Completed = new List<DevBenchmarkYear>();
+        public string DirectoryName { get; }
+        public int RequestedYears { get; }
+        public string Status { get; private set; } = "RUNNING";
+        public string Error { get; private set; } = "";
+        public bool Finished => Status != "RUNNING";
+        public DateTime Date { get; private set; } = new DateTime(DynastyEnding.StartYear, 1, 1);
+        public DateTime EndDate => _end;
+        public double WallSeconds => _wall.Elapsed.TotalSeconds;
+        public double CurrentYearSimulationSeconds => (_year?.Timing.SimulationMs ?? 0) / 1000d;
+        public string StageLabel => _stage == Stage.Save ? "연말 자동저장 측정" : _stage == Stage.Load ? "연말 불러오기 측정" :
+            _stage == Stage.Record ? "연간 결과 기록" : "일정 진행";
+        public int TotalTurns => _totalTurns;
+        public double LastTurnMs { get; private set; }
+        public bool CheckpointStage => _stage != Stage.Advance;
+
+        public DevLongRunBenchmark(int years, bool gameSteps)
+        {
+            if (years < 1 || years > DynastyEnding.Years) throw new ArgumentOutOfRangeException(nameof(years));
+            RequestedYears = years;
+            _gameSteps = gameSteps;
+            _end = new DateTime(DynastyEnding.StartYear + years, 1, 1);
+            DirectoryName = Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Diagnostics", "LongRun",
+                DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", Inv) + "-" + Guid.NewGuid().ToString("N"));
+            _checkpoint = Path.Combine(DirectoryName, "checkpoint");
+            Directory.CreateDirectory(DirectoryName);
+            try
+            {
+                _summary = Writer("summary.txt");
+                _summary.WriteLine("Baseball Dynasty " + GameVersion.Display + " / DEV long-run speed benchmark");
+                _summary.WriteLine("device=" + SystemInfo.deviceModel + " / OS=" + SystemInfo.operatingSystem + " / Unity=" + Application.unityVersion);
+                _summary.WriteLine("years=" + years + " / mode=" + (gameSteps ? "game-boundary (quick progress)" : "calendar-boundary (monthly/event comparison)") + " / difficulty=normal");
+                _summary.WriteLine("Policy: fresh standard club; delegate draft, sign affordable picks, auto-renew at calendar boundaries; no manual FA/trades/injected cash.");
+                _summary.WriteLine("Simulation excludes rendering, user input, report IO and annual isolated disk save/load. news_pre_sync is a subset of prep; news_advance and other_post partition news_post.");
+                _summary.WriteLine("Dates are start-of-day boundaries. Month attribution uses turn start date. Times in milliseconds; memory is sampled, not peak.");
+                _summary.Flush();
+                _turns = Writer("turns.csv");
+                _turns.WriteLine("from,to,phase,select_ms,simulation_ms,decision_ms,prep_ms,league_ms,management_ms,news_post_ms,news_pre_sync_ms,news_advance_ms,other_post_ms");
+                _months = Writer("months.csv");
+                _months.WriteLine("year,month,status," + TimingHeader);
+                _years = Writer("years.csv");
+                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles");
+                var clock = Stopwatch.StartNew();
+                _simulation = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
+                Date = _simulation.Calendar.CurrentDate;
+                if (Date != new DateTime(DynastyEnding.StartYear, 1, 1)) throw new InvalidOperationException("Unexpected benchmark start date.");
+                _year = new DevBenchmarkYear { Year = Date.Year };
+                _monthStart = Date;
+                _summary.WriteLine("initialization_ms=" + N(clock.Elapsed.TotalMilliseconds));
+                Flush();
+            }
+            catch (Exception ex)
+            {
+                try { Finish("FAIL", ex); } catch { Dispose(); }
+                throw;
+            }
+        }
+
+        private StreamWriter Writer(string name) => new StreamWriter(Path.Combine(DirectoryName, name), false, new UTF8Encoding(true));
+        private static string N(double x) => x.ToString("0.000", Inv);
+        private static string D(DateTime date) => date == default ? "" : date.ToString("yyyy-MM-dd", Inv);
+        private static string PhaseValues(ProgressTiming t) => string.Join(",", new[] {
+            t.PreparationMs, t.LeagueMs, t.ManagementMs, t.NewsMs, t.NewsPreSyncMs, t.NewsAdvanceMs, t.OtherPostMs
+        }.Select(x => x.ToString(Inv)));
+        private static string TimingValues(DevBenchmarkTiming t) => string.Join(",", t.Steps.ToString(Inv),
+            N(t.SelectMs), N(t.SimulationMs), N(t.DecisionsMs), PhaseValues(t.Parts), N(t.AverageMs),
+            N(t.P95Ms), N(t.MaxMs), D(t.SlowestTurn));
+
+        public void Step()
+        {
+            if (Finished || _disposed) return;
+            switch (_stage)
+            {
+                case Stage.Save: SaveCheckpoint(); _stage = Stage.Load; return;
+                case Stage.Load: LoadCheckpoint(); _stage = Stage.Record; return;
+                case Stage.Record: RecordYear(); return;
+                default: AdvanceOne(); return;
+            }
+        }
+
+        private void AdvanceOne()
+        {
+            var from = Date;
+            var clock = Stopwatch.StartNew();
+            DateTime next = _gameSteps ? SeasonTurnRunner.NextQuickStep(_simulation, _end) :
+                _simulation.Calendar.GetNextTurn().Date;
+            if (next > _end) next = _end;
+            double select = clock.Elapsed.TotalMilliseconds;
+            clock.Restart();
+            var result = SeasonTurnRunner.Advance(_simulation, next);
+            double sim = clock.Elapsed.TotalMilliseconds;
+            Date = _simulation.Calendar.CurrentDate;
+            if (result.PreviousDate != from || result.Milestone.Date != Date || Date <= from || Date > next)
+                throw new InvalidOperationException("Benchmark calendar failed to advance: " + D(from) + " -> " + D(Date));
+            if (++_totalTurns > RequestedYears * 367) throw new InvalidOperationException("Benchmark turn safety limit exceeded.");
+
+            clock.Restart();
+            bool drafted = _simulation.Draft.InProgress;
+            if (drafted) _simulation.Draft.DelegateRemaining(65);
+            if (_simulation.Draft.InProgress) throw new InvalidOperationException("Delegated draft did not finish.");
+            // The benchmark does not perform expensive synthetic recruitment checks
+            // after every single match. Use major/calendar boundaries as in the editor test.
+            if (!DynastyEnding.IsComplete(_simulation) && (drafted || result.Milestone.Phase != SeasonPhase.GameTurn ||
+                from.Month != Date.Month || from.Year != Date.Year))
+            {
+                if (Date.Month <= 3 || Date.Month == 12) _simulation.RosterManagement.AutoRenewAll(Date);
+                foreach (var pick in _simulation.Draft.History.Where(p => p.IsOwn && p.Status == DraftPickStatus.Pending).ToList())
+                    if (_simulation.Draft.ReviewContract(pick, pick.AskingBonusEok, 50, Date) == null)
+                    {
+                        string reason = _simulation.Draft.SignOwn(pick, pick.AskingBonusEok, 50, Date);
+                        if (reason != null) throw new InvalidOperationException("Validated benchmark rookie contract rejected: " + reason);
+                    }
+            }
+            double decisions = clock.Elapsed.TotalMilliseconds;
+            LastTurnMs = sim;
+            _turns.WriteLine(string.Join(",", D(from), D(Date), result.Milestone.Phase.ToString(),
+                N(select), N(sim), N(decisions), PhaseValues(result.Timing)));
+            _year.Timing.Add(from, select, sim, decisions, result.Timing);
+            _month.Add(from, select, sim, decisions, result.Timing);
+            if (Date.Month != from.Month || Date.Year != from.Year)
+            {
+                WriteMonth("COMPLETE");
+                _monthStart = Date;
+                _month = new DevBenchmarkTiming();
+                Flush();
+            }
+            if (Date.Year != from.Year)
+            {
+                var regular = _simulation.League.Seasons.Single(x => x.Year == from.Year);
+                var futures = _simulation.League.Futures.ForYear(from.Year);
+                _year.RegularGames = regular.GamesPlayed;
+                _year.FuturesGames = futures.GamesPlayed;
+                _year.Forfeits = regular.Schedule.Count(g => g.Forfeit) + futures.Schedule.Count(g => g.Forfeit);
+                _year.Articles = _simulation.Newsroom.Articles.Count;
+                _stage = Stage.Save;
+            }
+        }
+
+        private void SaveCheckpoint()
+        {
+            var clock = Stopwatch.StartNew();
+            // Same save preparation as SaveUI, but on the isolated session only.
+            _simulation.Clubhouse.CaptureRosters(_simulation, Date);
+            _simulation.Newsroom.Synchronize(_simulation, Date);
+            _simulation.Board.Ensure(_simulation, Date);
+            _year.SavePrepMs = clock.Elapsed.TotalMilliseconds;
+            clock.Restart();
+            bool success = GameSaveStore.TrySaveForTest(_checkpoint, 0, _simulation, out string reason);
+            _year.SaveMs = clock.Elapsed.TotalMilliseconds;
+            if (!success) throw new IOException("Isolated autosave failed: " + reason);
+            _year.SaveBytes = new FileInfo(Path.Combine(_checkpoint, "auto.bdsv")).Length;
+        }
+
+        private void LoadCheckpoint()
+        {
+            var clock = Stopwatch.StartNew();
+            bool success = GameSaveStore.TryLoadForTest(_checkpoint, 0, false, out var restored, out string reason);
+            _year.LoadMs = clock.Elapsed.TotalMilliseconds;
+            if (!success || restored == null) throw new IOException("Isolated load failed: " + reason);
+            if (restored.Calendar.CurrentDate != Date || restored.League.Seasons.Count != _simulation.League.Seasons.Count)
+                throw new InvalidDataException("Isolated checkpoint restored a different timeline.");
+            _simulation = restored; // keep advancing the restored graph, as a player would
+        }
+
+        private void RecordYear()
+        {
+            _year.ManagedBytes = GC.GetTotalMemory(false);
+            _year.AllocatedBytes = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+            WriteYear("COMPLETE");
+            Completed.Add(_year);
+            _summary.WriteLine(_year.Brief);
+            Flush();
+            if (Date >= _end)
+            {
+                if (Completed.Count != RequestedYears ||
+                    (RequestedYears == DynastyEnding.Years && !DynastyEnding.IsComplete(_simulation)))
+                    throw new InvalidOperationException("Requested benchmark horizon not reached.");
+                _year = null;
+                Finish("COMPLETE");
+            }
+            else
+            {
+                _year = new DevBenchmarkYear { Year = Date.Year };
+                _stage = Stage.Advance;
+            }
+        }
+
+        private void WriteMonth(string status)
+        {
+            if (_month == null || _month.Steps == 0 || _months == null) return;
+            _months.WriteLine(_monthStart.Year.ToString(Inv) + "," + _monthStart.Month.ToString(Inv) + "," + status + "," + TimingValues(_month));
+        }
+        private void WriteYear(string status)
+        {
+            if (_year == null || _year.Timing.Steps == 0 || _years == null) return;
+            _years.WriteLine(string.Join(",", _year.Year.ToString(Inv), status, TimingValues(_year.Timing),
+                N(_year.SavePrepMs), N(_year.SaveMs), N(_year.LoadMs), _year.SaveBytes.ToString(Inv),
+                _year.ManagedBytes.ToString(Inv), _year.AllocatedBytes.ToString(Inv), _year.RegularGames.ToString(Inv),
+                _year.FuturesGames.ToString(Inv), _year.Forfeits.ToString(Inv), _year.Articles.ToString(Inv)));
+        }
+        private void Flush()
+        {
+            _turns?.Flush(); _months?.Flush(); _years?.Flush(); _summary?.Flush();
+        }
+
+        public void Finish(string status, Exception error = null)
+        {
+            if (Finished) return;
+            Status = status;
+            Error = error?.Message ?? "";
+            _wall.Stop();
+            try
+            {
+                if (status != "COMPLETE") { WriteMonth("PARTIAL"); WriteYear("PARTIAL"); }
+                _summary?.WriteLine("status=" + status + " / completed=" + Completed.Count + "/" + RequestedYears +
+                    " / date=" + D(Date) + " / turns=" + _totalTurns + " / wall_seconds=" + N(WallSeconds));
+                if (error != null) _summary?.WriteLine(error.ToString());
+                Flush();
+            }
+            finally { Dispose(); }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _simulation = null;
+            // Keep only the reports; remove the large isolated autosave and its backup.
+            // The directory is created with a unique name and never points at Saves.
+            foreach (var writer in new[] { _turns, _months, _years, _summary })
+                try { writer?.Dispose(); } catch (Exception ex) { UnityEngine.Debug.LogWarning(ex.Message); }
+            try { if (Directory.Exists(_checkpoint)) Directory.Delete(_checkpoint, true); }
+            catch (Exception ex) { UnityEngine.Debug.LogWarning("Benchmark checkpoint cleanup: " + ex.Message); }
+        }
+    }
+}
+#endif

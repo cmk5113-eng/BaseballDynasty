@@ -482,8 +482,8 @@ namespace BaseballDynasty
             catch (Exception error) { reason = error.Message; return false; }
         }
 
-#if UNITY_EDITOR
-        // Explicit isolated directory for editor fixtures; never redirect the live save directory.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // Explicit isolated directory for editor fixtures and the DEV benchmark; never redirect the live save directory.
         public static bool TrySaveForTest(string directory, int slot, GameSession session, out string reason) =>
             TrySaveAt(directory, slot, session, out reason);
         public static bool TryLoadForTest(string directory, int slot, bool backup, out GameSession session, out string reason) =>
