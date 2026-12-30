@@ -24,6 +24,7 @@ namespace BaseballDynasty
         public DateTime TrackingSince;
         public List<FacilityPolicyChange> Policies = new();
         public List<RivalFacilityPlan> Rivals = new();
+        public StadiumBusinessData StadiumBusiness = new();
         public FacilityManagement() { }
         public FacilityManagement(DateTime date) { TrackingSince = date.Date; }
     }
@@ -86,6 +87,7 @@ namespace BaseballDynasty
         public readonly List<FacilityProject> Projects = new();
         public List<VenueProject> Venues = new();
         public FacilityManagement Management;
+        public StadiumBusinessData StadiumBusiness => Management.StadiumBusiness;
         public readonly FacilityDefinition[] Definitions =
         {
             new FacilityDefinition(FacilityKind.Stadium, "홈구장", "관중 수용 규모와 홈경기 매출 기회 확대",
@@ -127,8 +129,8 @@ namespace BaseballDynasty
         public int Level(FacilityKind kind) => LevelAt(kind, CurrentDate);
         public FacilityProject ActiveProject(FacilityKind kind, DateTime date) =>
             Projects.LastOrDefault(p => p.Kind == kind && p.Active(date.Date));
-        public int ActiveCount(DateTime date) => Projects.Count(p => p.Active(date.Date)) + Venues.Count(v => v.Start <= date && date < v.Finish);
-        public float TotalInvestedEok => Projects.Sum(p => p.CostEok) + Venues.Sum(v=>v.CostEok);
+        public int ActiveCount(DateTime date) => Projects.Count(p => p.Active(date.Date)) + Venues.Count(v => v.Start <= date && date < v.Finish) + StadiumBusiness.ActiveCount(date);
+        public float TotalInvestedEok => Projects.Sum(p => p.CostEok) + Venues.Sum(v=>v.CostEok) + StadiumBusiness.TotalInvested;
         public float CurrentAssetValueEok(DateTime date)
         {
             float value = 0f;
@@ -141,7 +143,7 @@ namespace BaseballDynasty
             }
             var venue = VenueAt(date);
             if (venue != null) value += venue.CostEok * ConditionAt(FacilityKind.Stadium,date)/100f;
-            return value;
+            return value + StadiumBusiness.AssetValue(date)*ConditionAt(FacilityKind.Stadium,date)/100f;
         }
         public FacilityMaintenancePolicy MaintenancePolicyAt(DateTime date)
         {
@@ -213,14 +215,14 @@ namespace BaseballDynasty
         {
             float total = 0f;
             foreach (var d in Definitions) total += d.Maintenance[LevelAt(d.Kind, date, clubId) - 1];
-            return total;
+            return total + StadiumBusiness.Maintenance(date,clubId);
         }
         public float RivalPeriodMaintenance(int clubId, int year, int month)
         {
             var projects = ClubProjects(clubId);
-            if (projects == null || projects.Count == 0) return 0f;
+            if (projects == null || projects.Count == 0) return StadiumBusiness.PeriodMaintenance(year,month,clubId);
             var first = new DateTime(year,month,1); var end = first.AddMonths(1);
-            float total = RivalMaintenance(clubId, first);
+            float total = RivalMaintenance(clubId, first) - StadiumBusiness.Maintenance(first,clubId) + StadiumBusiness.PeriodMaintenance(year,month,clubId);
             foreach (var p in projects)
                 if (p.Finish > first && p.Finish < end && p.TargetLevel > p.FromLevel)
                 {
@@ -234,7 +236,7 @@ namespace BaseballDynasty
         {
             float total = _finance.MonthlyFacilityExpenseEok;
             foreach (var d in Definitions) total += d.Maintenance[LevelAt(d.Kind, date) - 1];
-            return (total + (VenueAt(date)?.MaintenanceEok ?? 0f)) * MaintenanceFactor(MaintenancePolicyAt(date));
+            return (total + (VenueAt(date)?.MaintenanceEok ?? 0f) + StadiumBusiness.Maintenance(date)) * MaintenanceFactor(MaintenancePolicyAt(date));
         }
         public float PeriodMaintenance(int year, int month)
         {
@@ -244,8 +246,8 @@ namespace BaseballDynasty
             for (int i = 1; i <= days; i++) total += MonthlyMaintenance(new DateTime(year, month, i)) / days;
             return total;
         }
-        public float CapitalSpent(int year, int month) => Projects.Where(p => p.Start.Year == year && p.Start.Month == month).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year && v.Start.Month==month).Sum(v=>v.CostEok);
-        public float YearCapitalSpent(int year) => Projects.Where(p => p.Start.Year == year).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year).Sum(v=>v.CostEok);
+        public float CapitalSpent(int year, int month) => Projects.Where(p => p.Start.Year == year && p.Start.Month == month).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year && v.Start.Month==month).Sum(v=>v.CostEok) + StadiumBusiness.CapitalSpent(year,month);
+        public float YearCapitalSpent(int year) => Projects.Where(p => p.Start.Year == year).Sum(p => p.CostEok) + Venues.Where(v=>v.Start.Year==year).Sum(v=>v.CostEok) + StadiumBusiness.CapitalSpent(year);
         public VenueProject VenueAt(DateTime date) => Venues.LastOrDefault(v=>v.Finish<=date);
         public int StadiumCapacityAt(DateTime date) => (VenueAt(date)?.Seats ?? BaseStadiumSeats) + StadiumSeats[LevelAt(FacilityKind.Stadium, date) - 1] - StadiumSeats[0];
         public int RivalStadiumCapacity(int clubId, int baseSeats, DateTime date)
@@ -254,7 +256,7 @@ namespace BaseballDynasty
         {
             city=city?.Trim();
             if(date.Date!=CurrentDate || string.IsNullOrWhiteSpace(city) || city.Length>20) return "연고지 이름을 1~20자로 입력하세요.";
-            if(Venues.Any(v=>v.Finish>date) || ActiveProject(FacilityKind.Stadium,date)!=null || ActiveCount(date)>=MaxConcurrentProjects) return "다른 구장 공사 또는 공사 한도에 걸려 있습니다.";
+            if(StadiumBusiness.ActiveCount(date)>0 || Venues.Any(v=>v.Finish>date) || ActiveProject(FacilityKind.Stadium,date)!=null || ActiveCount(date)>=MaxConcurrentProjects) return "다른 구장 공사 또는 공사 한도에 걸려 있습니다.";
             if(Venues.Count>0 && Venues.Last().Finish.AddYears(5)>date) return "신구장 완공 후 5년 동안 새 구장을 착공할 수 없습니다.";
             bool move=city!=currentCity;
             float cost=(move?220f:180f) * LeagueEconomy.CostIndex(date.Year);

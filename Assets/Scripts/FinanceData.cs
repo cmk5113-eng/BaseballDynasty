@@ -26,6 +26,8 @@ namespace BaseballDynasty
         public float MarketingExpenseEok;
         public float TravelExpenseEok;
         public float CampaignExpenseEok, MatchdayExpenseEok;
+        public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueAdsEok, VenueMuseumEok, VenueServiceExpenseEok;
+        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok;
         public float FacilityCapitalInvestmentEok; // 착공 시 이미 현금에서 지출. 영업비용에 재합산하지 않는다.
 
         public float TotalRevenueEok;
@@ -91,7 +93,13 @@ namespace BaseballDynasty
             float sponsorOther=r.SponsorshipRevenueEok-r.SponsorFixedRevenueEok-r.SponsorBonusRevenueEok;
             if(Math.Abs(sponsorOther)>.005f)Add(Revenue,"스폰서 기타 수익",sponsorOther);
             Add(Revenue,"상품·굿즈 수익",r.MerchandiseRevenueEok);
-            float otherRevenue=r.TotalRevenueEok-(r.TicketRevenueEok+r.BroadcastingRevenueEok+r.SponsorshipRevenueEok+r.MerchandiseRevenueEok);
+            Add(Revenue,"프리미엄 좌석",r.VenuePremiumEok);
+            Add(Revenue,"스카이박스",r.VenueSkyboxEok);
+            Add(Revenue,"공식 스토어",r.VenueShopEok);
+            Add(Revenue,"식음료 매장",r.VenueFoodEok);
+            Add(Revenue,"전광판 광고",r.VenueAdsEok);
+            Add(Revenue,"역사관",r.VenueMuseumEok);
+            float otherRevenue=r.TotalRevenueEok-(r.TicketRevenueEok+r.BroadcastingRevenueEok+r.SponsorshipRevenueEok+r.MerchandiseRevenueEok+r.VenueRevenueEok);
             if(Math.Abs(otherRevenue)>.005f)Add(Revenue,"기타 영업수익 (이전 기록)",otherRevenue);
             Add(Expense,"선수 급여",r.PlayerPayrollExpenseEok);
             Add(Expense,"프런트·직원 급여",r.FrontOfficeExpenseEok);
@@ -100,8 +108,9 @@ namespace BaseballDynasty
             Add(Expense,"캠페인·팬 행사",r.CampaignExpenseEok);
             Add(Expense,"홈경기 운영비",r.MatchdayExpenseEok);
             Add(Expense,"이동·원정비",r.TravelExpenseEok);
+            Add(Expense,"구장 사업 운영비",r.VenueServiceExpenseEok);
             float otherExpense=r.TotalExpenseEok-(r.PlayerPayrollExpenseEok+r.FrontOfficeExpenseEok+r.FacilityExpenseEok+
-                r.MarketingExpenseEok+r.CampaignExpenseEok+r.MatchdayExpenseEok+r.TravelExpenseEok);
+                r.MarketingExpenseEok+r.CampaignExpenseEok+r.MatchdayExpenseEok+r.TravelExpenseEok+r.VenueServiceExpenseEok);
             if(Math.Abs(otherExpense)>.005f)Add(Expense,"기타 영업비용 (이전 기록)",otherExpense);
         }
     }
@@ -449,8 +458,9 @@ namespace BaseballDynasty
                     SponsorshipRevenueEok=m.SponsorshipRevenueEok,SponsorFixedRevenueEok=m.SponsorFixedEok,SponsorBonusRevenueEok=m.SponsorBonusEok,
                     MerchandiseRevenueEok=m.MerchandiseRevenueEok,MarketingExpenseEok=m.MarketingExpenseEok,
                     CampaignExpenseEok=m.CampaignExpenseEok,MatchdayExpenseEok=m.MatchdayExpenseEok,TravelExpenseEok=m.TravelExpenseEok,
-                    TotalRevenueEok=m.TicketRevenueEok+m.SponsorshipRevenueEok+m.MerchandiseRevenueEok,
-                    TotalExpenseEok=m.MarketingExpenseEok+m.CampaignExpenseEok+m.MatchdayExpenseEok+m.TravelExpenseEok};
+                    VenuePremiumEok=m.VenuePremiumEok, VenueSkyboxEok=m.VenueSkyboxEok, VenueShopEok=m.VenueShopEok, VenueFoodEok=m.VenueFoodEok, VenueAdsEok=m.VenueAdsEok, VenueMuseumEok=m.VenueMuseumEok, VenueServiceExpenseEok=m.VenueServiceExpenseEok,
+                    TotalRevenueEok=m.TicketRevenueEok+m.SponsorshipRevenueEok+m.MerchandiseRevenueEok+m.VenueRevenueEok,
+                    TotalExpenseEok=m.MarketingExpenseEok+m.CampaignExpenseEok+m.MatchdayExpenseEok+m.TravelExpenseEok+m.VenueServiceExpenseEok};
                 result.AddOperating(accrued);
             }
             bool InPeriod(DateTime d)=>d.Date>=from&&d.Date<=through&&(!closedMonthsOnly||periods.Contains((d.Year,d.Month)));
@@ -468,6 +478,10 @@ namespace BaseballDynasty
                     FinancePeriodBreakdown.Add(result.DirectExpense,Facilities.Definition(p.Kind).Name+(p.FromLevel == p.TargetLevel ? " 개보수" : " 증축"),p.CostEok);
                 foreach(var p in Facilities.Venues.Where(p=>InPeriod(p.Start)))
                     FinancePeriodBreakdown.Add(result.DirectExpense,"신구장 착공",p.CostEok);
+                foreach(var p in Facilities.StadiumBusiness.Projects(0).Where(p=>InPeriod(p.Start)))
+                    FinancePeriodBreakdown.Add(result.DirectExpense,StadiumBusinessData.Definition(p.Kind).Name+" 시설 투자",p.CostEok);
+                foreach(var m in Facilities.StadiumBusiness.Memorials.Where(m=>m.ClubId==0&&InPeriod(m.Date)))
+                    FinancePeriodBreakdown.Add(result.DirectExpense,StadiumBusinessData.MemorialLabel(m.Kind)+" 기념사업",m.CostEok);
             }
             else foreach(var r in Reports.Where(r=>periods.Contains((r.Year,r.Month))))
                 FinancePeriodBreakdown.Add(result.DirectExpense,"시설 투자",r.FacilityCapitalInvestmentEok);
@@ -525,6 +539,13 @@ namespace BaseballDynasty
                 total.CampaignExpenseEok += r.CampaignExpenseEok;
                 total.MatchdayExpenseEok += r.MatchdayExpenseEok;
                 total.FacilityCapitalInvestmentEok += r.FacilityCapitalInvestmentEok;
+                total.VenuePremiumEok+=r.VenuePremiumEok;
+                total.VenueSkyboxEok+=r.VenueSkyboxEok;
+                total.VenueShopEok+=r.VenueShopEok;
+                total.VenueFoodEok+=r.VenueFoodEok;
+                total.VenueAdsEok+=r.VenueAdsEok;
+                total.VenueMuseumEok+=r.VenueMuseumEok;
+                total.VenueServiceExpenseEok+=r.VenueServiceExpenseEok;
                 total.TotalRevenueEok += r.TotalRevenueEok;
                 total.TotalExpenseEok += r.TotalExpenseEok;
                 total.NetIncomeEok += r.NetIncomeEok;
@@ -653,6 +674,13 @@ namespace BaseballDynasty
                 MarketingExpenseEok = business?.MarketingExpenseEok ?? MonthlyMarketingExpenseEok,
                 CampaignExpenseEok = business?.CampaignExpenseEok ?? 0f,
                 MatchdayExpenseEok = business?.MatchdayExpenseEok ?? 0f,
+                VenuePremiumEok=business?.VenuePremiumEok??0f,
+                VenueSkyboxEok=business?.VenueSkyboxEok??0f,
+                VenueShopEok=business?.VenueShopEok??0f,
+                VenueFoodEok=business?.VenueFoodEok??0f,
+                VenueAdsEok=business?.VenueAdsEok??0f,
+                VenueMuseumEok=business?.VenueMuseumEok??0f,
+                VenueServiceExpenseEok=business?.VenueServiceExpenseEok??0f,
                 TravelExpenseEok = travel
             };
 
@@ -660,7 +688,7 @@ namespace BaseballDynasty
                 report.TicketRevenueEok +
                 report.BroadcastingRevenueEok +
                 report.SponsorshipRevenueEok +
-                report.MerchandiseRevenueEok;
+                report.MerchandiseRevenueEok + report.VenueRevenueEok;
 
             report.TotalExpenseEok =
                 report.PlayerPayrollExpenseEok +
@@ -668,7 +696,7 @@ namespace BaseballDynasty
                 report.FacilityExpenseEok +
                 report.MarketingExpenseEok +
                 report.CampaignExpenseEok + report.MatchdayExpenseEok +
-                report.TravelExpenseEok;
+                report.TravelExpenseEok + report.VenueServiceExpenseEok;
 
             report.NetIncomeEok = report.TotalRevenueEok - report.TotalExpenseEok;
 

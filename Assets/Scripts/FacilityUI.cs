@@ -32,7 +32,8 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0f), Vector2.one, Vector2.zero, new Vector2(0f, -97f));
 
             TradeLabel(main.transform, _session.ClubName + " 시설 관리", 37, _white, 0.035f, 0.90f, 0.56f, 0.98f, true);
-            TradeLabel(main.transform, "시설 상태에 따라 실제 효과 감소", 21, _muted, 0.035f, 0.84f, 0.545f, 0.90f);
+            RuntimeUI.Button(main.transform,"구장 사업시설",_session.ClubColor,_white,new Vector2(.035f,.84f),new Vector2(.265f,.895f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness());
+            RuntimeUI.Button(main.transform,"역사관·기념시설",_panel2,_white,new Vector2(.28f,.84f),new Vector2(.535f,.895f),Vector2.zero,Vector2.zero,ShowStadiumMuseum);
             RuntimeUI.Button(main.transform, "리그 시설", _panel2, _white, new Vector2(.55f,.84f),new Vector2(.73f,.895f),Vector2.zero,Vector2.zero,ShowLeagueFacilities);
             RuntimeUI.Button(main.transform, "유지관리: " + FacilityData.MaintenanceLabel(facilities.MaintenancePolicyAt(date)), _panel2, _white,
                 new Vector2(.745f,.84f),new Vector2(.965f,.895f),Vector2.zero,Vector2.zero,ShowMaintenancePolicy);
@@ -66,7 +67,8 @@ namespace BaseballDynasty
             TradeLabel(panel.transform, "Lv." + level, 25, _green, 0.77f, 0.79f, 0.94f, 0.96f, true);
             float condition = facilities.ConditionAt(definition.Kind, date);
             Color conditionColor = condition >= 80f ? _green : condition >= 60f ? new Color(.95f,.73f,.35f) : new Color(.95f,.46f,.42f);
-            TradeLabel(panel.transform, "상태 " + condition.ToString("0") + "%", 19, conditionColor, .055f,.69f,.945f,.79f,true);
+            var named=facilities.StadiumBusiness.NamedFacility(definition.Kind);
+            TradeLabel(panel.transform, "상태 " + condition.ToString("0") + "%"+(named==null?"":" · "+named.Player.Name+" 기념"), 19, conditionColor, .055f,.69f,.945f,.79f,true);
             var conditionBar = RuntimeUI.Panel(panel.transform, "ConditionBar", _panel2, new Vector2(.055f,.655f),new Vector2(.945f,.68f),Vector2.zero,Vector2.zero);
             RuntimeUI.Panel(conditionBar.transform,"Fill",conditionColor,Vector2.zero,new Vector2(condition/100f,1f),Vector2.zero,Vector2.zero);
             TradeLabel(panel.transform, facilities.EffectLabel(definition.Kind, level), 20, _white, 0.055f, 0.51f, 0.945f, 0.65f, true);
@@ -98,7 +100,8 @@ namespace BaseballDynasty
             var project = facilities.ActiveProject(kind, date);
             var quote = facilities.Quote(kind, date);
             var dialog = RosterDialog("FacilityDetail", 0.19f, 0.12f);
-            TradeLabel(dialog.transform, definition.Name + " · Lv." + level, 36, _white, 0.045f, 0.85f, 0.95f, 0.98f, true);
+            var memorial=facilities.StadiumBusiness.NamedFacility(kind);
+            TradeLabel(dialog.transform, (memorial==null?definition.Name:memorial.Player.Name+" "+definition.Name) + " · Lv." + level, 36, _white, 0.045f, 0.85f, 0.95f, 0.98f, true);
             float condition = facilities.ConditionAt(kind, date);
             var last = facilities.LastRenewal(kind, date);
             TradeLabel(dialog.transform, definition.Description + " · 상태 " + condition.ToString("0.0") + "% / 최근 정비 " + last.ToString("yyyy.MM"), 22, _muted, 0.045f, 0.75f, 0.95f, 0.84f);
@@ -194,6 +197,129 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.78f,.045f),new Vector2(.955f,.13f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
+        private void ShowStadiumBusiness(int clubId=0)
+        {
+            var f=_session.Facilities;var b=f.StadiumBusiness;var date=_session.Calendar.CurrentDate;
+            var year=_session.Business.YearTotals(date.Year,clubId);
+            var dialog=RosterDialog("StadiumBusiness",.055f,.075f);
+            string club=_session.League.Clubs[clubId].Name(_session.ClubName);
+            TradeLabel(dialog.transform,club+" · 구장 사업시설",34,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"올해 추가 수익 "+Money2(year.VenueRevenueEok)+" / 사업 운영비 "+Money2(year.VenueServiceExpenseEok)+
+                " / 구장 상태 "+f.ConditionAt(FacilityKind.Stadium,date,clubId).ToString("0")+"%",21,_muted,.035f,.835f,.965f,.90f);
+            for(int i=0;i<StadiumBusinessData.Definitions.Length;i++)
+            {
+                var d=StadiumBusinessData.Definitions[i];float top=.815f-i*.10f;
+                int level=b.LevelAt(d.Kind,date,clubId);var project=b.Active(d.Kind,date,clubId);var q=b.Quote(d.Kind,date,clubId);
+                float upkeep=level==0?0f:d.Monthly[level-1]*LeagueEconomy.CostIndex(date.Year)*(clubId==0?FacilityData.MaintenanceFactor(f.MaintenancePolicyAt(date)):1f);
+                var row=RuntimeUI.Panel(dialog.transform,"Amenity_"+d.Kind,i%2==0?_panel2:_panel,new Vector2(.035f,top-.093f),new Vector2(.965f,top),Vector2.zero,Vector2.zero);
+                TradeLabel(row.transform,d.Name+"  ·  "+(level==0?"미설치":"Lv."+level),23,_white,.02f,.45f,.38f,.97f,true);
+                TradeLabel(row.transform,d.Effect,18,_muted,.02f,.02f,.52f,.46f);
+                string state=project!=null?"Lv."+project.TargetLevel+" 공사 · "+project.Finish.ToString("yy.MM.dd"):
+                    q==null?"최고 단계": "다음 Lv."+q.TargetLevel+"  "+Money2(q.CostEok);
+                TradeLabel(row.transform,state+"\n월 유지비 "+Money2(upkeep),19,_white,.53f,.04f,.80f,.96f);
+                if(clubId==0&&q!=null&&project==null)
+                    RuntimeUI.Button(row.transform,level==0?"설치":"증축",_session.ClubColor,_white,new Vector2(.82f,.12f),new Vector2(.98f,.88f),Vector2.zero,Vector2.zero,()=>ConfirmStadiumAmenity(d.Kind));
+            }
+            if(clubId!=0)
+            {
+                RuntimeUI.Button(dialog.transform,"이전 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.20f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+9)%10));
+                RuntimeUI.Button(dialog.transform,"다음 구단",_panel2,_white,new Vector2(.22f,.025f),new Vector2(.39f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness((clubId+1)%10));
+            }
+            else
+            {
+                RuntimeUI.Button(dialog.transform,"다른 구단",_panel2,_white,new Vector2(.035f,.025f),new Vector2(.22f,.10f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness(1));
+                RuntimeUI.Button(dialog.transform,"역사관·기념시설",_panel2,_white,new Vector2(.24f,.025f),new Vector2(.48f,.10f),Vector2.zero,Vector2.zero,ShowStadiumMuseum);
+            }
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.82f,.025f),new Vector2(.965f,.10f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ConfirmStadiumAmenity(StadiumAmenityKind kind)
+        {
+            var f=_session.Facilities;var b=f.StadiumBusiness;var date=_session.Calendar.CurrentDate;
+            var reason=b.CanBuild(f,_session.Finance,kind,date);
+            if(reason!=null){ShowModal("착공 불가",reason,"확인");return;}
+            var q=b.Quote(kind,date);var d=StadiumBusinessData.Definition(kind);
+            ShowConfirmModal(d.Name+" Lv."+q.TargetLevel,d.Effect+"\n착공비 "+Money2(q.CostEok)+" / 완공 "+q.Finish.ToString("yyyy.MM.dd")+
+                "\n공사비 즉시 지출 · 완공 후 구장 상태에 따라 실제 효과 적용","착공",()=>{
+                    if(b.TryBuild(f,_session.Finance,kind,_session.Calendar.CurrentDate,out string error))
+                    {AutoSaveReport();ShowStadiumBusiness();}
+                    else ShowModal("착공 불가",error,"확인");
+                });
+        }
+
+        private void ShowStadiumMuseum()
+        {
+            var date=_session.Calendar.CurrentDate;var b=_session.Facilities.StadiumBusiness;
+            var h=ClubHistorySummary.Build(_session.League,0);
+            var dialog=RosterDialog("StadiumMuseum",.08f,.075f);
+            int lv=b.LevelAt(StadiumAmenityKind.Museum,date);
+            TradeLabel(dialog.transform,_session.ClubName+" · 역사관 "+(lv==0?"미설치":"Lv."+lv),35,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,h.Seasons+"시즌 · "+h.Wins+"승 "+h.Losses+"패 "+h.Ties+"무   |   우승 "+h.Championships+"회 / 준우승 "+h.RunnersUp+"회",25,_white,.035f,.81f,.965f,.90f,true);
+            TradeLabel(dialog.transform,"우승 연도: "+(h.TitleYears.Count==0?"없음":string.Join(" · ",h.TitleYears.Skip(Math.Max(0,h.TitleYears.Count-10))))+
+                (h.TitleYears.Count>10?" (최근 10회)":"")+"\n영구결번 "+_session.Career.JerseyHonors.Count(x=>x.ClubId==0)+"명",20,_muted,.035f,.70f,.965f,.81f);
+            TradeLabel(dialog.transform,"레전드 기념시설",25,_white,.035f,.63f,.965f,.70f,true);
+            var memorials=b.Memorials.Where(m=>m.ClubId==0).OrderByDescending(m=>m.Date).ToList();
+            var content=RuntimeUI.ScrollArea(dialog.transform,"Memorials",new Vector2(.035f,.16f),new Vector2(.965f,.62f),Vector2.zero,Vector2.zero,Mathf.Max(270f,memorials.Count*59f));
+            int i=0;
+            foreach(var m in memorials)
+            {
+                var row=LeagueRow(content,i++,false);
+                LeagueColumns(row.transform,new[]{DisplayPlayerName(m.Player),StadiumBusinessData.MemorialLabel(m.Kind),m.Date.ToString("yyyy.MM.dd"),Money2(m.CostEok)},new[]{0f,.34f,.65f,.84f,1f},false,_green);
+            }
+            if(memorials.Count==0)TradeLabel(dialog.transform,"지정된 레전드 기념시설이 없습니다.",22,_muted,.05f,.35f,.95f,.44f);
+            RuntimeUI.Button(dialog.transform,"구단 역사 전체",_panel2,_white,new Vector2(.035f,.035f),new Vector2(.23f,.12f),Vector2.zero,Vector2.zero,()=>OpenClubHistory(0));
+            RuntimeUI.Button(dialog.transform,"기념시설 지정",_session.ClubColor,_white,new Vector2(.25f,.035f),new Vector2(.49f,.12f),Vector2.zero,Vector2.zero,ShowMemorialKinds);
+            RuntimeUI.Button(dialog.transform,"역사관 투자",_panel2,_white,new Vector2(.51f,.035f),new Vector2(.72f,.12f),Vector2.zero,Vector2.zero,()=>ShowStadiumBusiness());
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.80f,.035f),new Vector2(.965f,.12f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ShowMemorialKinds()
+        {
+            var b=_session.Facilities.StadiumBusiness;var date=_session.Calendar.CurrentDate;
+            var dialog=RosterDialog("MemorialKinds",.17f,.09f);
+            TradeLabel(dialog.transform,"레전드 기념시설 지정",33,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"은퇴 레전드 1인당 1개 · 동상 최대 10개 · 명명은 시설 Lv.2 이상",20,_muted,.035f,.82f,.965f,.90f);
+            foreach(MemorialKind kind in Enum.GetValues(typeof(MemorialKind)))
+            {
+                int i=(int)kind;float top=.80f-i*.096f;var k=kind;
+                var existing=kind==MemorialKind.Statue?null:b.NamedFacility((FacilityKind)(i-1));
+                string label=StadiumBusinessData.MemorialLabel(kind)+"  ·  "+(existing!=null?existing.Player.Name:
+                    kind==MemorialKind.Statue?b.Memorials.Count(m=>m.ClubId==0&&m.Kind==kind)+"/"+StadiumBusinessData.MaxStatues:
+                    "Lv."+_session.Facilities.LevelAt((FacilityKind)(i-1),date));
+                RuntimeUI.Button(dialog.transform,label+"  /  "+Money2(StadiumBusinessData.MemorialCost(kind,date.Year)),existing==null?_panel2:_panel,_white,
+                    new Vector2(.035f,top-.083f),new Vector2(.965f,top),Vector2.zero,Vector2.zero,()=>ShowMemorialCandidates(k));
+            }
+            RuntimeUI.Button(dialog.transform,"뒤로",_panel2,_white,new Vector2(.80f,.025f),new Vector2(.965f,.105f),Vector2.zero,Vector2.zero,ShowStadiumMuseum);
+        }
+
+        private void ShowMemorialCandidates(MemorialKind kind)
+        {
+            var b=_session.Facilities.StadiumBusiness;var date=_session.Calendar.CurrentDate;
+            var entries=ClubLegacyPlayers(0).Where(x=>x.Level==2&&x.Player.Retired&&!b.Memorials.Any(m=>m.ClubId==0&&m.Player==x.Player)).ToList();
+            var dialog=RosterDialog("MemorialCandidates",.10f,.085f);
+            TradeLabel(dialog.transform,StadiumBusinessData.MemorialLabel(kind)+" · 대상 선택",34,_white,.035f,.90f,.965f,.98f,true);
+            TradeLabel(dialog.transform,"영구결번 / 대표 구단 명예의 전당 / 구단 8시즌·WAR 기준 충족 은퇴 선수",21,_muted,.035f,.81f,.965f,.90f);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"Rows",new Vector2(.035f,.13f),new Vector2(.965f,.79f),Vector2.zero,Vector2.zero,Mathf.Max(400f,entries.Count*59f));
+            int i=0;
+            foreach(var x in entries)
+            {
+                var player=x.Player;var row=LeagueRow(content,i++,false);
+                TradeLabel(row.transform,DisplayPlayerName(player)+" · "+player.PrimaryPosition+"  |  구단 WAR "+(x.Performance?.War??0f).ToString("0.0"),22,_white,.02f,0f,.78f,1f,true);
+                RuntimeUI.Button(row.transform,"선택",_session.ClubColor,_white,new Vector2(.81f,.10f),new Vector2(.98f,.90f),Vector2.zero,Vector2.zero,()=>{
+                    var reason=b.MemorialProblem(_session,kind,player,date);
+                    if(reason!=null){ShowModal("지정 불가",reason,"확인");return;}
+                    ShowConfirmModal(player.Name+" "+StadiumBusinessData.MemorialLabel(kind),
+                        "비용 "+Money2(StadiumBusinessData.MemorialCost(kind,date.Year))+"\n구단의 역사에 영구 기록 · 팬 충성도 상승","지정",()=>{
+                            if(b.TryMemorial(_session,kind,player,_session.Calendar.CurrentDate,out string error))
+                            {AutoSaveReport();ShowStadiumMuseum();}
+                            else ShowModal("지정 불가",error,"확인");
+                        });
+                });
+            }
+            if(entries.Count==0)TradeLabel(dialog.transform,"지정 가능한 은퇴 레전드가 없습니다.",23,_muted,.05f,.40f,.95f,.50f);
+            RuntimeUI.Button(dialog.transform,"뒤로",_panel2,_white,new Vector2(.80f,.035f),new Vector2(.965f,.11f),Vector2.zero,Vector2.zero,ShowMemorialKinds);
+        }
+
         private void ShowLeagueFacilities()
         {
             var f=_session.Facilities;var date=_session.Calendar.CurrentDate;
@@ -226,18 +352,29 @@ namespace BaseballDynasty
             float[] bounds = { 0f, .22f, .34f, .51f, .68f, .84f, 1f };
             var header = RuntimeUI.Panel(dialog.transform, "FacilityHistoryHeader", _panel2, new Vector2(0.035f, 0.725f), new Vector2(0.965f, 0.79f), Vector2.zero, Vector2.zero);
             LeagueColumns(header.transform, headers, bounds, true);
-            var projects = facilities.Projects.OrderByDescending(p => p.Start).ToList();
-            var content = RuntimeUI.ScrollArea(dialog.transform, "FacilityHistoryRows", new Vector2(0.035f, 0.13f), new Vector2(0.965f, 0.715f),
-                Vector2.zero, Vector2.zero, Mathf.Max(420f, projects.Count * 59f));
-            for (int i = 0; i < projects.Count; i++)
+            var rows=new System.Collections.Generic.List<(DateTime Date,string[] Cells,bool Active,Action Open)>();
+            foreach(var p in facilities.Projects)
+                rows.Add((p.Start,new[]{facilities.Definition(p.Kind).Name,p.FromLevel==p.TargetLevel?"개보수":p.FromLevel+" → "+p.TargetLevel,
+                    p.Start.ToString("yy.MM.dd"),p.Finish.ToString("yy.MM.dd"),Money2(p.CostEok),
+                    p.Complete(date)?"완공":(p.Progress(date)*100f).ToString("0")+"%"},p.Active(date),()=>ShowFacilityDetail(p.Kind)));
+            foreach(var p in facilities.StadiumBusiness.Projects(0))
+                rows.Add((p.Start,new[]{StadiumBusinessData.Definition(p.Kind).Name,p.FromLevel+" → "+p.TargetLevel,
+                    p.Start.ToString("yy.MM.dd"),p.Finish.ToString("yy.MM.dd"),Money2(p.CostEok),
+                    p.Finish<=date?"완공":"공사 중"},p.Active(date),()=>ShowStadiumBusiness()));
+            foreach(var p in facilities.Venues)
+                rows.Add((p.Start,new[]{p.Name,"신구장",p.Start.ToString("yy.MM.dd"),p.Finish.ToString("yy.MM.dd"),Money2(p.CostEok),
+                    p.Finish<=date?"완공":"공사 중"},p.Finish>date,OpenVenueCenter));
+            foreach(var m in facilities.StadiumBusiness.Memorials.Where(m=>m.ClubId==0))
+                rows.Add((m.Date,new[]{m.Player.Name,StadiumBusinessData.MemorialLabel(m.Kind),m.Date.ToString("yy.MM.dd"),"-",Money2(m.CostEok),"지정"},false,ShowStadiumMuseum));
+            var content=RuntimeUI.ScrollArea(dialog.transform,"FacilityHistoryRows",new Vector2(.035f,.13f),new Vector2(.965f,.715f),
+                Vector2.zero,Vector2.zero,Mathf.Max(420f,rows.Count*59f));
+            int i=0;
+            foreach(var entry in rows.OrderByDescending(x=>x.Date))
             {
-                var project = projects[i];
-                var row = LeagueRow(content, i, project.Active(date), () => ShowFacilityDetail(project.Kind));
-                LeagueColumns(row.transform, new[] { facilities.Definition(project.Kind).Name, project.FromLevel == project.TargetLevel ? "개보수" : project.FromLevel + " → " + project.TargetLevel,
-                    project.Start.ToString("yy.MM.dd"), project.Finish.ToString("yy.MM.dd"), Money2(project.CostEok),
-                    project.Complete(date) ? "완공" : (project.Progress(date) * 100f).ToString("0") + "%" }, bounds);
+                var row=LeagueRow(content,i++,entry.Active,entry.Open);
+                LeagueColumns(row.transform,entry.Cells,bounds);
             }
-            if (projects.Count == 0) TradeLabel(content, "아직 착공한 시설이 없습니다.", 24, _muted, 0.025f, 0.80f, 0.95f, 0.98f);
+            if(rows.Count==0)TradeLabel(content,"아직 착공한 시설이 없습니다.",24,_muted,.025f,.80f,.95f,.98f);
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.82f, 0.035f), new Vector2(0.965f, 0.11f), Vector2.zero, Vector2.zero, CloseModal);
         }

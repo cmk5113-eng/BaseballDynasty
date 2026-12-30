@@ -85,6 +85,18 @@ namespace BaseballDynasty
         public int Year, Month, ClubId, HomeGames, AwayGames, Attendance, SeatsOffered, Sellouts;
         public float TicketRevenueEok, MerchandiseRevenueEok, SponsorFixedEok, SponsorBonusEok;
         public float MarketingExpenseEok, CampaignExpenseEok, MatchdayExpenseEok, TravelExpenseEok;
+        public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueAdsEok, VenueMuseumEok, VenueServiceExpenseEok;
+        public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok;
+        public void AddVenue(StadiumReceipt r)
+        {
+            VenuePremiumEok += r.Premium;
+            VenueSkyboxEok += r.Skybox;
+            VenueShopEok += r.Shop;
+            VenueFoodEok += r.Food;
+            VenueAdsEok += r.Ads;
+            VenueMuseumEok += r.Museum;
+            VenueServiceExpenseEok += r.Service;
+        }
         public int FansEnd;
         public float PopularityEnd, LoyaltyEnd;
         public float SponsorshipRevenueEok => SponsorFixedEok + SponsorBonusEok;
@@ -99,6 +111,13 @@ namespace BaseballDynasty
             SponsorFixedEok += other.SponsorFixedEok; SponsorBonusEok += other.SponsorBonusEok;
             MarketingExpenseEok += other.MarketingExpenseEok; CampaignExpenseEok += other.CampaignExpenseEok;
             MatchdayExpenseEok += other.MatchdayExpenseEok; TravelExpenseEok += other.TravelExpenseEok;
+            VenuePremiumEok += other.VenuePremiumEok;
+            VenueSkyboxEok += other.VenueSkyboxEok;
+            VenueShopEok += other.VenueShopEok;
+            VenueFoodEok += other.VenueFoodEok;
+            VenueAdsEok += other.VenueAdsEok;
+            VenueMuseumEok += other.VenueMuseumEok;
+            VenueServiceExpenseEok += other.VenueServiceExpenseEok;
             FansEnd = other.FansEnd; PopularityEnd = other.PopularityEnd; LoyaltyEnd = other.LoyaltyEnd;
         }
     }
@@ -107,6 +126,7 @@ namespace BaseballDynasty
     {
         public int Attendance, Capacity, AverageTicketWon;
         public float TicketRevenueEok, MerchandiseRevenueEok, SponsorBonusEok, MatchdayExpenseEok, AwayExpenseEok;
+        public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueServiceExpenseEok;
         public bool SoldOut => Capacity > 0 && Attendance == Capacity;
     }
 
@@ -312,6 +332,14 @@ namespace BaseballDynasty
                     gain = 3f; fans = 5000f; milestone = "오랜 기다림 끝 포스트시즌 진출";
                 }
                 if (playoff) c.LastPlayoffYear = season.Year;
+                int age=season.Year-LeagueEconomy.BaseYear+1;
+                if(!backfill && (age==25||age==50||age==100))
+                {
+                    gain+=age==25?2f:age==50?3f:4f; fans+=age==25?3000f:age==50?5000f:7000f;
+                    string anniversary="구단 창단 "+age+"주년";
+                    milestone=milestone==null?anniversary:milestone+" / "+anniversary;
+                    if(club.ClubId==0)_finance.DifficultySession?.Newsroom?.Publish(date,NewsCategory.Club,anniversary,"구단의 역사와 팬들의 성원을 기념합니다.",0,true);
+                }
                 if (backfill || milestone == null) continue;
                 club.Loyalty = Clamp(club.Loyalty + gain, 10f, 100f);
                 club.Popularity = Clamp(club.Popularity + gain * 1.5f, 10f, 100f);
@@ -459,14 +487,28 @@ namespace BaseballDynasty
                     }
                     // Every club must continuously retain its audience, even at the cap.
                     // Apply all gains and natural churn together, once per cursor day.
-                    AdvanceFanBase(club, day, budget, campaign != null);
+                    float museum=0f;
+                    var venues=_finance.Facilities?.StadiumBusiness;
+                    if(venues?.HasPortfolio(club.ClubId)==true)
+                    {
+                        var e=venues.Effects(day,club.ClubId,_finance.Facilities.ConditionAt(FacilityKind.Stadium,day,club.ClubId));
+                        int memorials=e.Museum>0f?venues.MemorialCount(club.ClubId):0;
+                        entry.AddVenue(StadiumBusinessData.DailyReceipts(e,club,day,memorials));
+                        museum=e.Museum*(1f+Math.Min(6,memorials)*.05f);
+                        if(venues.MuseumOpenedOn(day,club.ClubId))
+                        {
+                            RecordFranchiseHonor(club.ClubId,day,"구단 역사관 개관",2f);
+                            if(club.ClubId==0)_finance.DifficultySession?.Newsroom?.Publish(day,NewsCategory.Club,"구단 역사관 개관","구단의 역사와 레전드의 발자취를 기념하는 역사관이 문을 열었습니다.",0,true);
+                        }
+                    }
+                    AdvanceFanBase(club, day, budget, campaign != null,museum);
                     Snapshot(entry, club);
                 }
                 Cursor = Cursor.AddDays(1);
             }
         }
 
-        private void AdvanceFanBase(ClubBusiness club, DateTime day, float budget, bool campaign)
+        private void AdvanceFanBase(ClubBusiness club, DateTime day, float budget, bool campaign,float museum)
         {
             float pressure=club.ClubId==0?DifficultyRules.FanRetentionPressure(_finance.DifficultySession?.Difficulty):1f;
             float quietSeason=day.Month<=2||day.Month>=11?1.12f:1f;
@@ -483,7 +525,7 @@ namespace BaseballDynasty
 
             float effect=(float)Math.Sqrt(Math.Max(0f,budget))-1.20f;
             float popularityGain=effect*.055f+(campaign ? .025f : 0f);
-            float loyaltyGain=effect*.012f+(campaign ? .014f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day)*.5f;
+            float loyaltyGain=museum*.0035f+effect*.012f+(campaign ? .014f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day)*.5f;
             float trustTarget = 53f + (club.CoreShare - .3f) * 12f + Clamp(effect * 8f, -8f, 8f);
             club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (trustTarget-club.Community.OwnerTrust)*.001f,10f,100f);
             float fanGain=effect*130f+(campaign?55f:0f);
@@ -531,12 +573,15 @@ namespace BaseballDynasty
             float stadium = _finance.Facilities?.EffectiveLevelBonus(FacilityKind.Stadium, game.Date, home.ClubId) ?? 0f;
             // Fixed market reference, not the expanded seat count. New seats only
             // convert previously unmet demand into paying attendance.
-            demand = demand * (.88f + condition * .0012f);
+            var e=_finance.Facilities?.StadiumBusiness.Effects(game.Date,home.ClubId,condition)??default;
+            demand = (demand+e.Comfort*.012f) * (.88f + condition * .0012f);
             int fans = game.Forfeit ? 0 : AttendanceFromDemand(capacity, demand);
             float merch = fans * (1450f + home.Loyalty * 11f) * (1f + stadium * .02f) * (1f + (home.CoreShare - .30f) * .12f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
             merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date) * PlayerSkillRules.BoxOfficeMerchandise(game.Home.Roster, game.Date);
             if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
+            var extra=StadiumBusinessData.MatchReceipts(e,home,fans,capacity,game.Date.Year);
             return new MatchBusinessRecord {
+                VenuePremiumEok=extra.Premium, VenueSkyboxEok=extra.Skybox, VenueShopEok=extra.Shop, VenueFoodEok=extra.Food, VenueServiceExpenseEok=extra.Service,
                 Attendance = fans, Capacity = capacity, AverageTicketWon = price,
                 TicketRevenueEok = fans * (float)price / WonPerEok, MerchandiseRevenueEok = merch * LeagueEconomy.RevenueIndex(game.Date.Year),
                 MatchdayExpenseEok = (game.Forfeit ? 0.06f : 0.10f + fans * 850f / WonPerEok) * LeagueEconomy.CostIndex(game.Date.Year),
@@ -551,6 +596,7 @@ namespace BaseballDynasty
             month.HomeGames++; month.Attendance += record.Attendance; month.SeatsOffered += record.Capacity;
             if (record.SoldOut) month.Sellouts++;
             month.TicketRevenueEok += record.TicketRevenueEok; month.MerchandiseRevenueEok += record.MerchandiseRevenueEok;
+            month.VenuePremiumEok+=record.VenuePremiumEok; month.VenueSkyboxEok+=record.VenueSkyboxEok; month.VenueShopEok+=record.VenueShopEok; month.VenueFoodEok+=record.VenueFoodEok; month.VenueServiceExpenseEok+=record.VenueServiceExpenseEok;
             month.MatchdayExpenseEok += record.MatchdayExpenseEok; month.SponsorBonusEok += record.SponsorBonusEok;
         }
 
@@ -589,7 +635,11 @@ namespace BaseballDynasty
             if (matchLoyalty < 0f) matchLoyalty *= 1f - club.Loyalty * .007f;
             float venueSatisfaction = home && !game.Forfeit
                 ? ((_finance.Facilities?.ConditionAt(FacilityKind.Stadium, game.Date, club.ClubId) ?? 100f) - 85f) / 150f : 0f;
-            club.Loyalty = Clamp(club.Loyalty + matchLoyalty + satisfaction * .06f + promotion * .18f, 10f, 100f);
+            float comfort=home&&!game.Forfeit&&_finance.Facilities!=null
+                ? _finance.Facilities.StadiumBusiness.LevelAt(StadiumAmenityKind.Comfort,game.Date,club.ClubId)*
+                    (_finance.Facilities.ConditionAt(FacilityKind.Stadium,game.Date,club.ClubId)/100f) : 0f;
+            venueSatisfaction+=comfort*.06f;
+            club.Loyalty = Clamp(club.Loyalty + comfort*.008f + matchLoyalty + satisfaction * .06f + promotion * .18f, 10f, 100f);
             club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (satisfaction + venueSatisfaction) * .20f
                 + (game.Forfeit ? -.25f : 0f), 10f, 100f);
             float fanResult = performance * intensity * 850f;
@@ -611,6 +661,9 @@ namespace BaseballDynasty
                 result.MarketingExpenseEok += MonthlyMarketingBudget / days;
                 result.TravelExpenseEok += 0.22f * LeagueEconomy.CostIndex(year) / days;
                 result.SponsorFixedEok += ActiveSponsors(day).Sum(s => s.Terms.MonthlyGuaranteeEok / days);
+                var venues=_finance.Facilities?.StadiumBusiness;
+                if(venues?.HasPortfolio(0)==true)
+                    result.AddVenue(StadiumBusinessData.DailyReceipts(venues.Effects(day,0,_finance.Facilities.ConditionAt(FacilityKind.Stadium,day)),Own,day,venues.MemorialCount(0)));
             }
             var season = _league.Seasons.FirstOrDefault(s => s.Year == year);
             if (season == null) return result;

@@ -68,14 +68,14 @@ namespace BaseballDynasty
             totals[2] += r.FrontOfficeExpenseEok;
             totals[3] += r.FacilityExpenseEok;
             totals[4] += r.MarketingExpenseEok + r.CampaignExpenseEok;
-            totals[5] += r.MatchdayExpenseEok + r.TravelExpenseEok;
+            totals[5] += r.MatchdayExpenseEok + r.TravelExpenseEok + r.VenueServiceExpenseEok;
         }
         private void AddDirect(float[] totals, FinanceData finance, int year, DateTime through)
         {
             foreach (var p in Payments)
                 if (p.Date.Year == year && p.Date <= through) totals[(int)p.Category] += p.AmountEok;
             if (finance.Facilities != null)
-                totals[3] += finance.Facilities.Projects.Where(p => p.Start.Year == year && p.Start <= through).Sum(p => p.CostEok) + finance.Facilities.Venues.Where(v=>v.Start.Year==year && v.Start<=through).Sum(v=>v.CostEok);
+                totals[3] += finance.Facilities.Projects.Where(p => p.Start.Year == year && p.Start <= through).Sum(p => p.CostEok) + finance.Facilities.Venues.Where(v=>v.Start.Year==year && v.Start<=through).Sum(v=>v.CostEok) + finance.Facilities.StadiumBusiness.CapitalSpent(year,through:through);
             else totals[3] += finance.Reports.Where(r => r.Year == year).Sum(r => r.FacilityCapitalInvestmentEok);
         }
         public float[] Actual(FinanceData finance, int year, DateTime through)
@@ -86,7 +86,7 @@ namespace BaseballDynasty
             {
                 var m = finance.Business.ActualMonth(year, through.Month);
                 totals[4] += m.MarketingExpenseEok + m.CampaignExpenseEok;
-                totals[5] += m.MatchdayExpenseEok + m.TravelExpenseEok;
+                totals[5] += m.MatchdayExpenseEok + m.TravelExpenseEok + m.VenueServiceExpenseEok;
             }
             AddDirect(totals, finance, year, through);
             return totals;
@@ -120,3 +120,4 @@ namespace BaseballDynasty
         }
     }
 }
+

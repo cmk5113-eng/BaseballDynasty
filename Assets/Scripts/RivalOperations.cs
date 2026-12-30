@@ -71,10 +71,10 @@ namespace BaseballDynasty
                     var business = session.Business.ActualMonth(month.Year, month.Month, team.Id);
                     // Existing match receipts and merchandise + modeled broadcast/sponsor income.
                     float popularity = business.PopularityEnd > 0 ? business.PopularityEnd : session.Business.Clubs[team.Id].Popularity;
-                    float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
+                    float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + business.VenueRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
                     float payroll = Players(club).Sum(p => FinanceData.SalaryForSeason(p, month.Year)) / 12f;
                     CareerPayHistory.RecordMonth(club.Roster, month.Year, month.Month);
-                    float other = (4.2f + session.Facilities.RivalPeriodMaintenance(team.Id, month.Year, month.Month)) * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
+                    float other = (4.2f + session.Facilities.RivalPeriodMaintenance(team.Id, month.Year, month.Month)) * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok + business.VenueServiceExpenseEok;
                     float net = revenue - payroll - other;
                     club.CashEok += net;
                     Reports.Add(new RivalMonthReport { ClubId = team.Id, Year = month.Year, Month = month.Month,
@@ -486,6 +486,14 @@ namespace BaseballDynasty
                 foreach (var team in session.League.Clubs.Skip(1))
                 {
                     var previous = session.Business.YearTotals(date.Year - 1, team.Id);
+                    var amenity = date.Year % 3 == team.Id % 3
+                        ? session.Facilities.StadiumBusiness.InvestRival(team,date,previous) : null;
+                    if(amenity!=null)
+                    {
+                        Record(date,team.Id,"구장 사업시설 투자",StadiumBusinessData.Definition(amenity.Kind).Name+
+                            " Lv."+amenity.TargetLevel+" · "+amenity.CostEok.ToString("0.0")+"억");
+                        continue;
+                    }
                     var investment = session.Facilities.InvestRival(team, date, previous.Occupancy);
                     if (investment != null)
                         Record(date, team.Id, "시설 투자", session.Facilities.Definition(investment.Kind).Name +
