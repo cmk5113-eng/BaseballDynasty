@@ -1069,15 +1069,40 @@ namespace BaseballDynasty
             return count;
         }
 
+        // A jersey succession still requires a free number; retirement may relocate its current wearer.
+        public bool CanReserveRetiredNumber(int number) =>
+            number >= 1 && number <= 99 && !RetiredNumbers.Contains(number);
+
         public bool CanRetireNumber(int number)
         {
-            if (number < 1 || number > 99 || RetiredNumbers.Contains(number)) return false;
+            if (!CanReserveRetiredNumber(number)) return false;
             return !FirstTeam.Exists(p => p.JerseyNumber == number) && !SecondTeam.Exists(p => p.JerseyNumber == number);
+        }
+
+        // Preview without mutating either squad. Include unsigned owned players as well.
+        public List<(PlayerData Player, int NewNumber)> PlanRetiredNumberChanges(int number)
+        {
+            var changes = new List<(PlayerData Player, int NewNumber)>();
+            if (!CanReserveRetiredNumber(number)) return changes;
+            var players = FirstTeam.Concat(SecondTeam).Distinct().ToList();
+            var used = new HashSet<int>(RetiredNumbers) { number };
+            foreach (var p in players) used.Add(p.JerseyNumber);
+            int next = 1;
+            foreach (var p in players.Where(p => p.JerseyNumber == number))
+            {
+                // Normal numbers first; like registration, allow 100+ only if no two-digit number is free.
+                while (used.Contains(next)) next++;
+                changes.Add((p, next));
+                used.Add(next);
+            }
+            return changes;
         }
 
         public bool ReserveRetiredNumber(int number)
         {
-            if (!CanRetireNumber(number)) return false;
+            if (!CanReserveRetiredNumber(number)) return false;
+            foreach (var change in PlanRetiredNumberChanges(number))
+                change.Player.JerseyNumber = change.NewNumber;
             RetiredNumbers.Add(number);
             RetiredNumbers.Sort();
             return true;

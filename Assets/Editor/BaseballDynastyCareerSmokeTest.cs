@@ -291,6 +291,30 @@ public static class BaseballDynastyCareerSmokeTest
         Debug.Log("Club history, additive traded-player WAR, representative club and jersey review passed.");
     }
 
+    private static void VerifyRetiredNumberConflicts()
+    {
+        var roster = new RosterData();
+        var first = new PlayerData { JerseyNumber = 10, ContractYears = 1 };
+        var unsigned = new PlayerData { JerseyNumber = 10, ContractYears = 0 };
+        var unaffected = new PlayerData { JerseyNumber = 1, ContractYears = 1 };
+        roster.FirstTeam.Add(first);
+        roster.FirstTeam.Add(unaffected);
+        roster.SecondTeam.Add(unsigned);
+        roster.RetiredNumbers.Add(2);
+        Check(roster.PlanRetiredNumberChanges(10).Count == 2 && first.JerseyNumber == 10 && unsigned.JerseyNumber == 10,
+            "중복 번호도 실제 지정 전까지 변경하지 않음");
+        Check(roster.ReserveRetiredNumber(10) && first.JerseyNumber == 3 && unsigned.JerseyNumber == 4 &&
+            unaffected.JerseyNumber == 1 && roster.RetiredNumbers.SequenceEqual(new[] { 2, 10 }),
+            "1·2군 및 미계약 보유 선수의 빈 번호 자동 배정");
+        Check(!roster.ReserveRetiredNumber(10) && !roster.ReserveRetiredNumber(0) && !roster.ReserveRetiredNumber(100) &&
+            first.JerseyNumber == 3 && unsigned.JerseyNumber == 4,
+            "이미 결번된 번호 또는 범위 외 번호 재지정 차단");
+        var crowded = new RosterData();
+        for (int n = 1; n <= 99; n++) crowded.FirstTeam.Add(new PlayerData { JerseyNumber = n });
+        Check(crowded.ReserveRetiredNumber(10) && crowded.FirstTeam[9].JerseyNumber == 100,
+            "1~99번이 모두 사용 중인 경우 기존 등록 규칙처럼 100번 이상 사용");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Career and Legacy Migration")]
     public static void Run()
     {
@@ -352,14 +376,31 @@ public static class BaseballDynastyCareerSmokeTest
             player.Retired && !session.Roster.FirstTeam.Contains(player), "계약 만료 고령 선수 은퇴 오류");
         Check(!session.Career.TryRetireFromRoster(player, session.Roster, 0, league, date), "중복 은퇴 오류");
 
+        // 은퇴 선수가 쓰던 번호를 이미 다른 선수가 사용하는 상황에서도 예약을 허용한다.
+        var wearer = session.Roster.SecondTeam.First();
+        wearer.JerseyNumber = originalNumber;
+        var move = session.Roster.PlanRetiredNumberChanges(originalNumber).Single();
+        Check(move.Player == wearer && wearer.JerseyNumber == originalNumber &&
+            !session.Roster.CanRetireNumber(originalNumber) && session.Roster.CanReserveRetiredNumber(originalNumber),
+            "영구결번 변경 미리보기와 등번호 계승 조건 분리");
+        Check(session.Roster.ReserveRetiredNumber(originalNumber) &&
+            wearer.JerseyNumber == move.NewNumber && wearer.JerseyNumber != originalNumber &&
+            !session.Roster.RetiredNumbers.Contains(wearer.JerseyNumber) &&
+            RosterManagement.Players(session.Roster).Count(p => p.JerseyNumber == wearer.JerseyNumber) == 1,
+            "사용 중인 번호의 영구결번 예약과 현역 선수 번호 변경");
+        Check(CareerData.Totals(league, player, 0).LastJerseyNumber == originalNumber,
+            "번호 변경 후 은퇴 선수 과거 등번호 기록 유지");
+        VerifyRetiredNumberConflicts();
+
         // 번호 예약 후 새 선수의 등록 및 저장본에서 번호가 재사용되지 않아야 한다.
-        Check(session.Roster.ReserveRetiredNumber(originalNumber), "은퇴 선수 등번호 예약 실패");
         var newPlayer = new PlayerData { Name = "번호검증", Age = 24 };
         session.Roster.AddToSecondTeam(newPlayer);
         Check(newPlayer.JerseyNumber != originalNumber && !session.Roster.ReserveRetiredNumber(originalNumber),
             "영구결번 재사용 오류");
         var v2 = GameSaveStore.Decode(GameSaveStore.Encode(session), GameSaveStore.FormatVersion);
         var retired = v2.Career.Retirements.Single();
+        Check(v2.Roster.SecondTeam.Any(p => p.Name == wearer.Name && p.JerseyNumber == move.NewNumber),
+            "자동 변경된 등번호 저장 및 불러오기");
         Check(retired.Player.Retired && retired.LastJerseyNumber == originalNumber && v2.Roster.RetiredNumbers.Contains(originalNumber) &&
             v2.League.Seasons[0].Record(retired.Player) != null &&
             CareerData.Totals(v2.League, retired.Player, otherId).LastJerseyNumber == 77,

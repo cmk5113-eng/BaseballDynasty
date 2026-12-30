@@ -809,7 +809,7 @@ namespace BaseballDynasty
             if(!review.Qualified)return "구단 WAR·공헌도 종합 기준 미달";
             number=review.Number;
             if(number<1||number>99)return "이 구단에서 사용한 과거 등번호 기록이 없습니다.";
-            if(!league.Clubs[clubId].Roster.CanRetireNumber(number))return "대표 등번호가 사용 중이거나 이미 영구결번입니다.";
+            if(!league.Clubs[clubId].Roster.CanReserveRetiredNumber(number))return "대표 등번호가 이미 영구결번입니다.";
             return null;
         }
         public string HonorJersey(PlayerData p,int clubId,LeagueSimulation league,DateTime date,CareerWarContext context=null)

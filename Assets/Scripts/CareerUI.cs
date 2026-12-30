@@ -726,11 +726,17 @@ namespace BaseballDynasty
             RuntimeUI.Label(content,body,23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
             if(clubId==0&&error==null)
                 RuntimeUI.Button(dialog.transform,"#"+number+" 영구결번 지정",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.31f,.095f),Vector2.zero,Vector2.zero,()=>
-                    ShowConfirmModal("영구결번 지정",player.Name+"의 #"+number+"를 영구결번합니다.","지정",()=>{
+                {
+                    var roster=league.Clubs[clubId].Roster;
+                    var changes=roster.PlanRetiredNumberChanges(number);
+                    string moved=changes.Count==0?"":"\n\n등번호 자동 변경:\n"+
+                        string.Join("\n",changes.Select(c=>c.Player.Name+" #"+number+" → #"+c.NewNumber));
+                    ShowConfirmModal("영구결번 지정",player.Name+"의 #"+number+"를 영구결번합니다."+moved,"지정",()=>{
                         string failure=career.HonorJersey(player,clubId,league,_session.Calendar.CurrentDate,HistoryWar());
                         string saved=failure==null?AutoSaveReport():"";
-                        ShowModal(failure==null?"영구결번 지정 완료":"지정 불가",(failure??player.Name+" #"+number+" 영구결번")+saved,"확인","심사로 돌아가기",()=>ShowJerseyReview(player,clubId,back));
-                    }));
+                        ShowModal(failure==null?"영구결번 지정 완료":"지정 불가",(failure??(player.Name+" #"+number+" 영구결번"+moved))+saved,"확인","심사로 돌아가기",()=>ShowJerseyReview(player,clubId,back));
+                    });
+                });
             RuntimeUI.Button(dialog.transform,"돌아가기",_panel2,_white,new Vector2(.79f,.025f),new Vector2(.965f,.095f),Vector2.zero,Vector2.zero,back??(Action)CloseModal);
         }
     }
