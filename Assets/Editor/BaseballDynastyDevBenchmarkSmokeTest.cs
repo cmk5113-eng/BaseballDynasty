@@ -71,6 +71,47 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
         }
     }
 
+    [MenuItem("Baseball Dynasty/Tests/DEV Balance - 1 Season")]
+    public static void RunBalanceSeason()
+    {
+        using var run = new DevLongRunBenchmark(1, false, true);
+        try
+        {
+            while (!run.Finished)
+            {
+                if (!Application.isBatchMode && EditorUtility.DisplayCancelableProgressBar("DEV balance benchmark",
+                    run.Date.ToString("yyyy-MM-dd") + " / " + run.StageLabel,
+                    (float)((run.Date - new DateTime(DynastyEnding.StartYear, 1, 1)).TotalDays / 365d)))
+                {
+                    run.Finish("CANCELLED");
+                    throw new OperationCanceledException();
+                }
+                run.Step();
+            }
+            Check(run.BalanceOnly && run.Status == "COMPLETE" && run.Completed.Count == 1 &&
+                run.Completed[0].SaveBytes < 0 && !string.IsNullOrEmpty(run.Completed[0].BalanceBrief),
+                "Completed balance benchmark without annual checkpoint");
+            Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_league.csv")).Length == 3, "Two leagues");
+            Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_salary.csv")).Length == 6, "Five salary groups");
+            Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_clubs.csv")).Length == 11, "Ten club reports");
+            Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_rosters.csv")).Length == 121, "Twelve monthly roster snapshots for ten clubs");
+            Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_players.csv")).Length > 1, "Player statistics");
+            Check(File.ReadAllText(Path.Combine(run.DirectoryName, "balance_forfeits.csv")).Contains("lineup_slots,starter_present"), "Forfeit diagnostics");
+            Check(File.ReadAllText(Path.Combine(run.DirectoryName, "balance_fa.csv")).Contains("guaranteed_eok,maximum_eok"), "FA diagnostics");
+            Check(!Directory.Exists(Path.Combine(run.DirectoryName, "checkpoint")), "Balance skips checkpoint");
+        }
+        catch (Exception ex)
+        {
+            if (!run.Finished) run.Finish("FAIL", ex);
+            throw;
+        }
+        finally
+        {
+            EditorUtility.ClearProgressBar();
+            Debug.Log("DEV balance report: " + run.DirectoryName);
+        }
+    }
+
     private static void Check(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);

@@ -26,7 +26,7 @@ namespace BaseballDynasty
         private void ShowDevLongRunSetup()
         {
             if (_devBenchmarkRunning || _progressBusy) return;
-            var root = DevBenchmarkDialog("DEV · 장기 진행 속도 검증").transform;
+            var root = DevBenchmarkDialog("DEV · 장기 진행 및 밸런스 검증").transform;
             TradeLabel(root, "독립된 새 구단(보통)으로 진행합니다. 실제 저장 슬롯과 현재 게임은 변경하지 않습니다.",
                 22, _muted, .04f, .79f, .96f, .87f);
             TradeLabel(root, "검증 기간", 25, _white, .04f, .70f, .96f, .78f, true);
@@ -43,22 +43,24 @@ namespace BaseballDynasty
                 .04f, .39f, .495f, .49f, () => { _devBenchmarkGameSteps = true; ShowDevLongRunSetup(); }, 23);
             ProgressButton(root, "월간·주요 일정 단위 (비교용)", !_devBenchmarkGameSteps ? _accent : _panel2,
                 .505f, .39f, .96f, .49f, () => { _devBenchmarkGameSteps = false; ShowDevLongRunSetup(); }, 23);
-            TradeLabel(root, "매년 진행·경기·운영·뉴스 시간과 월별/턴별 데이터를 기록하고,\n연말 격리 자동저장 및 복원 시간·용량·메모리를 측정합니다.\n" +
-                "드래프트와 재계약은 자동 처리합니다. 30~100년은 오래 걸릴 수 있으며 중단해도 측정 기록은 남습니다.",
+            TradeLabel(root, "속도 검증: 진행·뉴스·저장·복원·메모리 측정.\n밸런스 검증: 투타 성적·연봉·샐러리캡·선수단·몰수 원인 기록 (연말 저장/복원 생략).\n드래프트와 재계약은 자동 처리합니다. 중단해도 기록은 남습니다.",
                 22, _muted, .04f, .18f, .96f, .38f);
-            ProgressButton(root, "닫기", _panel2, .04f, .04f, .30f, .14f, CloseModal);
-            ProgressButton(root, _devBenchmarkYears + "년 검증 시작", _accent, .51f, .04f, .96f, .14f, () =>
-            {
-                if (_devBenchmarkRunning) return;
-                _devBenchmarkRunning = true;
-                _devBenchmarkCancel = false;
-                StartCoroutine(RunDevLongBenchmark(_devBenchmarkYears, _devBenchmarkGameSteps));
-            });
+            ProgressButton(root, "닫기", _panel2, .04f, .04f, .22f, .14f, CloseModal);
+            ProgressButton(root, "속도 검증", _panel2, .25f, .04f, .59f, .14f, () => StartDevLongBenchmark(false));
+            ProgressButton(root, "밸런스 검증", _accent, .62f, .04f, .96f, .14f, () => StartDevLongBenchmark(true));
         }
 
-        private IEnumerator RunDevLongBenchmark(int years, bool gameSteps)
+        private void StartDevLongBenchmark(bool balanceOnly)
         {
-            var dialog = DevBenchmarkDialog("DEV · 장기 진행 검증 중");
+            if (_devBenchmarkRunning) return;
+            _devBenchmarkRunning = true;
+            _devBenchmarkCancel = false;
+            StartCoroutine(RunDevLongBenchmark(_devBenchmarkYears, _devBenchmarkGameSteps, balanceOnly));
+        }
+
+        private IEnumerator RunDevLongBenchmark(int years, bool gameSteps, bool balanceOnly)
+        {
+            var dialog = DevBenchmarkDialog(balanceOnly ? "DEV · 밸런스 검증 중" : "DEV · 장기 진행 검증 중");
             var root = dialog.transform;
             var progress = RuntimeUI.Label(root, "독립 구단 준비 중…", 27, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(.04f, .72f), new Vector2(.96f, .87f), Vector2.zero, Vector2.zero);
@@ -77,7 +79,7 @@ namespace BaseballDynasty
                 yield return null;
                 if (!_devBenchmarkCancel)
                 {
-                    try { bench = new DevLongRunBenchmark(years, gameSteps); }
+                    try { bench = new DevLongRunBenchmark(years, gameSteps, balanceOnly); }
                     catch (Exception ex) { initializationError = ex.Message; Debug.LogException(ex); }
                 }
                 if (bench != null)
@@ -148,14 +150,14 @@ namespace BaseballDynasty
 
         private void ShowDevLongBenchmarkResult(DevLongRunBenchmark bench, string reportError)
         {
-            var root = DevBenchmarkDialog("DEV · 장기 진행 검증 결과").transform;
+            var root = DevBenchmarkDialog(bench.BalanceOnly ? "DEV · 밸런스 검증 결과" : "DEV · 장기 진행 검증 결과").transform;
             string result = bench.Status == "COMPLETE" ? "완료" : bench.Status == "CANCELLED" ? "중단" : "실패";
             TradeLabel(root, result + "  ·  " + bench.Completed.Count + "/" + bench.RequestedYears + "년  ·  " +
                 bench.TotalTurns + "턴  ·  총 경과 " + bench.WallSeconds.ToString("0.0") + "초", 27,
                 bench.Status == "COMPLETE" ? _green : _white, .04f, .78f, .96f, .87f, true);
             var rows = bench.Completed;
             string compare = "";
-            if (rows.Count > 1 && rows[0].Timing.SimulationMs > 0)
+            if (!bench.BalanceOnly && rows.Count > 1 && rows[0].Timing.SimulationMs > 0)
                 compare = "첫해 대비 마지막 완료 시즌 진행 시간: " +
                     (rows[rows.Count - 1].Timing.SimulationMs / rows[0].Timing.SimulationMs).ToString("0.00") + "배\n";
             string summary = compare + string.Join("\n", rows.Where((y, i) => i == 0 || i == 9 || i == 29 || i == 49 || i == 99 ||
@@ -166,7 +168,7 @@ namespace BaseballDynasty
             var body = RuntimeUI.ScrollArea(root, "DevBenchmarkResults", new Vector2(.04f, .34f), new Vector2(.96f, .77f),
                 Vector2.zero, Vector2.zero, Mathf.Max(220f, summary.Split('\n').Length * 65f));
             RuntimeUI.Label(body, summary, 23, _white, TextAnchor.UpperLeft, FontStyle.Normal, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            TradeLabel(root, "보고서: years.csv / months.csv / turns.csv / summary.txt\n" + bench.DirectoryName,
+            TradeLabel(root, (bench.BalanceOnly ? "밸런스 보고서: balance_*.csv / summary.txt\n" : "보고서: years.csv / months.csv / turns.csv / summary.txt\n") + bench.DirectoryName,
                 19, _muted, .04f, .16f, .96f, .33f);
             ProgressButton(root, "경로 복사", _panel2, .04f, .04f, .29f, .14f, () => GUIUtility.systemCopyBuffer = bench.DirectoryName);
             ProgressButton(root, "다시 검증", _panel2, .36f, .04f, .62f, .14f, ShowDevLongRunSetup);

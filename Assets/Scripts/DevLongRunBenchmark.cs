@@ -47,11 +47,12 @@ namespace BaseballDynasty
         public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
         public int SaveObjects = -1, SaveValues = -1, ArchivedGames = -1;
         public long ArchiveBytes = -1, SaveBlobBytes = -1;
+        public string BalanceBrief;
         public string Brief => Year + "년 · 진행 " + (Timing.SimulationMs / 1000d).ToString("0.00") +
-            "초 / 뉴스 " + (Timing.Parts.NewsAdvanceMs / 1000d).ToString("0.00") +
+            "초 / " + (BalanceBrief != null ? BalanceBrief : "뉴스 " + (Timing.Parts.NewsAdvanceMs / 1000d).ToString("0.00") +
             "초 / 저장 " + (SaveMs / 1000d).ToString("0.00") +
             "초 / 불러오기 " + (LoadMs / 1000d).ToString("0.00") +
-            "초 / " + (SaveBytes / 1048576d).ToString("0.00") + " MiB";
+            "초 / " + (SaveBytes / 1048576d).ToString("0.00") + " MiB");
     }
 
     // A step is either one real simulation turn or one isolated save/load stage.
@@ -67,6 +68,7 @@ namespace BaseballDynasty
         private readonly string _checkpoint;
         private StreamWriter _turns, _months, _years, _summary;
         private GameSession _simulation;
+        private DevBalanceReport _balance;
         private DevBenchmarkYear _year;
         private DevBenchmarkTiming _month = new DevBenchmarkTiming();
         private DateTime _monthStart;
@@ -76,6 +78,7 @@ namespace BaseballDynasty
         public readonly List<DevBenchmarkYear> Completed = new List<DevBenchmarkYear>();
         public string DirectoryName { get; }
         public int RequestedYears { get; }
+        public bool BalanceOnly { get; }
         public string Status { get; private set; } = "RUNNING";
         public string Error { get; private set; } = "";
         public bool Finished => Status != "RUNNING";
@@ -84,30 +87,40 @@ namespace BaseballDynasty
         public double WallSeconds => _wall.Elapsed.TotalSeconds;
         public double CurrentYearSimulationSeconds => (_year?.Timing.SimulationMs ?? 0) / 1000d;
         public string StageLabel => _stage == Stage.Save ? "연말 자동저장 측정" : _stage == Stage.Load ? "연말 불러오기 측정" :
-            _stage == Stage.Record ? "연간 결과 기록" : "일정 진행";
+            _stage == Stage.Record ? (BalanceOnly ? "연간 밸런스 기록" : "연간 결과 기록") : "일정 진행";
         public int TotalTurns => _totalTurns;
         public double LastTurnMs { get; private set; }
         public bool CheckpointStage => _stage != Stage.Advance;
 
-        public DevLongRunBenchmark(int years, bool gameSteps)
+        public DevLongRunBenchmark(int years, bool gameSteps, bool balanceOnly = false)
         {
             if (years < 1 || years > DynastyEnding.Years) throw new ArgumentOutOfRangeException(nameof(years));
             RequestedYears = years;
+            BalanceOnly = balanceOnly;
             _gameSteps = gameSteps;
             _end = new DateTime(DynastyEnding.StartYear + years, 1, 1);
-            DirectoryName = Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Diagnostics", "LongRun",
+            DirectoryName = Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Diagnostics", BalanceOnly ? "Balance" : "LongRun",
                 DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", Inv) + "-" + Guid.NewGuid().ToString("N"));
             _checkpoint = Path.Combine(DirectoryName, "checkpoint");
             Directory.CreateDirectory(DirectoryName);
             try
             {
                 _summary = Writer("summary.txt");
-                _summary.WriteLine("Baseball Dynasty " + GameVersion.Display + " / DEV long-run speed benchmark");
+                _summary.WriteLine("Baseball Dynasty " + GameVersion.Display + " / DEV " + (BalanceOnly ? "balance benchmark" : "long-run speed benchmark"));
                 _summary.WriteLine("device=" + SystemInfo.deviceModel + " / OS=" + SystemInfo.operatingSystem + " / Unity=" + Application.unityVersion);
                 _summary.WriteLine("years=" + years + " / mode=" + (gameSteps ? "game-boundary (quick progress)" : "calendar-boundary (monthly/event comparison)") + " / difficulty=normal");
                 _summary.WriteLine("Policy: fresh standard club; delegate draft, sign affordable picks, auto-renew at calendar boundaries; no manual FA/trades/injected cash.");
                 _summary.WriteLine("Simulation excludes rendering, user input, report IO and annual isolated disk save/load. news_pre_sync is a subset of prep; news_advance and other_post partition news_post.");
                 _summary.WriteLine("Dates are start-of-day boundaries. Month attribution uses turn start date. Times in milliseconds; memory is sampled, not peak.");
+                if (BalanceOnly)
+                {
+                    _summary.WriteLine("balance_only=true / annual disk checkpoints=skipped / save, load and archive metrics not measured.");
+                    _summary.WriteLine("Balance files: balance_league.csv / balance_players.csv / balance_salary.csv / balance_clubs.csv / balance_rosters.csv / balance_forfeits.csv / balance_fa.csv.");
+                    _summary.WriteLine("Rates: last annual contractual rate recorded by contract/payroll ledger; actual base salary paid is separate (bonuses/options are not included). Player IDs are unique within this run; salary rates are nominal Eok, base-year rates divide by salary index.");
+                    _summary.WriteLine("League: competitive games exclude administrative forfeits; qualification uses official scheduled games per team. Club standings include administrative scores. WAR and player stats use regular-season records; no recorded first-team WAR counts as zero.");
+                    _summary.WriteLine("Roster snapshot: start of month after boundary decisions; eligibility excludes retired/military/suspended/future-draft/unsigned/injury. Forfeit rows are per failed side with actual lineup slots, starter and available arms; a player is counted in the first blocking category only.");
+                    _summary.WriteLine("Club payroll/revenue/net use completed monthly ledger entries; cap bands and settlements are actual (blank if missing); cash and roster are point-in-time values. FA deals are signed contracts, not offers. Incomplete years retain monthly/forfeit rows only.");
+                }
                 _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=all bulk blobs before outer gzip.");
                 _summary.Flush();
                 _turns = Writer("turns.csv");
@@ -122,6 +135,11 @@ namespace BaseballDynasty
                 if (Date != new DateTime(DynastyEnding.StartYear, 1, 1)) throw new InvalidOperationException("Unexpected benchmark start date.");
                 _year = new DevBenchmarkYear { Year = Date.Year };
                 _monthStart = Date;
+                if (BalanceOnly)
+                {
+                    _balance = new DevBalanceReport(DirectoryName, _simulation);
+                    _balance.SnapshotRoster(_simulation, Date);
+                }
                 _summary.WriteLine("initialization_ms=" + N(clock.Elapsed.TotalMilliseconds));
                 Flush();
             }
@@ -208,8 +226,15 @@ namespace BaseballDynasty
                 _year.FuturesGames = futures.GamesPlayed;
                 _year.Forfeits = regular.Schedule.Count(g => g.Forfeit) + futures.Schedule.Count(g => g.Forfeit);
                 _year.Articles = _simulation.Newsroom.Articles.Count;
-                _stage = Stage.Save;
+                if (BalanceOnly)
+                {
+                    _year.BalanceBrief = _balance.RecordSeason(_simulation, from.Year, Date);
+                    _stage = Stage.Record;
+                }
+                else _stage = Stage.Save;
             }
+            if (_balance != null && Date < _end && (Date.Month != from.Month || Date.Year != from.Year))
+                _balance.SnapshotRoster(_simulation, Date);
         }
 
         private void SaveCheckpoint()
@@ -289,7 +314,7 @@ namespace BaseballDynasty
         }
         private void Flush()
         {
-            _turns?.Flush(); _months?.Flush(); _years?.Flush(); _summary?.Flush();
+            _turns?.Flush(); _months?.Flush(); _years?.Flush(); _summary?.Flush(); _balance?.Flush();
         }
 
         public void Finish(string status, Exception error = null)
@@ -313,6 +338,7 @@ namespace BaseballDynasty
         {
             if (_disposed) return;
             _disposed = true;
+            _balance?.Dispose(); _balance = null;
             _simulation = null;
             // Keep only the reports; remove the large isolated autosave and its backup.
             // The directory is created with a unique name and never points at Saves.

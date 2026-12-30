@@ -877,6 +877,11 @@ namespace BaseballDynasty
             if (away.Order.Count != 9 || home.Order.Count != 9 || away.Active == null || home.Active == null)
             {
                 game.Forfeit = true;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                DevBalanceReport.Forfeit(this, game, away.Order.Count, away.Active != null, away.Arms.Count,
+                    home.Order.Count, home.Active != null, home.Arms.Count,
+                    p => _lastGame.TryGetValue(p, out var last) && last == game.Date);
+#endif
                 bool a = away.Order.Count == 9 && away.Active != null, h = home.Order.Count == 9 && home.Active != null;
                 game.AwayRuns = a && !h ? 9 : 0; game.HomeRuns = h && !a ? 9 : 0;
                 game.AwayBatters.Clear(); game.HomeBatters.Clear(); game.AwayPitchers.Clear(); game.HomePitchers.Clear();
