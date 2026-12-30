@@ -139,9 +139,32 @@ namespace BaseballDynasty
             return result;
         }
 
-        // The 25% existing domestic salary cut floor is preserved. Full-season
-        // breakouts may receive a larger increase, but never an exponential jump
-        // driven just by hidden ability, age, or an agent.
+        // Lifetime service is not reset by FA. Initial-roster youngsters and
+        // drafted players who debut late after military service may also qualify.
+        private static bool EarlyCareerLowPaid(PlayerData p, int year) =>
+            !p.IsForeignPlayer && p.FAContractsSigned == 0 &&
+            Math.Max(p.ServiceSeasons, p.PostingServiceSeasons) <= 3 &&
+            (p.DraftEntrySeason > 0 || p.Age <= 26) &&
+            p.SalaryEok > 0f && p.SalaryEok <= 1.5f * LeagueEconomy.SalaryIndex(year - 1);
+
+        private static float EarlyCareerRaiseCeiling(PlayerData p, int year, DomesticMarket market)
+        {
+            if (!EarlyCareerLowPaid(p, year) || !market.HasLatest || !market.PlayedLatest ||
+                market.LatestWorkload < .65f || market.LatestQuality < -.10f)
+                return 0f;
+            // Separate real first-team breakthroughs from a high hidden rating or
+            // a good handful of plate appearances. The higher tier needs volume.
+            float multiplier = market.LatestWorkload >= .9f &&
+                (market.LatestMvp || market.LatestQuality >= .45f) ? 3f :
+                market.LatestQuality >= .25f ? 2f : 1.6f;
+            // Also cap the absolute increase in indexed base-year money. Once a
+            // player earns a regular salary the ordinary annual limits take over.
+            return Math.Min(p.SalaryEok * multiplier,
+                p.SalaryEok + 1.25f * LeagueEconomy.SalaryIndex(year));
+        }
+
+        // Keep ordinary raises and the 25% cut floor. Low-paid pre-FA rookies who
+        // prove themselves in the majors can catch up to their observed market.
         public static float DomesticAsking(PlayerData p,int year,LeagueSimulation league=null,
             Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
         {
@@ -162,6 +185,14 @@ namespace BaseballDynasty
             // rather than being trapped forever near the minimum salary.
             if (market.PlayedLatest&&standout&&previous<2f*wage)
                 raise=Math.Max(raise,(exceptional?.45f:.25f)*wage);
+            float catchUp = EarlyCareerRaiseCeiling(p, year, market);
+            if (catchUp > previous && target > previous)
+            {
+                // A first regular season need not take several years to catch up.
+                // Still require that the performance-based market supports the pay.
+                desired = Math.Max(desired, Math.Min(target, catchUp));
+                raise = Math.Max(raise, catchUp - previous);
+            }
             float ceiling=(float)(Math.Floor((previous+raise*ageRaise)*100d+.0001d)/100d);
             float floor=Up(Math.Max(min,p.SalaryEok*.75f));
             return Math.Max(floor,Math.Min(ceiling,Up(Clip(desired,min,1000f))));
@@ -376,6 +407,8 @@ namespace BaseballDynasty
                 evidence += record == null || (p.IsPitcher ? record.Pitching.Outs == 0 : record.Batting.PA == 0)
                     ? " · 1군 출전 없음: 2군 성적 일부 반영, 인상 제한" : " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
             float asking = DomesticAsking(p,year,league,batch);
+            if (EarlyCareerLowPaid(p,year) && asking >= p.SalaryEok * 1.5f)
+                evidence += " · 저연봉 신인·초년차 1군 활약 보상";
             evidence += " · 연령 가치 "+Math.Round(AgeValue(p)*100f)+"% / 전년 대비 "+
                 (100f*(asking/Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)-1f)).ToString("+0.0;-0.0;0.0")+"%";
             int rejects = Rejections(p);

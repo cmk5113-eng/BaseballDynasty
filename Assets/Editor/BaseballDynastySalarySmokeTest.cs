@@ -175,8 +175,8 @@ public static class BaseballDynastySalarySmokeTest
             Quote(young).AskingEok > Quote(weak).AskingEok, "Production and age matter for identical ability and prior pay");
         Check(Quote(young).AskingEok <= 5.90f && Quote(old).AskingEok >= 3.75f &&
             Quote(inactive).AskingEok <= 5f, "Raise caps, no-play freeze and existing cut floor");
-        Check(Quote(breakout).AskingEok > .5f && Quote(breakout).AskingEok <= .5f + .45f * LeagueEconomy.SalaryIndex(year) + .001f,
-            "Limited low-pay breakout exception");
+        Check(Quote(breakout).AskingEok > .5f && Quote(breakout).AskingEok <= 1.50f + .001f,
+            "Low-pay breakout remains bounded");
         Check(SalaryNegotiationData.DomesticAsking(young, year) <= 5.25f, "Missing league history caps rise at 5%");
         Check(SalaryNegotiationData.RecommendedFAYears(young) == 4 && SalaryNegotiationData.RecommendedFAYears(old) == 1 &&
             SalaryNegotiationData.FAAnnualSalary(young, year, 4, s.League) >
@@ -204,6 +204,85 @@ public static class BaseballDynastySalarySmokeTest
         Check(playerValue > 4f && SalaryNegotiationData.ValuedExtension(young, s.League, year, extension, 5f) < 2f,
             "Player-controlled extension matters more than the club's unilateral option");
         Debug.Log("Domestic salary aging, market values, negotiation and raise limits passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Rookie Salary Breakout")]
+    public static void RunRookieSalaryBreakout()
+    {
+        var s = new GameSession();
+        var season = s.League.Current;
+        season.Schedule.Clear();
+        season.Players.Clear();
+        int year = season.Year + 1;
+        float prior = LeagueEconomy.MinimumDomesticSalary(season.Year);
+        float indexedMin = LeagueEconomy.MinimumDomesticSalary(year);
+        PlayerData Fixture(string name, PlayerType type, string position, float salary)
+        {
+            var p = new PlayerData { Name = name, Type = type, PrimaryPosition = position,
+                Age = 21, DraftEntrySeason = season.Year, SalaryEok = salary,
+                ServiceSeasons = 1, PostingServiceSeasons = 1, RenewalPendingSeason = year,
+                Contact = 72, Power = 72, Discipline = 72, Athleticism = 72,
+                Stuff = 72, Control = 72, Velocity = 72, Stamina = 72 };
+            season.Players.Add(p, new SeasonPlayerRecord { Player = p });
+            return p;
+        }
+        void Bat(PlayerData p, int pa, int hits, int hr, int doubles, int runs)
+        {
+            var b = season.Players[p].Batting;
+            b.PA = pa; b.AB = pa * 9 / 10; b.BB = pa / 10;
+            b.H = hits; b.HR = hr; b.Doubles = doubles; b.R = runs;
+        }
+        void Pitch(PlayerData p, int outs, int er)
+        {
+            var line = season.Players[p].Pitching;
+            line.Outs = outs; line.ER = er;
+        }
+        // Fixed background players make the wRC+ and ERA- bands reproducible.
+        for (int i = 0; i < 24; i++)
+        {
+            Bat(Fixture("기준 타자" + i, PlayerType.Batter, "CF", 3f), 500, 120, 10, 25, 60);
+            Pitch(Fixture("기준 투수" + i, PlayerType.Pitcher, "SP", 3f), 450, 75);
+        }
+        var regular = Fixture("신인 주전", PlayerType.Batter, "CF", prior);
+        var good = Fixture("신인 우수", PlayerType.Batter, "1B", prior);
+        var elite = Fixture("신인 특급", PlayerType.Batter, "SS", prior);
+        var tiny = Fixture("신인 소표본", PlayerType.Batter, "RF", prior);
+        var inactive = Fixture("신인 미출전", PlayerType.Batter, "RF", prior);
+        var ace = Fixture("신인 선발 에이스", PlayerType.Pitcher, "SP", prior);
+        var reliever = Fixture("신인 불펜 에이스", PlayerType.Pitcher, "RP", prior);
+        var established = Fixture("고액 주전", PlayerType.Batter, "SS", 5f);
+        established.Age = 29; established.PostingServiceSeasons = 8;
+        Bat(regular, 500, 120, 10, 25, 60);
+        Bat(good, 500, 142, 16, 25, 72);
+        Bat(elite, 500, 170, 30, 25, 90);
+        Bat(established, 500, 170, 30, 25, 90);
+        Bat(tiny, 20, 14, 5, 2, 12);
+        Pitch(ace, 450, 30);
+        Pitch(reliever, 150, 10);
+        var data = new SalaryNegotiationData();
+        SalaryQuote Quote(PlayerData p) => data.Quote(p, s.League, 70);
+        Check(Quote(regular).AskingEok >= prior * 1.45f && Quote(regular).AskingEok <= prior * 1.6f + .011f,
+            "Average full-season rookie earns a moderate increase");
+        Check(Quote(good).AskingEok >= prior * 1.9f && Quote(good).AskingEok <= prior * 2f + .011f,
+            "Strong rookie can nearly double the initial salary");
+        foreach (var p in new[] { elite, ace, reliever })
+        {
+            var q = Quote(p);
+            Check(q.AskingEok >= prior * 2.9f && q.AskingEok <= prior * 3f + .011f &&
+                q.CounterEok >= prior * 2.5f && q.CounterEok <= q.AskingEok,
+                "Elite rookie hitter, starter and reliever can reach triple demand and negotiate");
+            Check(q.Evidence.Contains("1군 활약 보상"), "Breakout reason is visible in the renewal quote");
+        }
+        Check(Quote(tiny).AskingEok < prior * 1.5f && Quote(inactive).AskingEok == indexedMin,
+            "Tiny sample and no major-league appearance cannot trigger breakout");
+        Check(Quote(established).AskingEok <= 5f * 1.18f + .001f, "High salary keeps the ordinary increase ceiling");
+        float aiSalary = Quote(ace).CounterEok;
+        RosterManagement.CloseExpiredContract(ace, false, year, s.League, 70);
+        Check(Math.Abs(ace.SalaryEok - aiSalary) < .001f && ace.RenewalPendingSeason == 0 &&
+            ace.ContractYears == 1, "Rival renewals apply the same breakout formula");
+        Check(Quote(elite).AskingEok > elite.SalaryEok && elite.SalaryEok == prior,
+            "Calculating an owner quote does not change an existing contract");
+        Debug.Log("Rookie salary breakout, samples, pitcher roles and AI renewal passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/FA Market Price Discovery")]
@@ -413,6 +492,7 @@ public static class BaseballDynastySalarySmokeTest
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV11ForTest(s));
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
         RunDomesticAgeSalaryQuotes();
+        RunRookieSalaryBreakout();
         RunFAMarketPriceDiscovery();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
