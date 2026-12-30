@@ -72,7 +72,8 @@ public static class BaseballDynastyScoutingSmokeTest
         Check(RecentPlayerGames.Find(s.League, p, game.Date, 2).Count == 0, "futures scope");
         Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
         RunUnifiedProfileScouting();
-        Debug.Log("Baseball Dynasty scouting and recent games smoke test passed.");
+        RunRetiredPlayerSearch();
+        Debug.Log("Baseball Dynasty scouting, retired search and recent games smoke test passed.");
     }
     [MenuItem("Baseball Dynasty/Tests/Unified Profile Scouting")]
     public static void RunUnifiedProfileScouting()
@@ -115,6 +116,51 @@ public static class BaseballDynastyScoutingSmokeTest
             restored.Scouting.ObservationDepth(restored,loadedForeign.Player)==foreignDepth+1,"favorites and observation persist with shared identity");
         Check(data.ToggleWatch(own)&&!data.IsWatched(own),"own player can be unfavorited");
         Debug.Log("Unified profile scouting passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Retired Player Search")]
+    public static void RunRetiredPlayerSearch()
+    {
+        var s = new GameSession();
+        var data = s.Scouting;
+        var date = new DateTime(s.Calendar.CurrentDate.Year, 12, 1);
+        var own = s.Roster.FirstTeam[0];
+        var rivalClub = s.League.Clubs[1];
+        var rival = rivalClub.Roster.SecondTeam[0];
+        Check(data.ToggleWatch(own), "watchlist before retirement");
+        own.Age = rival.Age = 44;
+        own.ContractYears = rival.ContractYears = 0;
+        Check(s.Career.TryRetireFromRoster(own, s.Roster, 0, s.League, date) &&
+            s.Career.TryRetireFromRoster(rival, rivalClub.Roster, rivalClub.Id, s.League, date),
+            "retire real own and rival players");
+        var retired = data.Targets(s, ScoutingData.RetiredMarket).ToList();
+        Check(retired.Count == 2 && retired.All(t => t.Player.Retired && t.Retirement != null),
+            "retired-only tab");
+        var match = data.Targets(s, 7).Single(t => t.Player == rival);
+        Check(match.Market == ScoutingData.RetiredMarket &&
+            ScoutingData.Matches(match, rival.Name) &&
+            ScoutingData.Matches(match, rivalClub.Name(s.ClubName)) &&
+            ScoutingData.Matches(match, rival.PrimaryPosition) &&
+            ScoutingData.Matches(match, date.Year + "년 은퇴"),
+            "search retired name, former club, position and retirement year in all players");
+        Check(data.Targets(s, 7).Count(t => t.Player == own) == 1 &&
+            data.Targets(s, 7).Any(t => !t.Player.Retired),
+            "active and retired players coexist without duplicate references");
+        Check(!ScoutingData.ActiveTargets(s).Any(t => t.Player == own || t.Player == rival) &&
+            !data.Targets(s, 0).Any(t => t.Player == own) && !data.Targets(s, 1).Any(t => t.Player == rival),
+            "retired players excluded from active markets");
+        Check(data.Targets(s, 6).Single(t => t.Player == own).Market == ScoutingData.RetiredMarket,
+            "retired favorite stays searchable");
+        float cash = s.Finance.CashEok;
+        Check(data.CanObserve(s, rival) != null && data.Observe(s, rival) != null &&
+            data.ObservationLabel(s, rival) == "-" && Math.Abs(cash - s.Finance.CashEok) < .0001f,
+            "no paid scouting on retired players");
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var loaded = restored.Career.Retirements.Single(r => r.LastClubId == rivalClub.Id);
+        Check(restored.Scouting.Targets(restored, 7).Single(t => t.Player == loaded.Player).Retirement == loaded &&
+            restored.Scouting.Targets(restored, 6).Any(t => t.Player.Retired && t.Market == ScoutingData.RetiredMarket),
+            "retired search and favorites survive save/load with shared player reference");
+        Debug.Log("Retired search, inactive restrictions and save/load passed.");
     }
 
     private static void Check(bool ok, string label)

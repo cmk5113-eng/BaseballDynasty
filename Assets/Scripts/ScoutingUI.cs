@@ -85,13 +85,18 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, "스카우트: " + (scout?.Name ?? "공석") + " / 분석: " + (analyst?.Name ?? "공석")
                 + "  ·  이번 달 관찰 " + data.Used(date) + "/" + ScoutingData.MonthlyCapacity(s) + "회  ·  관심 " + data.Watchlist.Count + "/50",
                 22, _muted, .035f, .855f, .965f, .91f);
-            int[] markets = { 7, 0, 1, 2, 3, 4, 5, ScoutingData.OverseasMarket, 6 };
+            int[] markets = { 7, 0, 1, 2, 3, 4, 5, ScoutingData.OverseasMarket, ScoutingData.RetiredMarket, 6 };
             for (int i = 0; i < markets.Length; i++)
             {
                 int tab = markets[i]; float width = .93f / markets.Length; float x = .035f + i * width;
                 var marketButton = RuntimeUI.Button(dialog.transform, ScoutingData.Markets[tab], tab == _scoutingMarket ? s.ClubColor : _panel2, _white,
                     new Vector2(x, .77f), new Vector2(x + width - .008f, .845f), Vector2.zero, Vector2.zero,
-                    () => { _scoutingMarket = tab; _scoutingPage = 0; ShowScoutingCenter(); });
+                    () =>
+                    {
+                        if (_scoutingMarket == ScoutingData.RetiredMarket || tab == ScoutingData.RetiredMarket)
+                        { _searchSort = 0; _searchDescending = false; }
+                        _scoutingMarket = tab; _scoutingPage = 0; ShowScoutingCenter();
+                    });
                 var marketText = marketButton.GetComponentInChildren<UnityEngine.UI.Text>();
                 marketText.resizeTextForBestFit = true; marketText.resizeTextMinSize = 14; marketText.resizeTextMaxSize = marketText.fontSize;
             }
@@ -117,31 +122,41 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, targets.Count + "명 / " + (_scoutingPage + 1) + " / " + pages + "쪽", 20, _muted, .80f, .69f, .965f, .755f);
             var visible = targets.Skip(_scoutingPage * pageSize).Take(pageSize).ToList();
             bool watchlist = _scoutingMarket == 6;
-            float[] bounds = watchlist
+            bool retiredOnly = _scoutingMarket == ScoutingData.RetiredMarket;
+            float[] bounds = retiredOnly ? new[] { 0f,.22f,.48f,.59f,.69f,.87f,1f } : watchlist
                 ? new[] { 0f,.13f,.27f,.32f,.38f,.50f,.62f,.68f,.76f,.86f,1f }
                 : new[] { 0f,.14f,.30f,.36f,.43f,.58f,.73f,.81f,.89f,1f };
-            string[] headers = watchlist
+            string[] headers = retiredOnly ? new[] { "선수","마지막 소속","은퇴 나이","POS","은퇴일","커리어" } : watchlist
                 ? new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어","트레이드" }
                 : new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어" };
             if(_scoutingMarket==2){headers[5]="잠재 비공개";headers[8]="자료";}
             var content = CareerTable(dialog.transform, headers,
                 bounds, visible.Count, .67f, index =>
                 {
-                    if (index >= 8 || (_scoutingMarket==2&&index==5)) return;
+                    if (index >= (retiredOnly ? 5 : 8) || (_scoutingMarket==2&&index==5)) return;
                     ChangeSort(ref _searchSort, ref _searchDescending, index, index >= 4);
                     _scoutingPage = 0; ShowScoutingCenter();
                 }, _searchSort, _searchDescending);
             for (int i = 0; i < visible.Count; i++)
             {
                 var target = visible[i]; var p = target.Player;
-                var prospect=s.Draft.UncontractedProspect(p);
-                Action profile=()=>ShowPlayerDetail(p,()=>RefreshPagePreservingScroll(ShowScoutingCenter));
+                var prospect=p.Retired?null:s.Draft.UncontractedProspect(p);
+                Action profile=()=>ShowPlayerDetail(p,()=>RefreshPagePreservingScroll(ShowScoutingCenter),readOnly:p.Retired);
                 var row = LeagueRow(content, i, data.IsWatched(p), profile);
-                LeagueColumns(row.transform, new[] { DisplayPlayerName(p) + (data.IsWatched(p) ? " ★" : ""), target.Source, p.Age.ToString(), p.PrimaryPosition,
+                string name=DisplayPlayerName(p) + (data.IsWatched(p) ? " ★" : "");
+                string age=(target.Retirement?.Age??p.Age).ToString();
+                if(retiredOnly)
+                {
+                    LeagueColumns(row.transform,new[]{name,target.Source,age,p.PrimaryPosition,
+                        target.Retirement?.Date.ToString("yyyy.MM.dd")??"-",""},bounds);
+                    ScoutRowAction(row.transform,"보기",bounds[5],bounds[6],()=>ShowCareerPlayer(p,false,CloseModal));
+                    continue;
+                }
+                LeagueColumns(row.transform, new[] { name, target.Source, age, p.PrimaryPosition,
                     "", "",
                     data.ObservationLabel(s,p),
-                    target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):data.Confidence(s,p) }, bounds);
-                if (target.Overseas == null)
+                    p.Retired?"-":target.Overseas!=null?"해외":prospect!=null?s.Draft.Confidence(prospect,DraftScoutEvaluation):data.Confidence(s,p) }, bounds);
+                if (target.Overseas == null && !p.Retired)
                 {
                     var rating = ScoutingStars.Get(s, p);
                     DrawScoutStars(row.transform, rating.Current, bounds[4]+.008f, .14f, bounds[5]-.008f, .86f);
@@ -159,7 +174,7 @@ namespace BaseballDynasty
                 });
                 if (watchlist)
                 {
-                    if(target.Market==1&&prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                    if(!p.Retired&&target.Market==1&&prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
                     else TradeLabel(row.transform,"-",18,_muted,bounds[9]+.01f,0,bounds[10]-.01f,1);
                 }
             }
@@ -169,7 +184,7 @@ namespace BaseballDynasty
             var next = RuntimeUI.Button(dialog.transform, "다음", _panel2, _white, new Vector2(.19f, .025f), new Vector2(.335f, .09f), Vector2.zero, Vector2.zero,
                 () => { _scoutingPage++; ShowScoutingCenter(); });
             prev.interactable = _scoutingPage > 0; next.interactable = _scoutingPage + 1 < pages;
-            TradeLabel(dialog.transform, watchlist ? "관심 선수 프로필 · 상대 구단만 트레이드 가능" : "선수 프로필에서 관찰 · 관심 등록 · 성적 확인", 19, _muted, .35f, .025f, .77f, .09f);
+            TradeLabel(dialog.transform, retiredOnly ? "선수 이름: 프로필 · 커리어: 연도별 기록" : watchlist ? "관심 선수 프로필 · 상대 구단만 트레이드 가능" : "선수 프로필에서 관찰 · 관심 등록 · 성적 확인", 19, _muted, .35f, .025f, .77f, .09f);
             RuntimeUI.Button(dialog.transform, "홈", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .09f), Vector2.zero, Vector2.zero, ShowHome);
         }
         private void ScoutRowAction(Transform parent, string title, float left, float right, Action action)

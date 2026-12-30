@@ -155,18 +155,22 @@ namespace BaseballDynasty
             switch (_searchSort)
             {
                 case 1: sorted = ByText(targets, t => t.Source, _searchDescending); break;
-                case 2: sorted = ByNumber(targets, t => t.Player.Age, _searchDescending); break;
+                case 2: sorted = ByNumber(targets, t => t.Retirement?.Age ?? t.Player.Age, _searchDescending); break;
                 case 3: sorted = ByText(targets, t => t.Player.PrimaryPosition, _searchDescending); break;
-                case 4: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null : ScoutingStars.Get(_session, t.Player, quality).Current, _searchDescending); break;
+                case 4:
+                    sorted = _scoutingMarket == ScoutingData.RetiredMarket
+                        ? ByNumber(targets, t => t.Retirement != null ? (double?)t.Retirement.Date.Ticks : null, _searchDescending)
+                        : ByNumber(targets, t => t.Player.Retired || t.Overseas!=null ? (double?)null : ScoutingStars.Get(_session, t.Player, quality).Current, _searchDescending);
+                    break;
                 case 5:
                     // No hidden rank can be inferred by sorting draft prospects.
-                    sorted = ByNumber(targets, t => t.Overseas!=null || _session.Draft.UncontractedProspect(t.Player)!=null ?
+                    sorted = ByNumber(targets, t => t.Player.Retired || t.Overseas!=null || _session.Draft.UncontractedProspect(t.Player)!=null ?
                         (double?)null : ScoutingStars.Get(_session, t.Player, quality).Potential, _searchDescending); break;
-                case 6: sorted = ByNumber(targets, t => t.Overseas!=null ? (double?)null :
+                case 6: sorted = ByNumber(targets, t => t.Player.Retired || t.Overseas!=null ? (double?)null :
                     _session.Scouting.ObservationDepth(_session,t.Player), _searchDescending); break;
                 case 7: sorted = ByNumber(targets, t =>
                     {
-                        if(t.Overseas!=null)return (double?)null;
+                        if(t.Player.Retired || t.Overseas!=null)return (double?)null;
                         var prospect=_session.Draft.UncontractedProspect(t.Player);
                         string confidence=prospect==null?_session.Scouting.Confidence(_session,t.Player,quality):
                             _session.Draft.Confidence(prospect,quality);

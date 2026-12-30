@@ -10,6 +10,7 @@ namespace BaseballDynasty
         public string Source;
         public int Market;
         public OverseasCase Overseas;
+        public RetirementRecord Retirement;
         public string SearchTerms;
     }
 
@@ -30,7 +31,8 @@ namespace BaseballDynasty
         public const int MaxWatchlist = 50;
         public const int RefreshDays = 90;
         public const int OverseasMarket = 8;
-        public static readonly string[] Markets = { "우리 구단", "상대 구단", "드래프트", "FA", "외국인", "트라이아웃", "관심 선수", "전체", "해외 진출" };
+        public const int RetiredMarket = 9;
+        public static readonly string[] Markets = { "우리 구단", "상대 구단", "드래프트", "FA", "외국인", "트라이아웃", "관심 선수", "전체", "해외 진출", "은퇴 선수" };
 
         public static int FieldEvaluation(GameSession s)
         {
@@ -84,12 +86,39 @@ namespace BaseballDynasty
             foreach (var c in s.Tryouts.Candidates)
                 yield return new ScoutTarget { Player = c.Player, Source = c.Source, Market = 5 };
         }
+        // The retirement archive already holds the original player reference and final club.
+        // Build search rows from it, never scan every historical season or calculate WAR.
+        private static IEnumerable<ScoutTarget> RetiredTargets(GameSession s)
+        {
+            var clubs = s.League.Clubs.ToDictionary(c => c.Id, c => c.Name(s.ClubName));
+            foreach (var r in s.Career.Retirements)
+            {
+                if (r.Player == null || !r.Player.Retired) continue;
+                string club = clubs.TryGetValue(r.LastClubId, out string name) ? name : "미소속";
+                yield return new ScoutTarget
+                {
+                    Player = r.Player, Market = RetiredMarket, Retirement = r,
+                    Source = club + " · 은퇴",
+                    SearchTerms = r.Date.ToString("yyyy.MM.dd") + " " + r.Date.Year + "년 은퇴"
+                };
+            }
+        }
         public IEnumerable<ScoutTarget> Targets(GameSession s, int market)
         {
-            var active = ActiveTargets(s).ToList();
-            if (market != 6) return active.Where(t => market == 7 || t.Market == market).GroupBy(t => t.Player).Select(g => g.First());
-            return Watchlist.Select(p => active.FirstOrDefault(t => t.Player == p) ??
-                new ScoutTarget { Player = p, Source = "시장 이탈 / 보관", Market = -1 });
+            if (market == RetiredMarket)
+                return RetiredTargets(s).GroupBy(t => t.Player).Select(g => g.Last());
+
+            var active = ActiveTargets(s).Where(t => t.Player != null && !t.Player.Retired);
+            if (market == 7)
+                return active.Concat(RetiredTargets(s)).GroupBy(t => t.Player).Select(g => g.First());
+            if (market != 6)
+                return active.Where(t => t.Market == market).GroupBy(t => t.Player).Select(g => g.First());
+
+            var watched = new HashSet<PlayerData>(Watchlist);
+            var matches = (Watchlist.Any(p => p != null && p.Retired) ? active.Concat(RetiredTargets(s)) : active)
+                .Where(t => watched.Contains(t.Player)).GroupBy(t => t.Player).ToDictionary(g => g.Key, g => g.First());
+            return Watchlist.Where(p => p != null).Select(p => matches.TryGetValue(p, out var target) ? target :
+                new ScoutTarget { Player = p, Source = p.Retired ? "은퇴" : "시장 이탈 / 보관", Market = p.Retired ? RetiredMarket : -1 });
         }
         // The market candidate keeps its original observation progress and pricing.
         // Old unified reports also count toward the two-observation cap, so a save
@@ -128,6 +157,7 @@ namespace BaseballDynasty
 
         public string Confidence(GameSession s, PlayerData p, int? quality = null)
         {
+            if (p?.Retired == true) return "-";
             int q = quality ?? FieldEvaluation(s);
             var draft = s.Draft.UncontractedProspect(p);
             if (draft != null) return s.Draft.Confidence(draft, q);
@@ -140,7 +170,7 @@ namespace BaseballDynasty
 
         public string ObservationLabel(GameSession s, PlayerData p)
         {
-            if (s.Overseas.IsAway(p)) return "-";
+            if (p?.Retired == true || s.Overseas.IsAway(p)) return "-";
             if (s.Draft.UncontractedProspect(p) != null ||
                 s.Tryouts.Candidates.Any(c => c.Player == p) || s.ForeignMarket.Candidates.Any(c => c.Player == p))
                 return ObservationDepth(s, p) + "/2";
@@ -167,6 +197,7 @@ namespace BaseballDynasty
         }
         public string CanObserve(GameSession s, PlayerData p)
         {
+            if (p?.Retired == true) return "은퇴 선수는 관찰할 수 없습니다.";
             if (p != null && s.Overseas.IsAway(p)) return "해외 경기 기록이 없어 추가 관찰할 수 없습니다.";
             var draft=s.Draft.UncontractedProspect(p);
             if(draft!=null)return s.Draft.ObservationProblem(draft);
@@ -191,7 +222,7 @@ namespace BaseballDynasty
         private static string Trait(int value) => value >= 75 ? "강점 추정" : value < 55 ? "주의 필요" : "보통 추정";
         public string Observe(GameSession s, PlayerData p)
         {
-            if (p != null && s.Overseas.IsAway(p)) return CanObserve(s, p);
+            if (p?.Retired == true || (p != null && s.Overseas.IsAway(p))) return CanObserve(s, p);
             // Draft and search share the same maximum of two observations. Do not
             // create a normal professional report containing potential or hidden traits.
             var draft=s.Draft.UncontractedProspect(p);

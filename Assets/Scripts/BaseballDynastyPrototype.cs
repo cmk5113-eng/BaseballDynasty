@@ -2083,7 +2083,9 @@ namespace BaseballDynasty
         private void ShowPlayerDetail(PlayerData player, Action returnToList = null, int tab = 0, bool readOnly = false, string notice = "")
         {
             if (player == null) return;
-            var draftProspect=_session.Draft.UncontractedProspect(player);
+            var retirement=player.Retired?_session.Career.Retirement(player):null;
+            readOnly=readOnly||player.Retired;
+            var draftProspect=player.Retired?null:_session.Draft.UncontractedProspect(player);
             if(draftProspect!=null)
             {
                 ShowDraftProspect(draftProspect,returnToList??(Action)CloseModal,false);
@@ -2095,12 +2097,11 @@ namespace BaseballDynasty
             tab = Mathf.Clamp(tab, 0, PlayerProfileTabs.Length - 1);
 #endif
             bool own = _session.RosterManagement.Owns(player) && !player.Retired;
-            var tryout = _session.Tryouts.Candidates.FirstOrDefault(c=>c.Player==player);
-            var foreign = _session.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==player);
+            var tryout = player.Retired?null:_session.Tryouts.Candidates.FirstOrDefault(c=>c.Player==player);
+            var foreign = player.Retired?null:_session.ForeignMarket.Candidates.FirstOrDefault(c=>c.Player==player);
             var scoutData = _session.Scouting;
             var club = _session.League.Clubs.FirstOrDefault(c => RosterManagement.Players(c.Roster).Contains(player));
             var date = _session.Calendar.CurrentDate;
-            var rating = ScoutingStars.Get(_session, player);
             var overseas = _session.Overseas.Active(player);
             Action back = () => ShowPlayerDetail(player, returnToList, tab, readOnly);
             Action close = returnToList ?? (Action)ClosePlayerModal;
@@ -2113,7 +2114,7 @@ namespace BaseballDynasty
             string title = PlayerTitles.Primary(player);
             TradeLabel(dialog.transform, DisplayPlayerName(player) + "  ·  " + player.PrimaryPosition, 40, _white, .045f,.895f,.73f,.975f,true);
             TradeLabel(dialog.transform, (title.Length == 0 ? "" : "「" + title + "」  ·  ") +
-                player.Age + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
+                (retirement?.Age??player.Age) + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
                 .045f,.845f,.73f,.895f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             RuntimeUI.Button(dialog.transform, tab == PlayerProfileDevTab ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
@@ -2132,7 +2133,7 @@ namespace BaseballDynasty
                     ShowPlayerDetail(player,returnToList,tab,readOnly,ok?(watched?"관심 선수 해제":"관심 선수 등록")+AutoSaveReport():"관심 목록은 최대 50명입니다.");
                 });
             watch.GetComponentInChildren<Text>().fontSize=23;
-            if(!own)
+            if(!own && !player.Retired)
             {
                 string reason=scoutData.CanObserve(_session,player);
                 var observe=RuntimeUI.Button(dialog.transform,reason==null?"관찰 "+Money2(scoutData.Price(_session,player)):"관찰 불가",
@@ -2146,13 +2147,21 @@ namespace BaseballDynasty
                 label.resizeTextForBestFit=true;label.resizeTextMinSize=16;label.resizeTextMaxSize=23;
                 if(reason!=null)label.text=scoutData.ObservationLabel(_session,player)=="2/2"?"관찰 완료":"관찰 불가 · 능력 탭";
             }
-            if (overseas?.Away==true)
+            if (player.Retired)
+            {
+                AddMetricCard(dialog.transform,"은퇴일",retirement?.Date.ToString("yyyy.MM.dd")??"기록 없음",
+                    (retirement?.Age??player.Age)+"세 은퇴",.325f,.755f,.625f,.85f);
+                AddMetricCard(dialog.transform,"마지막 소속",CareerClub(retirement?.LastClubId??-1),
+                    (retirement?.LastJerseyNumber??0)>0?"#"+retirement.LastJerseyNumber:"등번호 기록 없음",.65f,.755f,.955f,.85f);
+            }
+            else if (overseas?.Away==true)
             {
                 AddMetricCard(dialog.transform,"해외 활동",overseas.Accepted?.LeagueLabel??"해외","해외 경기 미집계",.325f,.755f,.625f,.85f);
                 AddMetricCard(dialog.transform,"계약 종료",overseas.ContractEnd.ToString("yyyy.MM.dd"),overseas.StatusLabel,.65f,.755f,.955f,.85f);
             }
             else
             {
+                var rating = ScoutingStars.Get(_session, player);
                 StarCard(dialog.transform,"종합 기량",rating.Current,"스카우터 추정",.325f,.755f,.625f,.85f);
                 StarCard(dialog.transform,"잠재력",rating.Potential,"스카우터 추정",.65f,.755f,.955f,.85f);
             }
@@ -2185,7 +2194,8 @@ namespace BaseballDynasty
             switch(tab)
             {
                 case 0:
-                    if(club!=null)AddAction("유니폼 보기",()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
+                    if(player.Retired)AddAction("연도별·통산 기록",()=>ShowCareerPlayer(player,false,RememberModalScroll(back)));
+                    if(club!=null&&!player.Retired)AddAction("유니폼 보기",()=>ShowPlayerUniform(player,club.Id,false,RememberModalScroll(back)));
                     if(tryout!=null||foreign!=null)AddAction("계약 조건 보기",()=>ShowPlayerDetail(player,returnToList,6,readOnly));
                     break;
                 case 2:
@@ -2264,6 +2274,34 @@ namespace BaseballDynasty
         {
             var sections = new List<(string,string)>();
             void Add(string title,string body) => sections.Add((title,string.IsNullOrWhiteSpace(body)?"기록 없음":body));
+            if(p.Retired)
+            {
+                // Retired profiles are a historical record, not a live scouting or recruitment card.
+                if(tab==0||tab==2)
+                {
+                    var retired=_session.Career.Retirement(p);
+                    if(tab==0)
+                    {
+                        Add("은퇴 정보",(retired==null?"은퇴일 기록 없음":retired.Date.ToString("yyyy.MM.dd")+" · "+retired.Age+"세 은퇴")+
+                            " / "+CareerClub(retired?.LastClubId??-1)+"\n"+(retired?.Reason??"사유 기록 없음"));
+                        Add("기본 정보",p.PrimaryPosition+" · "+p.HandednessLabel+
+                            (string.IsNullOrWhiteSpace(p.Nationality)?"":" · "+p.Nationality));
+                    }
+                    var regular=CareerData.Totals(_session.League,p);
+                    var minor=CareerData.Totals(_session.League,p,null,true);
+                    Add("1군 통산",regular.Played?regular.Seasons+"시즌 / "+regular.Brief:"기록 없음");
+                    Add("퓨처스 통산",minor.Played?minor.Seasons+"시즌 / "+minor.Brief:"기록 없음");
+                    if(tab==0)Add("획득 칭호",PlayerTitles.Profile(p));
+                    return sections;
+                }
+                if(tab==1||tab==3||tab==6)
+                {
+                    Add("은퇴 선수",tab==6?"현역 계약이 없습니다. 과거 연봉·FA 계약은 커리어에서 확인할 수 있습니다.":
+                        "은퇴한 선수는 추가 관찰 및 훈련 대상이 아닙니다.");
+                    if(tab==1)Add("특수능력",p.SpecialSkillDescription);
+                    return sections;
+                }
+            }
             var season = _session.League.Current;
             var date = _session.Calendar.CurrentDate;
             var scouting = _session.Scouting;
