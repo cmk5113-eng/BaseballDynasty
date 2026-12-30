@@ -23,6 +23,12 @@ namespace BaseballDynasty
         private readonly Dictionary<PlayerData, int> _observedAge = new();
         private Dictionary<PlayerData, float> _previousWar = new();
         private readonly Dictionary<(int Year, int Club, string Scope), int> _failedSides = new();
+        private readonly Dictionary<(int Year, int Club), float> _floorDistributions = new();
+        public static void RecordFloorDistribution(LeagueSimulation league, int year, int clubId, float amount)
+        {
+            if (league != null && Active.TryGetValue(league, out var report))
+                report._floorDistributions[(year, clubId)] = amount;
+        }
         private int _nextId;
         private bool _disposed;
 
@@ -38,7 +44,7 @@ namespace BaseballDynasty
                 _salaryRows = Open(folder, "balance_salary.csv",
                     "year,group,players_with_rate,mean_rate_eok,median_rate_eok,p90_rate_eok,p99_rate_eok,max_rate_eok,total_paid_eok,consecutive_rate_count,median_change_pct,p90_change_pct,raises_over_50_pct,cuts_over_20_pct,salary_war_sample,salary_war_pearson,prior_war_raise_sample,prior_war_raise_pearson");
                 _clubRows = Open(folder, "balance_clubs.csv",
-                    "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok");
+                    "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok,cap_floor_distribution_eok");
                 _rosterRows = Open(folder, "balance_rosters.csv",
                     "date,club_id,club_name,first_total,second_total,first_hitters,first_pitchers,second_hitters,second_pitchers,first_eligible_hitters,first_eligible_pitchers,second_eligible_hitters,second_eligible_pitchers,contracted,unsigned,injured,military,suspended,foreign,mean_age,annual_payroll_eok,cap_base_eok,cap_with_options_eok,cap_lower_eok,cap_upper_eok,cash_eok,ai_payroll_budget_eok,own_operating_budget_eok");
                 _forfeits = Open(folder, "balance_forfeits.csv",
@@ -322,7 +328,9 @@ namespace BaseballDynasty
                     own ? ownMonths.Sum(m => m.NetIncomeEok) : months.Sum(m => m.NetEok), own ? s.Finance.CashEok : club.Rival.CashEok,
                     band.LowerEok, band.UpperEok, cap, cap.HasValue ? Math.Max(0d, band.LowerEok - cap.Value) : (double?)null,
                     cap.HasValue ? Math.Max(0d, cap.Value - band.UpperEok) : (double?)null,
-                    r.DomesticCapPenaltySeason == year ? (float?)r.DomesticCapPenaltyEok : null);
+                    r.DomesticCapPenaltySeason == year ? (float?)r.DomesticCapPenaltyEok : null,
+                    _floorDistributions.TryGetValue((year, club.Id), out var distribution) ? (float?)distribution : null);
+                _floorDistributions.Remove((year, club.Id));
             }
         }
 
@@ -338,3 +346,4 @@ namespace BaseballDynasty
     }
 }
 #endif
+

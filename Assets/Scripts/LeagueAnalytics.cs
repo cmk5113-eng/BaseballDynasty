@@ -340,9 +340,9 @@ namespace BaseballDynasty
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
 
         public static float StrikeoutChance(float stuff, float contact, float discipline, PlayerData hitter, PlayerData pitcher) =>
-            Clamp(.184f + (stuff - contact) * .0027f - (discipline - 68f) * .0007f + PlayerSkillRules.StrikeoutBonus(hitter, pitcher), .075f, .35f);
+            Clamp(.198f + (stuff - contact) * .0027f - (discipline - 68f) * .0007f + PlayerSkillRules.StrikeoutBonus(hitter, pitcher), .075f, .35f);
         public static float WalkChance(float discipline, float effectiveCommand, float walkFactor, PlayerData hitter, PlayerData pitcher) =>
-            Clamp((.082f + (discipline - 68f) * .0014f - (effectiveCommand - 68f) * .0018f) * walkFactor + PlayerSkillRules.WalkBonus(hitter, pitcher), .035f, .19f);
+            Clamp((.088f + (discipline - 68f) * .0014f - (effectiveCommand - 68f) * .0018f) * walkFactor + PlayerSkillRules.WalkBonus(hitter, pitcher), .035f, .19f);
 
         public static bool IsOutfield(string position) => position == "LF" || position == "CF" || position == "RF";
         public static bool IsInfield(string position) => position == "1B" || position == "2B" || position == "3B" || position == "SS";
@@ -369,13 +369,13 @@ namespace BaseballDynasty
         public static float IndividualFieldingFit(float positionFit, int athleticism) =>
             20f + (positionFit - 20f) * 2.2f + (athleticism - 68f) * 1.4f;
 
-        // Baseline BABIP is tuned to approximately .298 for neutral players. Fielding and speed
+        // Baseline BABIP is tuned to approximately .286 for neutral players. Fielding and speed
         // affect balls in play, while walks, strikeouts and home runs retain their separate rates.
         public static ContactHitRates ContactHits(float k, float bb, float hbp, float hr, float contact,
             float stuff, float fielding, int speed, float platoon, bool home, float doubleWeight, float tripleWeight, float hitFactor = 1f)
         {
             float inPlay = Clamp(1f - k - bb - hbp - hr, 0f, 1f);
-            float babip = Clamp(.298f + (contact - 68f) * .0030f - (stuff - 68f) * .0012f
+            float babip = Clamp(.286f + (contact - 68f) * .0030f - (stuff - 68f) * .0012f
                 - (fielding - 13f) * .0011f + (speed - 68f) * .0006f
                 + platoon + (home ? .008f : 0f), .15f, .46f);
             float hit = inPlay * Clamp(babip * hitFactor, .12f, .52f);
@@ -393,3 +393,4 @@ namespace BaseballDynasty
             Clamp(.19f + (power - 68f) * .0015f + (runnerSpeed - 68f) * .003f, .07f, .36f);
     }
 }
+

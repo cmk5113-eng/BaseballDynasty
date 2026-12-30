@@ -35,7 +35,7 @@ namespace BaseballDynasty
             p.ContractYears = 0; p.SalaryEok = 0f; p.DraftEntrySeason = 0;
             market.Candidates.Add(new TryoutCandidate
             {
-                Player = p, Source = source, AskingSalaryEok = DraftMarket.RookieSalaryEok,
+                Player = p, Source = source, AskingSalaryEok = LeagueEconomy.MinimumDomesticSalary(year),
                 ObservationLevel = prospect.ObservationLevel, ScoutSeed = prospect.ScoutSeed
             });
             History.Add(new SupplyEntry { Player = p, ClassYear = year, Entered = date, Source = source, Outcome = "미계약" });
@@ -110,3 +110,4 @@ namespace BaseballDynasty
         }
     }
 }
+

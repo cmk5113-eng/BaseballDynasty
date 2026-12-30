@@ -10,6 +10,7 @@ namespace BaseballDynasty
     public sealed partial class BaseballDynastyApp
     {
         private int _devBenchmarkYears = 10;
+        private bool _devBenchmarkAutoOwner = true;
         private bool _devBenchmarkGameSteps = true, _devBenchmarkRunning, _devBenchmarkCancel;
 
         private GameObject DevBenchmarkDialog(string title)
@@ -43,8 +44,12 @@ namespace BaseballDynasty
                 .04f, .39f, .495f, .49f, () => { _devBenchmarkGameSteps = true; ShowDevLongRunSetup(); }, 23);
             ProgressButton(root, "월간·주요 일정 단위 (비교용)", !_devBenchmarkGameSteps ? _accent : _panel2,
                 .505f, .39f, .96f, .49f, () => { _devBenchmarkGameSteps = false; ShowDevLongRunSetup(); }, 23);
-            TradeLabel(root, "속도 검증: 진행·뉴스·저장·복원·메모리 측정.\n밸런스 검증: 투타 성적·연봉·샐러리캡·선수단·몰수 원인 기록 (연말 저장/복원 생략).\n드래프트와 재계약은 자동 처리합니다. 중단해도 기록은 남습니다.",
-                22, _muted, .04f, .18f, .96f, .38f);
+            TradeLabel(root, "밸런스 검증 · 플레이어 구단 운영", 23, _white, .04f, .29f, .96f, .38f, true);
+            ProgressButton(root, "10구단 자동 운영", _devBenchmarkAutoOwner ? _accent : _panel2,
+                .04f, .19f, .495f, .29f, () => { _devBenchmarkAutoOwner = true; ShowDevLongRunSetup(); }, 22);
+            ProgressButton(root, "기존 무영입 비교", !_devBenchmarkAutoOwner ? _accent : _panel2,
+                .505f, .19f, .96f, .29f, () => { _devBenchmarkAutoOwner = false; ShowDevLongRunSetup(); }, 22);
+            TradeLabel(root, "속도 검증은 기존 방식 유지 · 밸런스 검증은 저장/복원 생략", 18, _muted, .04f, .14f, .96f, .18f);
             ProgressButton(root, "닫기", _panel2, .04f, .04f, .22f, .14f, CloseModal);
             ProgressButton(root, "속도 검증", _panel2, .25f, .04f, .59f, .14f, () => StartDevLongBenchmark(false));
             ProgressButton(root, "밸런스 검증", _accent, .62f, .04f, .96f, .14f, () => StartDevLongBenchmark(true));
@@ -55,10 +60,10 @@ namespace BaseballDynasty
             if (_devBenchmarkRunning) return;
             _devBenchmarkRunning = true;
             _devBenchmarkCancel = false;
-            StartCoroutine(RunDevLongBenchmark(_devBenchmarkYears, _devBenchmarkGameSteps, balanceOnly));
+            StartCoroutine(RunDevLongBenchmark(_devBenchmarkYears, _devBenchmarkGameSteps, balanceOnly, _devBenchmarkAutoOwner));
         }
 
-        private IEnumerator RunDevLongBenchmark(int years, bool gameSteps, bool balanceOnly)
+        private IEnumerator RunDevLongBenchmark(int years, bool gameSteps, bool balanceOnly, bool autoManageOwner)
         {
             var dialog = DevBenchmarkDialog(balanceOnly ? "DEV · 밸런스 검증 중" : "DEV · 장기 진행 검증 중");
             var root = dialog.transform;
@@ -79,7 +84,7 @@ namespace BaseballDynasty
                 yield return null;
                 if (!_devBenchmarkCancel)
                 {
-                    try { bench = new DevLongRunBenchmark(years, gameSteps, balanceOnly); }
+                    try { bench = new DevLongRunBenchmark(years, gameSteps, balanceOnly, autoManageOwner); }
                     catch (Exception ex) { initializationError = ex.Message; Debug.LogException(ex); }
                 }
                 if (bench != null)
@@ -177,3 +182,4 @@ namespace BaseballDynasty
     }
 }
 #endif
+

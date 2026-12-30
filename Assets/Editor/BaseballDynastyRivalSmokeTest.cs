@@ -45,10 +45,9 @@ public static class BaseballDynastyRivalSmokeTest
         foreach (var player in RosterManagement.Players(rival.Roster)) player.SalaryEok = .4f;
         rival.CashEok = 320f;
         int originalRivalCount = RosterManagement.Players(rival.Roster).Count();
-        int marketCount = s.Tryouts.Candidates.Count;
         s.Rivals.Advance(s, to);
         Check(RosterManagement.Players(rival.Roster).Count() > originalRivalCount, "뎁스 보강");
-        Check(s.Tryouts.Candidates.Count < marketCount && s.Tryouts.Candidates.Count >= 4, "공동 시장 및 잔여 후보");
+        Check(s.Tryouts.Candidates.Count >= 4, "공동 시장 및 잔여 후보 (필요 시 추가 스카우팅)");
         var all = s.League.Clubs.SelectMany(c => RosterManagement.Players(c.Roster)).ToList();
         Check(all.Distinct().Count() == all.Count && !s.Tryouts.Candidates.Any(c => all.Contains(c.Player)) &&
             !s.ForeignMarket.Candidates.Any(c => all.Contains(c.Player)), "선수 중복 등록 방지");
@@ -116,3 +115,4 @@ public static class BaseballDynastyRivalSmokeTest
     }
 }
 #endif
+

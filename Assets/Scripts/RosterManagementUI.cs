@@ -244,7 +244,7 @@ namespace BaseballDynasty
             {
                 bonus = 0f;
                 return float.TryParse(input.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount) &&
-                    !float.IsNaN(amount) && !float.IsInfinity(amount) && amount >= RosterManagement.MinimumSalaryEok && amount <= 1000f &&
+                    !float.IsNaN(amount) && !float.IsInfinity(amount) && amount >= (foreign ? RosterManagement.MinimumSalaryEok : LeagueEconomy.MinimumDomesticSalary(player.RenewalPendingSeason)) && amount <= 1000f &&
                     (!foreign || (float.TryParse(bonusInput.text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out bonus) &&
                         !float.IsNaN(bonus) && !float.IsInfinity(bonus) && bonus >= 0f && bonus <= 1000f));
             }
@@ -382,4 +382,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

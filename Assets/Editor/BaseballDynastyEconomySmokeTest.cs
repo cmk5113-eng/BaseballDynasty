@@ -48,20 +48,29 @@ public static class BaseballDynastyEconomySmokeTest
         high.DomesticCapSettledSeason = low.DomesticCapSettledSeason = 2028;
         high.DomesticCapSettledEok = 140f; low.DomesticCapSettledEok = 55f;
         Check(bandFinance.SettleDomesticCapPenalty(high, 2028) == 10f &&
-            bandFinance.SettleDomesticCapPenalty(low, 2028) == 5f, "Independent upper/lower first violation fines");
+            bandFinance.SettleDomesticCapPenalty(low, 2028) == 2f, "Independent upper/lower first violation fines");
         Check(bandFinance.SettleDomesticCapPenalty(high, 2028) == 0f, "No duplicate fine");
         bandFinance.DomesticCapBands[2029] = DomesticCapBand.FromAverage(2029, 100f);
         high.DomesticCapSettledSeason = low.DomesticCapSettledSeason = 2029;
         Check(bandFinance.SettleDomesticCapPenalty(high, 2029) == 20f &&
-            bandFinance.SettleDomesticCapPenalty(low, 2029) == 10f, "Consecutive violation escalates");
+            bandFinance.SettleDomesticCapPenalty(low, 2029) == 3f, "Consecutive violation escalates");
         bandFinance.DomesticCapBands[2030] = DomesticCapBand.FromAverage(2030, 100f);
         high.DomesticCapSettledSeason = 2030; high.DomesticCapSettledEok = 100f;
         Check(bandFinance.SettleDomesticCapPenalty(high, 2030) == 0f && high.DomesticCapUpperStreak == 0, "Compliant year resets streak");
+        var under = new RosterData { DomesticCapSettledSeason = 2028, DomesticCapSettledEok = 55f };
+        var paid = new PlayerData { SalaryEok = 1f, ContractYears = 1 };
+        under.FirstTeam.Add(paid);
+        var charges = bandFinance.SettleDomesticCapCharges(under, 2028, new DateTime(2028,12,1), 12f);
+        Check(Math.Abs(charges.Distribution - 10f) < .001f && Math.Abs(charges.Fine - 2f) < .001f &&
+            Math.Abs(paid.CareerPayYears[0].PaidSalaryEok - 10f) < .001f && paid.SalaryEok == 1f, "Floor payout without salary rewrite");
+        charges = bandFinance.SettleDomesticCapCharges(under, 2028, new DateTime(2028,12,1), 12f);
+        Check(charges.Distribution == 0f && charges.Fine == 0f, "Floor charges are idempotent");
         var s = new GameSession();
         Check(LeagueEconomy.CostIndex(2027) == 1f && LeagueEconomy.SalaryIndex(2027) == 1f, "base indices");
         Check(Math.Abs(LeagueEconomy.CostIndex(2028) - 1.025f) < .0001f, "annual cost");
-        Check(LeagueEconomy.SalaryIndex(2037) > LeagueEconomy.CostIndex(2037) &&
-              LeagueEconomy.CostIndex(2037) > LeagueEconomy.RevenueIndex(2037), "long term pressure");
+        Check(Math.Abs(LeagueEconomy.SalaryIndex(2037) - LeagueEconomy.RevenueIndex(2037)) < .0001f &&
+            LeagueEconomy.MinimumDomesticSalary(2126) > LeagueEconomy.MinimumDomesticSalary(2027),
+            "matched indices and indexed new-contract minimum");
         Check(LeagueEconomy.PayrollThreshold(2027) == FinanceData.CompetitiveBalanceThresholdEok &&
               LeagueEconomy.PayrollThreshold(2037) > LeagueEconomy.PayrollThreshold(2027), "payroll reference");
         var f = new FinanceData();
@@ -101,3 +110,4 @@ public static class BaseballDynastyEconomySmokeTest
     { if (!ok) throw new InvalidOperationException("Economy test: " + label); }
 }
 #endif
+

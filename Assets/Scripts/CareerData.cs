@@ -77,6 +77,11 @@ namespace BaseballDynasty
                 row.PaidSalaryEok += salary / 12f;
             }
         }
+        public static void RecordSupplement(PlayerData p, int year, float amount)
+        {
+            if (p == null || year < DynastyEnding.StartYear || amount <= 0f || float.IsNaN(amount) || float.IsInfinity(amount)) return;
+            Ensure(p, year).PaidSalaryEok += amount;
+        }
         public static void RecordFA(PlayerData p, DateTime date, int season, string club, FAOffer offer)
         {
             RecordRate(p, season, offer.SalaryEok);
@@ -862,5 +867,6 @@ namespace BaseballDynasty
         }
     }
 }
+
 
 

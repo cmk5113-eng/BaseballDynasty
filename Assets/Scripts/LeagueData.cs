@@ -1102,7 +1102,7 @@ namespace BaseballDynasty
                 float walkShift = MatchSupportData.WalkShift(offense.MatchPreparation, defense.MatchPreparation, inning, battingLead, scoringPosition);
                 if (walkShift != 0f) bb = Clamp(bb + walkShift, .001f, Math.Max(.001f, 1f - k - .12f));
                 float hp = 0.008f;
-                float hr = Clamp(Clamp(0.027f + (power - 68) * 0.00115f - (stuff - 68) * 0.0006f, 0.007f, 0.075f)*environment.EffectiveHR, .004f, .10f);
+                float hr = Clamp(Clamp(0.022f + (power - 68) * 0.00105f - (stuff - 68) * 0.0006f, 0.006f, 0.070f)*environment.EffectiveHR, .004f, .10f);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f)*environment.EffectiveTriples;
                 float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f)*environment.EffectiveDoubles;
                 // Resolve strikeouts, walks, HBP and HR first. Only remaining balls involve the fielders.
@@ -1209,3 +1209,4 @@ namespace BaseballDynasty
         }
     }
 }
+

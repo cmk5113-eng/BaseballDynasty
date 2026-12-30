@@ -360,16 +360,16 @@ public static class BaseballDynastyAnalyticsSmokeTest
 
         hitter.SpecialSkills = PlayerSpecialSkill.WalkMachine | PlayerSpecialSkill.ContactHitter;
         pitcher.SpecialSkills = PlayerSpecialSkill.None;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .102f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .159f), "hitter rate effects");
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .108f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .173f), "hitter rate effects");
         pitcher.SpecialSkills = PlayerSpecialSkill.CommandMaster | PlayerSpecialSkill.StrikeoutMachine;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .082f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .184f), "opposing equal skills cancel");
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .088f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .198f), "opposing equal skills cancel");
         hitter.SpecialSkills = PlayerSpecialSkill.None;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .062f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .209f), "pitcher rate effects");
+        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .068f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .223f), "pitcher rate effects");
         PlayerSkillRules.SetGrade(pitcher, PlayerSpecialSkill.StrikeoutMachine, SpecialSkillGrade.S);
-        Check(Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .224f), "S grade scales actual strikeout chance");
+        Check(Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .238f), "S grade scales actual strikeout chance");
 
         pitcher.SpecialSkills = PlayerSpecialSkill.InningsEater | PlayerSpecialSkill.GroundBallInducer;
         Check(Near(PlayerSkillRules.PitchFatigueMultiplier(pitcher), .8f) &&
@@ -584,7 +584,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Check(Near(LeagueAnalytics.PerNine(10, 30), 9f), "K/9");
         Check(LeagueAnalytics.Babip(new BattingLine()) == 0f, "empty denominator");
         var neutral = PlateAppearanceModel.ContactHits(.184f, .082f, .008f, .027f, 68, 68, 13, 68, 0, false, .044f, .005f);
-        Check(Near(neutral.Single + neutral.Double + neutral.Triple, .699f * .298f), "conditional contact baseline");
+        Check(Near(neutral.Single + neutral.Double + neutral.Triple, .699f * .286f), "conditional contact baseline");
         var strong = PlateAppearanceModel.ContactHits(.075f, .035f, .008f, .007f, 99, 30, -18, 99, .012f, true, .085f, .012f);
         Check(strong.Single >= 0 && strong.Double >= 0 && strong.Triple >= 0 &&
             strong.Single + strong.Double + strong.Triple <= .875f, "probability bound");
@@ -728,3 +728,4 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
 }
 #endif
+

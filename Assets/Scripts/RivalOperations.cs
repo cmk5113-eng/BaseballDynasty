@@ -121,7 +121,8 @@ namespace BaseballDynasty
 
         public static float PayrollTarget(TradeClub club, float annualMargin, float recentMonthlyNet, int year = LeagueEconomy.BaseYear, DomesticCapBand band = null)
         {
-            float flexibility = Clamp((club.CashEok - 55f) * .10f, -22f, 24f);
+            float index = LeagueEconomy.CostIndex(year);
+            float flexibility = Clamp((club.CashEok - 55f * index) * .10f, -22f * index, 35f * index);
             float target = annualMargin * .86f + flexibility +
                 (club.Strategy == "우승 도전" ? 12f : club.Strategy == "리빌딩" ? -10f : 2f);
             // Keep a buffer for upcoming operating losses; never cancel existing contracts.
@@ -132,12 +133,16 @@ namespace BaseballDynasty
             float capPayroll = new FinanceData().GetDomesticCapPayroll(club.Roster, year, true);
             // The AI's operational budget covers all players, so add wages outside the domestic cap.
             float outsideCap = Math.Max(0f, fullPayroll - capPayroll);
-            return Math.Max(fullPayroll, Clamp(target, (band?.LowerEok ?? LeagueEconomy.PayrollFloor(year)) + outsideCap, (band?.UpperEok ?? LeagueEconomy.PayrollThreshold(year)) + outsideCap));
+            float upper = band?.UpperEok ?? LeagueEconomy.PayrollThreshold(year);
+            // Well-funded contenders can deliberately approach (not exceed) a higher
+            // budget, while a rebuilding club retains a meaningful cash reserve.
+            float reinvest = club.CashEok > 150f * index && recentMonthlyNet > 0f ?
+                Math.Min(upper * .12f, (club.CashEok - 150f * index) * .03f) : 0f;
+            return Math.Max(fullPayroll, Clamp(target + reinvest, (band?.LowerEok ?? LeagueEconomy.PayrollFloor(year)) + outsideCap, upper + outsideCap));
         }
 
         private static int AvailableDepth(GameSession s, TradeClub club, string role, DateTime date)
-            => Players(club).Count(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year &&
-                Role(p) == role && !PlayerLifeEvents.IsSuspended(p,date) && (s.Injuries == null || !s.Injuries.IsUnavailable(p, date)));
+            => Players(club).Count(p => Role(p) == role && RosterManagement.AvailableForRoster(p,date,s.Injuries));
 
         private void Replan(GameSession session, DateTime date)
         {
@@ -200,8 +205,7 @@ namespace BaseballDynasty
                 // Rank weakness using active depth and estimated quality of rotation/starting roles.
                 club.PriorityPosition = Roles.OrderBy(role =>
                 {
-                    var fitting = Players(club).Where(p => !p.Retired && p.ContractYears > 0 && p.DraftEntrySeason <= date.Year && Role(p) == role && !PlayerLifeEvents.IsSuspended(p,date) &&
-                        (session.Injuries == null || !session.Injuries.IsUnavailable(p, date))).ToList();
+                    var fitting = Players(club).Where(p => Role(p) == role && RosterManagement.AvailableForRoster(p,date,session.Injuries)).ToList();
                     int slots = StarterSlots(role);
                     var scores = fitting.Select(p => Estimate(p, club)).OrderByDescending(x => x).Take(slots).ToList();
                     float quality = (scores.Sum() + Math.Max(0, slots - scores.Count) * 42f) / slots;
@@ -249,7 +253,9 @@ namespace BaseballDynasty
         {
             if (club == null || clubId <= 0 || p.ContractYears > 0 || p.Retired || p.PostingNegotiation || p.DraftEntrySeason > date.Year) return false;
             var roster = Players(club).ToList();
-            if (roster.Count < 46 || roster.Count(x => x.IsPitcher == p.IsPitcher) < 20) return false;
+            if (roster.Count < 46 || roster.Count(x => x != p && x.IsPitcher == p.IsPitcher && !x.Retired &&
+                !MilitaryRules.IsServing(x,date) && !PlayerLifeEvents.IsSuspended(x,date) && x.DraftEntrySeason <= date.Year &&
+                (league.Injuries == null || !league.Injuries.IsUnavailable(x,date))) < (p.IsPitcher ? 22 : 25)) return false;
             if (Moves.Count(m => m.Date == date && m.ClubId == clubId && m.Kind == "재계약 포기") >= 6) return false;
             if (league.Injuries != null && league.Injuries.IsUnavailable(p, date)) return false;
             float estimate = Estimate(p, club);
@@ -268,7 +274,7 @@ namespace BaseballDynasty
             club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p);
             p.ContractYears = 0; p.RenewalPendingSeason = 0; p.FAAnnualOptionEok = 0f; p.AnnualSigningBonusEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 재계약 포기";
-            if (!p.IsForeignPlayer) tryouts.RegisterReleased(p, p.SalaryEok);
+            if (!p.IsForeignPlayer) tryouts.RegisterReleased(p, p.SalaryEok, date.Year);
             Record(date, clubId, "재계약 포기", p.Name + " · " + p.PrimaryPosition + (p.IsForeignPlayer ? " / 외국인 계약 종료" : " / 트라이아웃"), p);
             return true;
         }
@@ -292,8 +298,7 @@ namespace BaseballDynasty
                 int needed = Math.Max(0, RosterManagement.DomesticCount(club.Roster) - target);
                 if (needed == 0) continue;
                 float budgetFloor = Reserve + 10f * LeagueEconomy.SalaryIndex(date.Year);
-                bool Available(PlayerData p) => !p.Retired && !MilitaryRules.IsServing(p, date) &&
-                    (session.Injuries == null || !session.Injuries.IsUnavailable(p, date));
+                bool Available(PlayerData p) => RosterManagement.AvailableForRoster(p,date,session.Injuries);
                 bool PoorMajor(PlayerData p)
                 {
                     var rec = season.Record(p);
@@ -325,8 +330,7 @@ namespace BaseballDynasty
                     if (needed <= 0) break;
                     // Count only eligible remaining players for the position/depth floor.
                     var remaining = Players(club).Where(x => x != p && Available(x)).ToList();
-                    if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher) < 15 ||
-                        remaining.Count(x => !x.IsPitcher) < 15 ||
+                    if (remaining.Count < 35 || remaining.Count(x => x.IsPitcher == p.IsPitcher) < (p.IsPitcher ? 22 : 25) ||
                         remaining.Count(x => Role(x) == Role(p)) < MinRole(Role(p))) continue;
                     float cost = session.RosterManagement.ReleaseCost(p, date);
                     if (club.CashEok - cost < budgetFloor) continue;
@@ -336,7 +340,7 @@ namespace BaseballDynasty
                     p.ContractYears = 0; p.RenewalPendingSeason = 0;
                     p.FAAnnualOptionEok = 0f; p.AnnualSigningBonusEok = 0f;
                     p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 드래프트 대비 방출";
-                    session.Tryouts.RegisterReleased(p, lastSalary);
+                    session.Tryouts.RegisterReleased(p, lastSalary, date.Year);
                     Record(date, team.Id, "드래프트 대비 방출", p.Name + " · " + p.PrimaryPosition +
                         " / 성적 및 육성 평가 / 계약 정산 " + cost.ToString("0.00") + "억 / 트라이아웃", p);
                     needed--; released++;
@@ -369,14 +373,14 @@ namespace BaseballDynasty
         private static bool CanAfford(TradeClub club, float salary, float bonus) =>
             club.CashEok - bonus >= Reserve && Payroll(club) + salary <= club.PayrollBudgetEok + .001f;
 
-        private static float Fit(PlayerData p, TradeClub club)
+        private static float Fit(PlayerData p, TradeClub club, int year = LeagueEconomy.BaseYear)
         {
             float quality = Estimate(p, club);
             // An unsettled player may be a reasonable outgoing candidate; new teams do not inherit that dispute.
             if (Players(club).Contains(p) && ClubhouseData.Profile(p).TradeRequest) quality -= 3f;
             float age = club.Strategy == "리빌딩" ? (29 - p.Age) * .65f : (p.Age <= 32 ? 0f : -(p.Age - 32) * .4f);
             float costWeight = club.Strategy == "리빌딩" || club.CashEok < 55f ? 1.5f : .65f;
-            float cost = (p.SalaryEok + p.FAAnnualOptionEok) * costWeight;
+            float cost = (p.SalaryEok + p.FAAnnualOptionEok) / LeagueEconomy.SalaryIndex(year) * costWeight;
             return quality + age - cost + (Role(p) == club.PriorityPosition ? 6f : 0f) +
                 Math.Max(0, MinRole(Role(p)) - RoleCount(club, Role(p))) * 2.5f;
         }
@@ -385,15 +389,20 @@ namespace BaseballDynasty
         {
             var club = team.Rival;
             int count = RosterManagement.DomesticCount(club.Roster);
-            int target = date.Month <= 3 ? (club.Strategy == "리빌딩" ? 53 : 55) : 46;
-            bool emergency = AvailableDepth(s, club, club.PriorityPosition, date) < StarterSlots(club.PriorityPosition);
-            if (count >= RosterManagement.DomesticLimit || (!emergency && count >= target) || s.Tryouts.Candidates.Count <= 4) return false;
+            int target = date.Month <= 3 ? (club.Strategy == "리빌딩" ? 57 : 59) : 55;
+            var usable = Players(club).Where(p => RosterManagement.AvailableForRoster(p,date,s.Injuries)).ToList();
+            int hitGap = Math.Max(0, 25 - usable.Count(p => !p.IsPitcher));
+            int armGap = Math.Max(0, 22 - usable.Count(p => p.IsPitcher));
+            bool depthNeed = hitGap > 0 || armGap > 0;
+            bool emergency = depthNeed || AvailableDepth(s, club, club.PriorityPosition, date) < StarterSlots(club.PriorityPosition);
+            if (count >= RosterManagement.DomesticLimit || (date.Month > 7 && !depthNeed) || (!emergency && count >= target) || s.Tryouts.Candidates.Count <= 4) return false;
             var c = s.Tryouts.Candidates.Where(x => !x.Player.Retired && !x.Player.IsForeignPlayer &&
-                (count < target || Role(x.Player) == club.PriorityPosition) &&
+                (!MilitaryRules.IsServing(x.Player,date) && !PlayerLifeEvents.IsSuspended(x.Player,date)) &&
+                (depthNeed ? (x.Player.IsPitcher ? armGap > 0 : hitGap > 0) : count < target || Role(x.Player) == club.PriorityPosition) &&
                 (s.Injuries == null || !s.Injuries.IsUnavailable(x.Player, date)))
-                .Select(x => new { Candidate = x, Salary = s.Tryouts.GetNegotiatedSalary(x, club.Negotiation) })
+                .Select(x => new { Candidate = x, Salary = s.Tryouts.GetNegotiatedSalary(x, club.Negotiation, date.Year) })
                 .Where(x => CanAfford(club, x.Salary, x.Salary * .2f))
-                .OrderByDescending(x => Fit(x.Candidate.Player, club) - x.Salary * 4f).FirstOrDefault();
+                .OrderByDescending(x => Fit(x.Candidate.Player, club, date.Year) - x.Salary / LeagueEconomy.SalaryIndex(date.Year) * 4f + (x.Candidate.Player.IsPitcher ? armGap : hitGap) * 3f).FirstOrDefault();
             if (c == null) return false;
             var p = c.Candidate.Player;
             club.CashEok -= c.Salary * .2f;
@@ -417,7 +426,7 @@ namespace BaseballDynasty
                 .Where(x => market.CanSign(x.Candidate, club.Roster, ForeignPlayerMarket.ContractSeason(date), x.Total, out _))
                 .Select(x => new { x.Candidate, x.Total, Bonus = (int)Math.Round(x.Total * .20) })
                 .Where(x => CanAfford(club, ForeignPlayerMarket.UsdToEok(x.Total - x.Bonus), ForeignPlayerMarket.UsdToEok(x.Bonus)))
-                .OrderByDescending(x => Fit(x.Candidate.Player, club) - ForeignPlayerMarket.UsdToEok(x.Total) * .75f).FirstOrDefault();
+                .OrderByDescending(x => Fit(x.Candidate.Player, club, date.Year) - ForeignPlayerMarket.UsdToEok(x.Total) / LeagueEconomy.SalaryIndex(date.Year) * .75f).FirstOrDefault();
             if (c == null) return false;
             var p = c.Candidate.Player;
             club.CashEok -= ForeignPlayerMarket.UsdToEok(c.Bonus);
@@ -450,14 +459,14 @@ namespace BaseballDynasty
                     p.DraftEntrySeason <= date.Year && !RecentTrade(p, date) && p.TradeBlockedUntil <= date &&
                     (session.Injuries == null || !session.Injuries.IsUnavailable(p, date));
                 var fromA = Players(a.Rival).Where(p => Eligible(p) && Role(p) == b.Rival.PriorityPosition &&
-                    RoleCount(a.Rival, Role(p)) > MinRole(Role(p))).OrderBy(p => Fit(p, a.Rival)).Take(5).ToList();
+                    RoleCount(a.Rival, Role(p)) > MinRole(Role(p))).OrderBy(p => Fit(p, a.Rival, date.Year)).Take(5).ToList();
                 var fromB = Players(b.Rival).Where(p => Eligible(p) && Role(p) == a.Rival.PriorityPosition &&
-                    RoleCount(b.Rival, Role(p)) > MinRole(Role(p))).OrderBy(p => Fit(p, b.Rival)).Take(5).ToList();
+                    RoleCount(b.Rival, Role(p)) > MinRole(Role(p))).OrderBy(p => Fit(p, b.Rival, date.Year)).Take(5).ToList();
                 foreach (var p in fromA)
                 foreach (var q in fromB)
                 {
                     // Both organizations must independently improve their strategic fit.
-                    if (Fit(q, a.Rival) - Fit(p, a.Rival) < 2f || Fit(p, b.Rival) - Fit(q, b.Rival) < 2f) continue;
+                    if (Fit(q, a.Rival, date.Year) - Fit(p, a.Rival, date.Year) < 2f || Fit(p, b.Rival, date.Year) - Fit(q, b.Rival, date.Year) < 2f) continue;
                     if (!session.Trades.TryRivalSwap(date, a.Rival, b.Rival, p, q, session.League, tradeAnalytics)) continue;
                     Record(date, a.Id, "구단 간 트레이드", a.Rival.Name + " " + p.Name + " ↔ " + b.Rival.Name + " " + q.Name, p, b.Id, q);
                     return true;
@@ -472,7 +481,7 @@ namespace BaseballDynasty
             if (LastActionMonth == month) return "";
             LastActionMonth = month;
             Replan(session, date);
-            if (date.Month <= 7)
+            if (date.Month <= 9)
             {
                 // Shared recruitment market: leave a minimum assortment available for the owner's club.
                 var usedNames = new HashSet<string>(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name)
@@ -484,7 +493,15 @@ namespace BaseballDynasty
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();
                 foreach (var team in teams)
                 {
-                    SignDomestic(session, team, date);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (session.Tryouts.Candidates.Count < 10)
+                        {
+                            usedNames.UnionWith(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name));
+                            session.Tryouts.Restock(usedNames, date.Year);
+                        }
+                        if (!SignDomestic(session, team, date)) break;
+                    }
                     if (date.Month <= 3 && team.Rival.CashEok >= 30f) SignForeign(session, team, date);
                 }
             }
@@ -494,4 +511,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

@@ -2278,7 +2278,7 @@ namespace BaseballDynasty
                 int negotiation=_session.Owner.EffectiveNegotiation(_session.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation??50);
                 if(tryout!=null)
                 {
-                    float salary=_session.Tryouts.GetNegotiatedSalary(tryout,negotiation);
+                    float salary=_session.Tryouts.GetNegotiatedSalary(tryout,negotiation,_session.Calendar.CurrentDate.Year);
                     return "트라이아웃 · "+tryout.Source+" · 1년 계약\n희망 연봉 "+FormatMoney(tryout.AskingSalaryEok)+
                         " → 제안 "+FormatMoney(salary)+" · 계약금 "+FormatMoney(salary*.20f);
                 }
@@ -2771,3 +2771,4 @@ if (sceneName == "StylizedCharacterCreator" ||
         }
     }
 }
+

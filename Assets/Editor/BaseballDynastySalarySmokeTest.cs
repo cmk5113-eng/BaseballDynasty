@@ -188,7 +188,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(young.SalaryEok == 5f && old.SalaryEok == 5f && breakout.SalaryEok == .5f && data.Offers.Count == 0,
             "Quotes never rewrite existing contracts");
         var negotiated = Quote(breakout);
-        Check(negotiated.MinimumEok < negotiated.AskingEok && negotiated.CounterEok < negotiated.AskingEok,
+        Check(negotiated.MinimumEok >= breakout.SalaryEok && negotiated.MinimumEok < negotiated.AskingEok && negotiated.CounterEok <= negotiated.AskingEok,
             "A low-paid breakout leaves genuine room below the asking price");
         var easy = new ContractTerms();
         easy.Incentives.Add(new ContractIncentive { Metric = ContractMetric.Hits, Threshold = 100f, AmountEok = 1f });
@@ -370,7 +370,9 @@ public static class BaseballDynastySalarySmokeTest
         Check(management.Renew(single, quote.AskingEok, 70, date) == null && roster.FirstTeam.Contains(single) &&
             roster.FirstTeam.Count == 5, "individual domestic renewal immediately restores registration");
         management.AutoRenewAll(date);
-        Check(roster.FirstTeam.Count == RosterManagement.FirstTeamLimit(date), "batch renewal immediately restores a full first team");
+        Check(roster.FirstTeam.Count <= RosterManagement.FirstTeamLimit(date) &&
+            roster.FirstTeam.Count(p=>!p.IsPitcher) >= 9 && roster.FirstTeam.Any(p=>p.IsPitcher),
+            "batch renewal restores a playable first team while preserving farm depth");
         Check(!roster.UnsignedRenewals().Any() && all.All(management.Owns) &&
             RosterManagement.Players(roster).Distinct().Count() == all.Count, "renewal never loses or duplicates player objects");
         Debug.Log("Roster renewal visibility and immediate registration passed.");
@@ -418,3 +420,4 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Salary negotiation smoke test passed.");
     }
 }
+

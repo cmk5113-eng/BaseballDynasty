@@ -210,11 +210,11 @@ namespace BaseballDynasty
                 return false;
             }
             if (!int.TryParse(_faYears.text, out int years) || years < 1 || years > 6 ||
-                !ParseFAAmount(_faSalary.text, out float salary) || salary < RosterManagement.MinimumSalaryEok || salary > 1000f ||
+                !ParseFAAmount(_faSalary.text, out float salary) || salary < LeagueEconomy.MinimumDomesticSalary(_session.FreeAgents.WindowYear) || salary > 1000f ||
                 !ParseFAAmount(_faBonus.text, out float bonus) || bonus < 0 || bonus > 5000f ||
                 !ParseFAAmount(_faOption.text, out float option) || option < 0 || option > salary)
             {
-                _faFeedback.text = "1~6년, 연봉 0.33억 이상, 계약금 0 이상 및 연봉 이하의 연간 옵션을 입력하세요.";
+                _faFeedback.text = "1~6년, 연봉 " + LeagueEconomy.MinimumDomesticSalary(_session.FreeAgents.WindowYear).ToString("0.00") + "억 이상, 계약금 0 이상 및 연봉 이하의 연간 옵션을 입력하세요.";
                 return false;
             }
             _faDraft = new FAOffer { Years = years, SalaryEok = salary, BonusEok = bonus, OptionEok = option, Terms = _faDraft.Terms ?? new ContractTerms() };
@@ -224,7 +224,7 @@ namespace BaseballDynasty
         private void UpdateFAPreview()
         {
             if (!ReadFAOffer()) return;
-            string termsProblem=ContractRules.Validate(_faCandidate.Player,_faDraft.Terms,_faDraft.SalaryEok,_faDraft.OptionEok,_faDraft.Years);
+            string termsProblem=ContractRules.Validate(_faCandidate.Player,_faDraft.Terms,_faDraft.SalaryEok,_faDraft.OptionEok,_faDraft.Years,_session.FreeAgents.WindowYear);
             if(termsProblem!=null){_faFeedback.text=termsProblem;return;}
             var comp = _session.FreeAgents.Compensation(_faCandidate, null, _faProtected);
             int year = _session.FreeAgents.WindowYear;
@@ -371,7 +371,7 @@ namespace BaseballDynasty
                 var notice=TradeLabel(dialog.transform,"동일 지표 중복 불가 · 비율 성적은 규정 타석/이닝 · 약속 불이행 시 불만 발생",19,_muted,.035f,.105f,.965f,.18f);
                 var save=RuntimeUI.Button(dialog.transform,"조건 적용",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.48f,.095f),Vector2.zero,Vector2.zero,()=>
                 {
-                    var problem=ContractRules.Validate(player,draft,salary,baseOption,years);
+                    var problem=ContractRules.Validate(player,draft,salary,baseOption,years,player.RenewalPendingSeason>0?player.RenewalPendingSeason:_session.FreeAgents.WindowYear);
                     if(problem!=null){notice.text=problem;return;}
                     apply(ContractRules.Clone(draft));
                 });
@@ -564,4 +564,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

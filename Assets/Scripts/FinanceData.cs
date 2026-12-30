@@ -149,7 +149,7 @@ namespace BaseballDynasty
             DomesticCapBands[year] = average > 0f ? DomesticCapBand.FromAverage(year, average, !settled) : GetDomesticCapBand(year);
         }
 
-        public float SettleDomesticCapPenalty(RosterData roster, int year)
+        public float SettleDomesticCapPenalty(RosterData roster, int year, float affordableLowerFine = float.PositiveInfinity)
         {
             if (roster.DomesticCapSettledSeason != year || roster.DomesticCapPenaltySeason >= year) return 0f;
             var band = GetDomesticCapBand(year);
@@ -160,7 +160,12 @@ namespace BaseballDynasty
             roster.DomesticCapUpperStreak = band.Excess(payroll) > .001f ? roster.DomesticCapUpperStreak + 1 : 0;
             roster.DomesticCapLowerStreak = band.Shortfall(payroll) > .001f ? roster.DomesticCapLowerStreak + 1 : 0;
             roster.DomesticCapPenaltySeason = year;
-            roster.DomesticCapPenaltyEok = band.Penalty(payroll, roster.DomesticCapUpperStreak, roster.DomesticCapLowerStreak);
+            float fine = band.Penalty(payroll, roster.DomesticCapUpperStreak, roster.DomesticCapLowerStreak);
+            // Do not finance a lower-floor sanction with debt. Upper-cap overspending
+            // retains its existing compulsory penalties.
+            if (band.Shortfall(payroll) > .001f)
+                fine = Math.Min(fine, Math.Max(0f, affordableLowerFine));
+            roster.DomesticCapPenaltyEok = fine;
             return roster.DomesticCapPenaltyEok;
         }
         // Runtime-only link; restored after reading a save (the saved GameSession.Difficulty is authoritative).
@@ -346,6 +351,28 @@ namespace BaseballDynasty
             roster.FranchiseCapSettledName = result.ExemptName;
             roster.FranchiseCapSettledExemptionEok = result.ExemptEok;
             return result;
+        }
+
+        public (float Fine, float Distribution) SettleDomesticCapCharges(RosterData roster, int year, DateTime date, float affordable)
+        {
+            if (roster.DomesticCapSettledSeason != year || roster.DomesticCapPenaltySeason >= year) return (0f, 0f);
+            var distributed = DistributeDomesticFloor(roster, year, date, affordable);
+            return (SettleDomesticCapPenalty(roster, year, Math.Max(0f, affordable - distributed)), distributed);
+        }
+
+        private float DistributeDomesticFloor(RosterData roster, int year, DateTime date, float affordable)
+        {
+            if (roster.DomesticCapSettledSeason != year || roster.DomesticCapPenaltySeason >= year) return 0f;
+            var eligible = RosterManagement.Players(roster).Distinct().Where(p => !p.IsForeignPlayer &&
+                !MilitaryRules.IsServing(p, date) && SalaryForSeason(p, year) > 0f).ToList();
+            if (eligible.Count == 0) return 0f;
+            float gap = GetDomesticCapBand(year).Shortfall(roster.DomesticCapSettledEok);
+            int cents = (int)Math.Floor(Math.Max(0f, Math.Min(gap * .50f, affordable)) * 100d + .0001d);
+            if (cents <= 0) return 0f;
+            int share = cents / eligible.Count, remainder = cents % eligible.Count;
+            for (int i = 0; i < eligible.Count; i++)
+                CareerPayHistory.RecordSupplement(eligible[i], year, (share + (i < remainder ? 1 : 0)) / 100f);
+            return cents / 100f;
         }
 
         public static float SalaryForSeason(PlayerData p, int year)
@@ -653,3 +680,4 @@ namespace BaseballDynasty
         }
     }
 }
+

@@ -606,7 +606,7 @@ namespace BaseballDynasty
                 rows = rows.OrderByDescending(x => x.Year).ToList();
                 var payNote = TradeLabel(dialog.transform,
                     "국내 기록 연봉 합계 " + (payYears.Count > 0 ? FormatMoney(knownAnnual) : "미기록") +
-                    " · 월별 기본급 지급 누계 " + FormatMoney(paidSalary) +
+                    " · 기본급·하한 분배금 지급 누계 " + FormatMoney(paidSalary) +
                     " · FA 보장/최대(기본기간, 억) · 월급 기록 " +
                     (_session.Finance.CareerPayTrackingSince == default ? "시작일 미기록" : _session.Finance.CareerPayTrackingSince.ToString("yyyy.MM") + "부터"),
                     18, _muted, .035f,.575f,.965f,.625f);
@@ -732,3 +732,4 @@ namespace BaseballDynasty
         }
     }
 }
+

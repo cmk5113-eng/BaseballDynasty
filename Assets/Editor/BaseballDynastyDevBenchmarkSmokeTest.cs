@@ -74,7 +74,7 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
     [MenuItem("Baseball Dynasty/Tests/DEV Balance - 1 Season")]
     public static void RunBalanceSeason()
     {
-        using var run = new DevLongRunBenchmark(1, false, true);
+        using var run = new DevLongRunBenchmark(1, false, true, true);
         try
         {
             while (!run.Finished)
@@ -88,12 +88,13 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
                 }
                 run.Step();
             }
-            Check(run.BalanceOnly && run.Status == "COMPLETE" && run.Completed.Count == 1 &&
+            Check(run.BalanceOnly && run.AutoManageOwner && run.Status == "COMPLETE" && run.Completed.Count == 1 &&
                 run.Completed[0].SaveBytes < 0 && !string.IsNullOrEmpty(run.Completed[0].BalanceBrief),
                 "Completed balance benchmark without annual checkpoint");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_league.csv")).Length == 3, "Two leagues");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_salary.csv")).Length == 6, "Five salary groups");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_clubs.csv")).Length == 11, "Ten club reports");
+            Check(File.ReadLines(Path.Combine(run.DirectoryName, "balance_clubs.csv")).First().Contains("cap_floor_distribution_eok"), "Floor distribution diagnostics");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_rosters.csv")).Length == 121, "Twelve monthly roster snapshots for ten clubs");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_players.csv")).Length > 1, "Player statistics");
             Check(File.ReadAllText(Path.Combine(run.DirectoryName, "balance_forfeits.csv")).Contains("lineup_slots,starter_present"), "Forfeit diagnostics");
@@ -118,3 +119,4 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
     }
 }
 #endif
+

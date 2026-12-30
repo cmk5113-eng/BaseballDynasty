@@ -48,6 +48,9 @@ namespace BaseballDynasty
 
         public static IEnumerable<PlayerData> Players(RosterData roster) => roster.FirstTeam.Concat(roster.SecondTeam);
         public static int DomesticCount(RosterData roster) => Players(roster).Count(p => !p.IsForeignPlayer);
+        public static bool AvailableForRoster(PlayerData p, DateTime date, InjuryData injuries) =>
+            p != null && !p.Retired && !MilitaryRules.IsServing(p, date) && !PlayerLifeEvents.IsSuspended(p,date) &&
+            p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (injuries == null || !injuries.IsUnavailable(p, date));
         public static int FirstTeamLimit(DateTime date)
             => date.Month == 9 || (date.Month == 8 && date.Day >= 25) ? 34 : 29;
         public static string PolicyLabel(DevelopmentPolicy policy) => policy == DevelopmentPolicy.Youth ? "유망주 육성" :
@@ -293,7 +296,7 @@ namespace BaseballDynasty
             int evaluation = own ? manager?.PlayerEvaluation ?? 45 : club.Negotiation;
             if (own) evaluation = Math.Min(100, evaluation + (_finance.Facilities?.AnalyticsEvaluation(date) ?? 0));
             bool youth = own ? Policy == DevelopmentPolicy.Youth || ManagerTactics.Classify(manager) == ManagerPhilosophy.Development : club.Strategy == "리빌딩";
-            var available = Players(roster).Where(p => !p.Retired && !MilitaryRules.IsServing(p, date) && !PlayerLifeEvents.IsSuspended(p,date) && p.DraftEntrySeason <= date.Year && p.ContractYears > 0 && (Injuries == null || !Injuries.IsUnavailable(p, date))).Distinct().ToList();
+            var available = Players(roster).Where(p => AvailableForRoster(p,date,Injuries)).Distinct().ToList();
             float Score(PlayerData p)
             {
                 int error = Math.Max(1, 11 - (evaluation - 45) / 5);
@@ -305,12 +308,17 @@ namespace BaseballDynasty
             var scored=available.Select(p=>(Player:p,Value:Score(p))).OrderByDescending(x=>x.Value).ToList();
             var sorted=scored.Select(x=>x.Player).ToList();
             var chosen = new List<PlayerData>();
-            int targetPitchers = limit >= 34 ? 16 : 14;
+            int eligiblePitchers = available.Count(p => p.IsPitcher), eligibleHitters = available.Count - eligiblePitchers;
+            int normalPitchers = limit >= 34 ? 16 : 14;
+            // Preserve a farm lineup and bullpen whenever the organization has depth.
+            // A minimum 1군 group takes priority if fewer players are available.
+            int targetPitchers = Math.Min(normalPitchers, Math.Max(9, eligiblePitchers - 8));
+            int targetHitters = Math.Min(limit - normalPitchers, Math.Max(10, eligibleHitters - 11));
             void Take(Func<PlayerData, bool> predicate, int n)
             {
                 foreach (var p in sorted)
                 {
-                    if (n == 0 || chosen.Count >= limit) break;
+                    if (n <= 0 || chosen.Count >= limit) break;
                     if (!chosen.Contains(p) && predicate(p)) { chosen.Add(p); n--; }
                 }
             }
@@ -321,7 +329,7 @@ namespace BaseballDynasty
             // natural/learned positions while allowing a trained or compatible backup.
             void TakePosition(string position,int count)
             {
-                for(int i=0;i<count&&chosen.Count<limit;i++)
+                for(int i=0;i<count&&chosen.Count<limit&&chosen.Count(p=>!p.IsPitcher)<targetHitters;i++)
                 {
                     PlayerData best=null;float bestValue=float.NegativeInfinity;
                     foreach(var candidate in scored)
@@ -337,8 +345,7 @@ namespace BaseballDynasty
             }
             TakePosition("C",2);
             foreach(var position in new[]{"SS","2B","CF","3B","RF","LF","1B"})TakePosition(position,1);
-            Take(p => !p.IsPitcher, limit - chosen.Count);
-            Take(p => true, limit - chosen.Count);
+            Take(p => !p.IsPitcher, targetHitters - chosen.Count(p => !p.IsPitcher));
             // 모든 선수 객체와 등번호, 계약은 유지한다.
             var all = Players(roster).Distinct().ToList();
             roster.FirstTeam.Clear();
@@ -448,8 +455,8 @@ namespace BaseballDynasty
             if (p.IsForeignPlayer && !FAMarket.IsOpen(date)) return "외국인 재계약은 개막 전까지 체결해야 합니다.";
             if (p.RenewalPendingSeason < date.Year || p.RenewalPendingSeason > date.Year + (date.Month == 12 ? 1 : 0))
                 return "현재 협상 가능한 시즌이 아닙니다.";
-            if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < MinimumSalaryEok || salary > 1000f)
-                return "연봉은 0.33억 이상 1000억 이하로 입력하세요.";
+            if (float.IsNaN(salary) || float.IsInfinity(salary) || salary < (p.IsForeignPlayer ? MinimumSalaryEok : LeagueEconomy.MinimumDomesticSalary(p.RenewalPendingSeason)) || salary > 1000f)
+                return "연봉은 " + (p.IsForeignPlayer ? MinimumSalaryEok : LeagueEconomy.MinimumDomesticSalary(p.RenewalPendingSeason)).ToString("0.00") + "억 이상 1000억 이하로 입력하세요.";
             if (Math.Abs(salary - RoundMoney(salary)) > 0.0001f) return "연봉은 소수 둘째 자리까지 입력하세요.";
             if (float.IsNaN(bonus) || float.IsInfinity(bonus) || bonus < 0f || bonus > 1000f || Math.Abs(bonus - RoundMoney(bonus)) > .0001f)
                 return "계약금은 0~1000억 범위에서 소수 둘째 자리까지 입력하세요.";
@@ -469,7 +476,7 @@ namespace BaseballDynasty
             if (p.IsForeignPlayer)
                 // Both salary and signing bonus are guaranteed; do not require the suggested split.
                 return salary + bonus + .0001f >= quote.MinimumEok + quote.MinimumBonusEok;
-            float guaranteedFloor = Math.Max(MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, quote.MinimumEok * .65f));
+            float guaranteedFloor = Math.Max(LeagueEconomy.MinimumDomesticSalary(p.RenewalPendingSeason), Math.Max(p.SalaryEok * .75f, quote.MinimumEok * .65f));
             return salary + .0001f >= guaranteedFloor &&
                 RenewalOfferValue(p, salary, bonus, terms) + .0001f >= quote.MinimumEok;
         }
@@ -486,7 +493,7 @@ namespace BaseballDynasty
             string invalid = RenewalInputProblem(p, salary, bonus, date);
             if (invalid != null) return invalid;
             var quote = RenewalQuote(p, negotiation);
-            invalid = ContractRules.Validate(p, terms, salary, 0f, 1);
+            invalid = ContractRules.Validate(p, terms, salary, 0f, 1,p.RenewalPendingSeason);
             if (invalid != null) return invalid;
             return MeetsRenewalQuote(p, salary, bonus, quote, terms) ? null : CounterOffer(p, quote);
         }
@@ -538,7 +545,7 @@ namespace BaseballDynasty
         {
             string invalid = RenewalInputProblem(p, salary, bonus, date);
             if (invalid != null) return invalid;
-            invalid = ContractRules.Validate(p,terms,salary,0f,1);
+            invalid = ContractRules.Validate(p,terms,salary,0f,1,p.RenewalPendingSeason);
             if (invalid != null) return invalid;
             int season = p.RenewalPendingSeason;
             var quote = RenewalQuote(p, negotiation);
@@ -695,10 +702,11 @@ namespace BaseballDynasty
             p.FAAnnualOptionEok = 0f;
             p.AnnualSigningBonusEok = 0f;
             p.LastRosterMovement = date.ToString("yyyy-MM-dd") + " 구단 방출";
-            if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary);
+            if (!p.IsForeignPlayer) _tryouts.RegisterReleased(p, lastSalary, date.Year);
             History.Add(new RosterActionRecord { Date = date, Title = p.Name + " 방출",
                 Detail = "계약 정산 " + cost.ToString("0.00") + "억 / " + (p.IsForeignPlayer ? "외국인 계약 종료" : "트라이아웃 시장 이동") });
         }
     }
 }
+
 

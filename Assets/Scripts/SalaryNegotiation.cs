@@ -61,14 +61,14 @@ namespace BaseballDynasty
 
         private struct DomesticMarket
         {
-            public float Value, LatestWorkload, LatestQuality;
+            public float Value, LatestWorkload, LatestQuality, LatestFarmValue;
             public bool HasLatest, PlayedLatest, LatestMvp, HasHistory;
         }
 
         private static DomesticMarket Market(PlayerData p, int year, LeagueSimulation league,
             Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
-            float min = RosterManagement.MinimumSalaryEok, wage = LeagueEconomy.SalaryIndex(year);
+            float min = LeagueEconomy.MinimumDomesticSalary(year), wage = LeagueEconomy.SalaryIndex(year);
             float ability = p.IsPitcher ? (p.Stuff+p.Control+p.Velocity+p.Stamina)/4f :
                 (p.Contact+p.Power+p.Discipline+p.Athleticism)/4f;
             float strength = Clip(ability-55f,0f,45f);
@@ -101,13 +101,29 @@ namespace BaseballDynasty
                         workload=Clip(record.Batting.PA/500f,0f,1.2f);
                         quality=Clip(Analytics(season,batch).WrcPlus(record.Batting)/100f-1f,-.75f,1f);
                     }
-                    float production=min+(role*workload*Clip(1f+1.25f*quality,.25f,2.25f)+(mvp?1.5f:0f))*wage;
+                    float farmValue = 0f;
+                    if (workload < .5f)
+                    {
+                        var farm = league.Futures.ForYear(recordYear);
+                        var reserve = farm?.Record(p);
+                        if (reserve != null)
+                        {
+                            float use = p.IsPitcher ? Clip(reserve.Pitching.Outs / 300f, 0f, 1f) :
+                                Clip(reserve.Batting.PA / 350f, 0f, 1f);
+                            float farmQuality = p.IsPitcher && reserve.Pitching.Outs > 0 ?
+                                Clip(1f - Analytics(farm,batch).EraMinus(reserve.Pitching) / 100f, -.5f, .5f) :
+                                !p.IsPitcher && reserve.Batting.PA > 0 ?
+                                Clip(Analytics(farm,batch).WrcPlus(reserve.Batting) / 100f - 1f, -.5f, .5f) : 0f;
+                            farmValue = .65f * use * Clip(1f + farmQuality, .5f, 1.5f) * (1f - workload);
+                        }
+                    }
+                    float production=min+(role*workload*Clip(1f+1.25f*quality,.25f,2.25f)+(mvp?1.5f:0f)+farmValue)*wage;
                     float weight=age==1?1f:.45f;
                     weighted+=production*weight;weights+=weight;
                     if (age==1)
                     {
                         result.HasLatest=true;result.PlayedLatest=workload>0f;result.LatestMvp=mvp;
-                        result.LatestWorkload=workload;result.LatestQuality=quality;
+                        result.LatestWorkload=workload;result.LatestQuality=quality;result.LatestFarmValue=farmValue;
                     }
                 }
             result.HasHistory=weights>0f;
@@ -130,16 +146,18 @@ namespace BaseballDynasty
             Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
         {
             var market=Market(p,year,league,batch);
-            float min=RosterManagement.MinimumSalaryEok, previous=Math.Max(min,p.SalaryEok);
+            float min=LeagueEconomy.MinimumDomesticSalary(year), previous=Math.Max(min,p.SalaryEok);
             float age=AgeValue(p);
             float target=Math.Max(min,market.Value*age*PlayerAgent.RenewalPremium(p));
-            float desired=previous+(target-previous)*(target>=previous?.35f:.65f);
+            float desired=previous+(target-previous)*(target>=previous?.45f:.40f);
             bool exceptional=market.LatestMvp || market.LatestWorkload>=.9f&&market.LatestQuality>=.45f;
             bool standout=exceptional || market.LatestWorkload>=.65f&&market.LatestQuality>=.25f;
-            float rate=!market.HasLatest?.05f:!market.PlayedLatest?0f:exceptional?.18f:standout?.12f:market.LatestQuality>=0f?.08f:.03f;
+            float rate=!market.HasLatest?.05f:!market.PlayedLatest?(market.LatestFarmValue>=.3f?.04f:0f):exceptional?.18f:standout?.12f:market.LatestQuality>=0f?.08f:.03f;
             float ageRaise=.60f+.40f*age;
             float raise=previous*rate;
             float wage=LeagueEconomy.SalaryIndex(year);
+            if (!market.PlayedLatest && market.LatestFarmValue >= .3f && previous < wage)
+                raise=Math.Max(raise,.03f*wage);
             // Low-paid, proven young breakouts can catch up in absolute currency
             // rather than being trapped forever near the minimum salary.
             if (market.PlayedLatest&&standout&&previous<2f*wage)
@@ -158,9 +176,9 @@ namespace BaseballDynasty
             var market=Market(p,year,league,batch);
             int term=Math.Max(1,years);
             float projection=Enumerable.Range(0,term).Average(i=>AgeValue(p,i));
-            float annualPackage=(.25f*Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)+
+            float annualPackage=(.25f*Math.Max(LeagueEconomy.MinimumDomesticSalary(year),p.SalaryEok)+
                 .75f*market.Value*1.18f)*projection;
-            return Math.Max(.4f,(float)Math.Round(annualPackage/1.32f,1));
+            return Math.Max(LeagueEconomy.MinimumDomesticSalary(year), (float)Math.Round(annualPackage/1.32f,1));
         }
 
         // Recent observed production. Shrink small samples; evaluate starters and relievers
@@ -356,13 +374,17 @@ namespace BaseballDynasty
             }
             if (season != null)
                 evidence += record == null || (p.IsPitcher ? record.Pitching.Outs == 0 : record.Batting.PA == 0)
-                    ? " · 직전 시즌 출전 없음: 인상 제한" : " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
+                    ? " · 1군 출전 없음: 2군 성적 일부 반영, 인상 제한" : " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
             float asking = DomesticAsking(p,year,league,batch);
             evidence += " · 연령 가치 "+Math.Round(AgeValue(p)*100f)+"% / 전년 대비 "+
                 (100f*(asking/Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)-1f)).ToString("+0.0;-0.0;0.0")+"%";
             int rejects = Rejections(p);
             float discount = NegotiationDiscount(p, negotiation, rejects);
-            float floor = Up(Math.Max(RosterManagement.MinimumSalaryEok, Math.Max(p.SalaryEok * .75f, asking * (1f - discount))));
+            // Negotiate the change, not the whole salary: a positive raise never turns into a cut.
+            float previous = Math.Max(LeagueEconomy.MinimumDomesticSalary(year), p.SalaryEok);
+            float negotiated = asking >= previous ? previous + (asking - previous) * (1f - discount) :
+                asking - (previous - asking) * discount;
+            float floor = Up(Math.Max(LeagueEconomy.MinimumDomesticSalary(year), Math.Max(p.SalaryEok * .75f, negotiated)));
             floor = Math.Min(asking, floor);
             return new SalaryQuote { AskingEok = asking, MinimumEok = floor, CounterEok = Counter(asking, floor), Rejections = rejects, Evidence = evidence };
         }
@@ -391,4 +413,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

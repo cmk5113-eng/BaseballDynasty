@@ -297,7 +297,7 @@ namespace BaseballDynasty
                     Name = names[i], Age = isCollege ? rng.Next(21, 24) : 18, IsCollegeGraduate = isCollege,
                     Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, ThrowHand = rng.NextDouble() < 0.72 ? "우" : "좌",
                     BatSide = rng.NextDouble() < 0.5 ? "우" : "좌", Nationality = "한국",
-                    SalaryEok = RookieSalaryEok, ContractYears = 1, PotentialOverall = ceiling,
+                    SalaryEok = LeagueEconomy.MinimumDomesticSalary(year), ContractYears = 1, PotentialOverall = ceiling,
                     Growth = Clamp(42 + (ceiling - baseline) + rng.Next(-12, 21), 35, 96),
                     Mental = rng.Next(52, 88), Durability = rng.Next(45, 94), Recovery = rng.Next(48, 94),
                     Professionalism = rng.Next(40, 94), Consistency = rng.Next(42, 90), Clutch = rng.Next(42, 91),
@@ -698,7 +698,7 @@ namespace BaseballDynasty
             _finance.Budget.Record(date, BudgetCategory.Recruitment, bonus, "신인 계약금 · " + pick.Prospect.Player.Name);
             JoiningCeremony.Record(_finance.DifficultySession, pick.Prospect.Player, date, "신인 드래프트",
                 pick.ClassYear + "년 입단 · " + pick.Round + "라운드 전체 " + pick.Overall + "순위\n" +
-                "첫 계약 1년 · 연봉 " + JoiningCeremony.Money(RookieSalaryEok) + "\n계약금 " + JoiningCeremony.Money(pick.PaidBonusEok),
+                "첫 계약 1년 · 연봉 " + JoiningCeremony.Money(LeagueEconomy.MinimumDomesticSalary(pick.ClassYear)) + "\n계약금 " + JoiningCeremony.Money(pick.PaidBonusEok),
                 pick.Prospect.Player.LegacyFather == null ?
                     "꿈꾸던 프로 선수가 되었습니다. 이 유니폼이 자랑스러울 수 있도록 매일 성장하겠습니다." :
                     "아버지처럼 사랑받는 선수가 되고 싶습니다. 이제는 제 이름으로 이 팀의 역사를 쓰겠습니다.");
@@ -721,7 +721,7 @@ namespace BaseballDynasty
             p.DraftOverall = pick.Overall;
             p.DraftSigningBonusEok = bonus;
             p.ServiceSeasons = 0;
-            p.SalaryEok = RookieSalaryEok;
+            p.SalaryEok = LeagueEconomy.MinimumDomesticSalary(pick.ClassYear);
             p.ContractYears = 1;
             p.FAProtectionExemptSeason = pick.ClassYear;
             p.TradeBlockedUntil = new DateTime(pick.ClassYear, 1, 1);
@@ -732,3 +732,4 @@ namespace BaseballDynasty
         }
     }
 }
+

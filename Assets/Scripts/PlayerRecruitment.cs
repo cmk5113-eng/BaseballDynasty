@@ -41,7 +41,7 @@ namespace BaseballDynasty
             if (RosterManagement.DomesticCount(s.Roster) >= RosterManagement.DomesticLimit)
                 return "국내 선수 정원 68명에 도달했습니다.";
             var date = s.Calendar.CurrentDate;
-            float salary = s.Tryouts.GetNegotiatedSalary(candidate, Negotiation(s));
+            float salary = s.Tryouts.GetNegotiatedSalary(candidate, Negotiation(s), date.Year);
             float bonus = salary * .20f;
             if (!s.Finance.TrySpend(bonus, date, BudgetCategory.Recruitment, "트라이아웃 계약금"))
                 return "트라이아웃 계약금을 지불할 현금이 부족하거나 계약 조건이 잘못되었습니다.";
@@ -95,3 +95,4 @@ namespace BaseballDynasty
         }
     }
 }
+

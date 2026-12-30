@@ -312,7 +312,7 @@ namespace BaseballDynasty
             AddMetricCard(dialog.transform,"계약 가능",approved.Count+" / "+plan.Count+"명","미계약 "+(plan.Count-approved.Count)+"명",.04f,.685f,.33f,.815f);
             AddMetricCard(dialog.transform,"지급 계약금",DraftBonus(total),"잔여 현금 "+DraftBonus(_session.Finance.CashEok-total),.355f,.685f,.645f,.815f);
             AddMetricCard(dialog.transform,"국내 선수단", (DraftMarket.DomesticCount(_session.Roster)+approved.Count)+"/68명",
-                "추가 연봉 "+DraftBonus(approved.Count*DraftMarket.RookieSalaryEok),.67f,.685f,.96f,.815f);
+                "추가 연봉 "+DraftBonus(approved.Sum(p => LeagueEconomy.MinimumDomesticSalary(p.ClassYear))),.67f,.685f,.96f,.815f);
             var content=RuntimeUI.ScrollArea(dialog.transform,"DraftBatchRows",new Vector2(.04f,.15f),new Vector2(.96f,.665f),
                 Vector2.zero,Vector2.zero,Mathf.Max(340f,plan.Count*64f));
             for(int i=0;i<plan.Count;i++)
@@ -336,7 +336,7 @@ namespace BaseballDynasty
                     string saved=signed.Count>0?QueueRecruitmentAutoSave():"";
                     ShowDraftMarket();
                     string body=signed.Count+"명 계약 완료 · 2군 합류\n계약금 "+DraftBonus(signed.Sum(p=>p.PaidBonusEok))+
-                        " / 추가 연봉 "+DraftBonus(signed.Count*DraftMarket.RookieSalaryEok)+
+                        " / 추가 연봉 "+DraftBonus(signed.Sum(p => LeagueEconomy.MinimumDomesticSalary(p.ClassYear)))+
                         "\n미계약 "+failed.Count+"명"+(failed.Count==0?"":"\n"+string.Join("\n",failed.Select(x=>(x.Pick.Prospect?.Player?.Name??"미확인")+" · "+x.Problem)))+saved;
                     // Preserve the original per-player signing news without forcing every ceremony to play.
                     if(signed.Count>0)
@@ -361,7 +361,7 @@ namespace BaseballDynasty
                 new Vector2(0.23f, 0.16f), new Vector2(0.77f, 0.84f), Vector2.zero, Vector2.zero);
             TradeLabel(dialog.transform, pick.Prospect.Player.Name + " 입단 협상", 36, _white, 0.05f, 0.87f, 0.95f, 0.97f, true);
             TradeLabel(dialog.transform, pick.ClassYear + "년 신인 · " + pick.Round + "라운드 / 전체 " + pick.Overall + "순위\n희망 계약금 " +
-                DraftBonus(pick.AskingBonusEok) + " / 신인 연봉 " + DraftBonus(DraftMarket.RookieSalaryEok) +
+                DraftBonus(pick.AskingBonusEok) + " / 신인 연봉 " + DraftBonus(LeagueEconomy.MinimumDomesticSalary(pick.ClassYear)) +
                 "\n교섭권 기한: " + FormatDate(pick.RightsDeadline), 23, _muted, 0.05f, 0.62f, 0.72f, 0.85f);
             RuntimeUI.Button(dialog.transform,"선수 자료",_panel2,_white,new Vector2(.74f,.78f),new Vector2(.95f,.85f),
                 Vector2.zero,Vector2.zero,()=>ShowDraftProspect(pick.Prospect,()=>ShowDraftContract(pick),false));
@@ -382,7 +382,7 @@ namespace BaseballDynasty
                     string error = draft.ReviewContract(pick, bonus, DraftNegotiation, _session.Calendar.CurrentDate);
                     if (error != null) { feedback.text = error; return; }
                     ShowConfirmModal("입단 계약 확정", pick.Prospect.Player.Name + " 선수와 계약금 " + DraftBonus(bonus) +
-                        " 및 연봉 " + DraftBonus(DraftMarket.RookieSalaryEok) + "으로 계약하시겠습니까?", "확정", () =>
+                        " 및 연봉 " + DraftBonus(LeagueEconomy.MinimumDomesticSalary(pick.ClassYear)) + "으로 계약하시겠습니까?", "확정", () =>
                         {
                             string result = draft.SignOwn(pick, bonus, DraftNegotiation, _session.Calendar.CurrentDate);
                             if (result != null) { ShowDraftContract(pick); return; }
@@ -401,3 +401,4 @@ namespace BaseballDynasty
         }
     }
 }
+

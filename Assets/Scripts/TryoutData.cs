@@ -40,12 +40,12 @@ namespace BaseballDynasty
             Generate(20270311 + _generation * 97, year, unavailableNames);
         }
 
-        public void RegisterReleased(PlayerData player, float previousSalary)
+        public void RegisterReleased(PlayerData player, float previousSalary, int year = LeagueEconomy.BaseYear)
         {
             if (player == null || player.Retired || player.IsForeignPlayer || Candidates.Exists(c => c.Player == player)) return;
             Candidates.Add(new TryoutCandidate
             {
-                Player = player, Source = "구단 방출", AskingSalaryEok = Math.Max(0.33f, (float)Math.Round(previousSalary * 0.70f, 2)),
+                Player = player, Source = "구단 방출", AskingSalaryEok = Math.Max(LeagueEconomy.MinimumDomesticSalary(year), (float)Math.Round(previousSalary * 0.70f, 2)),
                 ObservationLevel = 2, ScoutSeed = unchecked(GameRandom.StableHash(player.Name) + player.JerseyNumber * 337)
             });
         }
@@ -64,12 +64,12 @@ namespace BaseballDynasty
             return "낮음";
         }
 
-        public float GetNegotiatedSalary(TryoutCandidate candidate, int negotiation)
+        public float GetNegotiatedSalary(TryoutCandidate candidate, int negotiation, int year = LeagueEconomy.BaseYear)
         {
             float discount = (negotiation - 50) * 0.0015f;
             if (discount < 0f) discount = 0f;
             if (discount > 0.08f) discount = 0.08f;
-            return Math.Max(0.33f, (float)Math.Round(candidate.AskingSalaryEok * (1f - discount), 2));
+            return Math.Max(LeagueEconomy.MinimumDomesticSalary(year), (float)Math.Round(candidate.AskingSalaryEok * (1f - discount), 2));
         }
 
         public string GetVisibleSummary(TryoutCandidate candidate, int scoutEvaluation)
@@ -258,7 +258,7 @@ namespace BaseballDynasty
                 {
                     Player = p,
                     Source = sources[(i + seed) % sources.Length],
-                    AskingSalaryEok = ask,
+                    AskingSalaryEok = Math.Max(LeagueEconomy.MinimumDomesticSalary(year), ask),
                     ObservationLevel = 0,
                     ScoutSeed = seed + i * 337
                 });
@@ -273,3 +273,4 @@ namespace BaseballDynasty
         }
     }
 }
+

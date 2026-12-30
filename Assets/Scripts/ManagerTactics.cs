@@ -115,16 +115,16 @@ namespace BaseballDynasty
         public static float StealChance(ManagerPlan plan, PlayerData runner, PlayerData pitcher, int inning, int lead, int outs)
         {
             if (inning >= 7 && Math.Abs(lead) >= 5) return 0f;
-            float chance = (.009f + Math.Max(0, runner.Athleticism - 58) * .00135f) * plan.Steal;
+            float chance = (.012f + Math.Max(0, runner.Athleticism - 60) * .0037f) * plan.Steal;
             if (outs == 2) chance *= .68f;
             if (inning >= 7 && Math.Abs(lead) <= 1) chance *= 1.22f;
             if (lead <= -3) chance *= .45f;
             float success = StealSuccess(runner, pitcher);
             if (success < .65f) chance *= plan.Tactics >= 72 ? .35f : .62f;
-            return Clip(chance, 0f, .10f);
+            return Clip(chance, 0f, .22f);
         }
         public static float StealSuccess(PlayerData runner, PlayerData pitcher)
-            => Clip(.66f + (runner.Athleticism - 60) * .006f - (pitcher.Control - 65) * .0015f + PlayerSkillRules.StealBonus(runner), .45f, .88f);
+            => Clip(.68f + (runner.Athleticism - 60) * .006f - (pitcher.Control - 65) * .0015f + PlayerSkillRules.StealBonus(runner), .45f, .88f);
     }
 
     public enum ManagerConsultTopic { Overview, Results, Depth, Lineup, Health, Youth, Clubhouse }
@@ -388,3 +388,4 @@ namespace BaseballDynasty
         }
     }
 }
+

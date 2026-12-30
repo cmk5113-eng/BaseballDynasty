@@ -14,7 +14,7 @@ namespace BaseballDynasty
         {
             // Independent consecutive-season streaks; a compliant year resets both.
             return (float)Math.Round(Excess(payroll) * (upperStreak <= 1 ? .50f : upperStreak == 2 ? 1f : 1.50f) +
-                Shortfall(payroll) * (lowerStreak <= 1 ? .25f : lowerStreak == 2 ? .50f : 1f), 2);
+                Math.Min(LowerEok * .10f, Shortfall(payroll) * (lowerStreak <= 1 ? .10f : lowerStreak == 2 ? .15f : .20f)), 2);
         }
 
         public static DomesticCapBand FromAverage(int year, float average, bool estimated = false) =>
@@ -30,8 +30,11 @@ namespace BaseballDynasty
         public const float DomesticCapLowerRatio = .75f;
 
         public const float AnnualCostGrowth = .025f;
-        public const float AnnualRevenueGrowth = .020f;
-        public const float AnnualSalaryGrowth = .035f;
+        public const float AnnualRevenueGrowth = .025f;
+        public const float AnnualSalaryGrowth = .025f;
+        // Applied only to new domestic contracts; never rewrite signed terms retroactively.
+        public static float MinimumDomesticSalary(int year) =>
+            (float)(Math.Ceiling(RosterManagement.MinimumSalaryEok * (double)SalaryIndex(year) * 100d - .0001d) / 100d);
         private static float Index(int year, float growth)
             => (float)Math.Pow(1d + growth, Math.Max(0, Math.Min(100, year - BaseYear)));
         public static float CostIndex(int year) => Index(year, AnnualCostGrowth);
@@ -48,3 +51,4 @@ namespace BaseballDynasty
         public static float PayrollFloor(int year) => FinanceData.CompetitiveBalanceFloorEok * SalaryIndex(year);
     }
 }
+

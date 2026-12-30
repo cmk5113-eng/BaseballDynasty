@@ -146,11 +146,11 @@ namespace BaseballDynasty
             }
             return t;
         }
-        public static string Validate(PlayerData p,ContractTerms t,float salary,float baseOption,int years)
+        public static string Validate(PlayerData p,ContractTerms t,float salary,float baseOption,int years,int year=LeagueEconomy.BaseYear)
         {
             if(t==null)return null;
             if(p.IsForeignPlayer)return "외국인 단년 계약은 기존 외국인 총액 규정으로 협상합니다.";
-            if(!Finite(salary)||salary<RosterManagement.MinimumSalaryEok||years<1||years>6||!Finite(baseOption)||baseOption<0f)return "유효하지 않은 기본 계약 조건입니다.";
+            if(!Finite(salary)||salary<LeagueEconomy.MinimumDomesticSalary(year)||years<1||years>6||!Finite(baseOption)||baseOption<0f)return "유효하지 않은 기본 계약 조건입니다.";
             if(t.Incentives.Count>6)return "연간 세부 성과급은 최대 6개까지 설정할 수 있습니다.";
             foreach(var x in t.Incentives)
                 if(x==null||!ValidMetric(p,x.Metric,x.Threshold)||!Finite(x.AmountEok)||x.AmountEok<=0f)
@@ -160,8 +160,8 @@ namespace BaseballDynasty
             if(!Enum.IsDefined(typeof(ContractExtensionKind),t.Extension))return "연장 옵션 유형이 잘못되었습니다.";
             if(t.Extension!=ContractExtensionKind.None)
             {
-                if(!Finite(t.ExtensionSalaryEok)||t.ExtensionSalaryEok<RosterManagement.MinimumSalaryEok||t.ExtensionSalaryEok>1000f||
-                    baseOption+t.IncentiveTotal>t.ExtensionSalaryEok+.0001f)return "연장 연봉은 0.33~1000억이며 연간 성과급 합계 이상이어야 합니다.";
+                if(!Finite(t.ExtensionSalaryEok)||t.ExtensionSalaryEok<LeagueEconomy.MinimumDomesticSalary(year)||t.ExtensionSalaryEok>1000f||
+                    baseOption+t.IncentiveTotal>t.ExtensionSalaryEok+.0001f)return "연장 연봉은 "+LeagueEconomy.MinimumDomesticSalary(year).ToString("0.00")+"~1000억이며 연간 성과급 합계 이상이어야 합니다.";
                 if(t.Extension==ContractExtensionKind.Performance&&!ValidMetric(p,t.ExtensionMetric,t.ExtensionThreshold))
                     return "자동 연장 성적 기준을 확인하세요.";
             }
@@ -643,8 +643,8 @@ namespace BaseballDynasty
             => Players(Roster(club)).Where(p => !p.IsForeignPlayer && !p.Retired && (p.ContractYears > 0 || p.RenewalPendingSeason > 0) && !MilitaryRules.IsServing(p) && !p.FACompensationReserved && !p.PostingNegotiation && p.DraftEntrySeason <= WindowYear && p.FAProtectionExemptSeason != WindowYear)
                 .OrderByDescending(ProtectionValue).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
 
-        private static float ProtectionValue(PlayerData p)
-            => Ability(p) + Math.Max(0, 30 - p.Age) * Math.Max(0, p.Growth - 50) / 35f - p.SalaryEok * 0.7f;
+        private float ProtectionValue(PlayerData p)
+            => Ability(p) + Math.Max(0, 30 - p.Age) * Math.Max(0, p.Growth - 50) / 35f - p.SalaryEok / LeagueEconomy.SalaryIndex(WindowYear) * 0.7f;
         public List<PlayerData> RecommendedProtection(FACandidate entry, TradeClub club = null)
             => ProtectionPool(club).Take(ProtectionLimit(entry)).ToList();
 
@@ -734,10 +734,10 @@ namespace BaseballDynasty
         {
             if (!Candidates.Contains(c)) return "이미 계약을 체결했거나 시장에 없는 선수입니다.";
             if (offer == null || offer.Years < 1 || offer.Years > 6 || !Finite(offer.SalaryEok) || !Finite(offer.BonusEok) ||
-                !Finite(offer.OptionEok) || offer.SalaryEok < RosterManagement.MinimumSalaryEok || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
+                !Finite(offer.OptionEok) || offer.SalaryEok < LeagueEconomy.MinimumDomesticSalary(WindowYear) || offer.SalaryEok > 1000f || offer.BonusEok < 0f || offer.BonusEok > 5000f ||
                 offer.OptionEok < 0f || offer.OptionEok > offer.SalaryEok)
-                return "계약은 1~6년, 연봉 0.33억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
-            string termsProblem = ContractRules.Validate(c.Player,offer.Terms,offer.SalaryEok,offer.OptionEok,offer.Years);
+                return "계약은 1~6년, 연봉 " + LeagueEconomy.MinimumDomesticSalary(WindowYear).ToString("0.00") + "억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
+            string termsProblem = ContractRules.Validate(c.Player,offer.Terms,offer.SalaryEok,offer.OptionEok,offer.Years,WindowYear);
             if (termsProblem != null) return termsProblem;
             if (buyer != null && PendingCompensations.Any(p => p.Buyer == buyer)) return "기존 FA 보상 확정 후 다음 FA를 영입할 수 있습니다.";
             if (buyer != c.Origin)
@@ -778,9 +778,9 @@ namespace BaseballDynasty
             return score * ContractRules.PreferenceFactor(c.Player,offer,buyer==c.Origin,contender,need);
         }
 
-        private static FAOffer MarketOffer(PlayerData p, int years, float annual)
+        private FAOffer MarketOffer(PlayerData p, int years, float annual)
         {
-            annual = Math.Max(.4f, Math.Min(1000f, Round(annual)));
+            annual = Math.Max(LeagueEconomy.MinimumDomesticSalary(WindowYear), Math.Min(1000f, Round(annual)));
             return new FAOffer { Years = years, SalaryEok = annual,
                 BonusEok = Math.Min(5000f, Round(annual * years * .32f)),
                 OptionEok = Round(annual * .15f), Terms = ContractRules.Recommend(p, annual) };
@@ -805,10 +805,11 @@ namespace BaseballDynasty
                     Compensation(c, club, protection);
                 float cash = Cash(club) - compensation.CashEok - 10f;
                 float payroll = club.PayrollBudgetEok - Payroll(club) + CommittedPayroll(compensation.Player);
-                if (cash < 0f || payroll < .4f) continue;
+                float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
+                if (cash < 0f || payroll < minimum) continue;
                 float maxAnnual = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f)) * (ceiling ? 1f : .90f);
                 // Price probes only. A club never bids above its independently estimated willingness.
-                for (int attempt = 0; attempt < 8 && maxAnnual >= .4f; attempt++)
+                for (int attempt = 0; attempt < 8 && maxAnnual >= minimum; attempt++)
                 {
                     float annual = (float)Math.Floor(maxAnnual * 10d + .0001d) / 10f;
                     var offer = MarketOffer(c.Player, years, annual);
@@ -890,7 +891,7 @@ namespace BaseballDynasty
             {
                 var protection = RecommendedProtection(c, maximum.Club);
                 // Find a modest winning bid rather than immediately paying the maximum.
-                float lo = .4f, hi = maximum.Offer.SalaryEok;
+                float lo = LeagueEconomy.MinimumDomesticSalary(WindowYear), hi = maximum.Offer.SalaryEok;
                 var winner = maximum.Offer;
                 for (int i = 0; i < 12 && hi - lo > .05f; i++)
                 {
@@ -958,6 +959,32 @@ namespace BaseballDynasty
             if (superiorBid) _ownSuperiorBids++;
             return null;
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal bool DevOwnerBid(GameSession s, FACandidate c, float payrollLimit, int negotiation)
+        {
+            var date = s.Calendar.CurrentDate;
+            if (!IsOpen(date) || !Candidates.Contains(c)) return false;
+            int years = c.Asking.Years;
+            float reference = ReferenceAnnual(c, s.League);
+            float ceiling = Math.Min(reference * 1.18f, Math.Max(c.Asking.SalaryEok, reference) * 1.10f);
+            float min = LeagueEconomy.MinimumDomesticSalary(WindowYear);
+            var protection = RecommendedProtection(c);
+            for (int round = 0; round < 5; round++)
+            {
+                float annual = Math.Max(min, c.Asking.SalaryEok * (.90f + round * .08f));
+                if (annual > ceiling + .001f) break;
+                var offer = MarketOffer(c.Player, years, annual);
+                var comp = Compensation(c, null, protection);
+                float reserve = 20f * LeagueEconomy.CostIndex(date.Year);
+                if (Cash(null) - offer.BonusEok - comp.CashEok < reserve ||
+                    Payroll(null) + offer.SalaryEok + offer.AnnualOptions - CommittedPayroll(comp.Player) > payrollLimit + .001f)
+                    break;
+                if (Sign(date, s.ClubName, c, offer, protection, negotiation, s.Difficulty) == null) return true;
+            }
+            return false;
+        }
+#endif
 
         private void Complete(DateTime date, string ownName, FACandidate c, TradeClub buyer, FAOffer offer,
             IReadOnlyCollection<PlayerData> protection)
@@ -1057,7 +1084,28 @@ namespace BaseballDynasty
                     // Freeze the actual year-end top-40 including only paid performance options, before expired players leave.
                     FinanceData.CaptureFranchiseRegistration(roster, clubId, date);
                     _finance.SettleDomesticCap(roster, date.Year, paidOptions);
-                    float domesticFine = _finance.SettleDomesticCapPenalty(roster, date.Year);
+                    // Reserve two months of minimum operating liquidity. A lower-cap
+                    // under-spend is partly redistributed to players, not a debt spiral.
+                    float reserve = 20f * LeagueEconomy.CostIndex(date.Year);
+                    float affordable = Math.Max(0f, Cash(club) - reserve);
+                    var charges = _finance.SettleDomesticCapCharges(roster, date.Year, date, affordable);
+                    float floorPaid = charges.Distribution;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    DevBalanceReport.RecordFloorDistribution(league, date.Year, clubId, floorPaid);
+#endif
+                    if (floorPaid > 0f)
+                    {
+                        ChangeCash(club, -floorPaid);
+                        const string distribution = "국내 샐러리캡 하한 미달 선수단 분배금";
+                        if (club == null)
+                        {
+                            _finance.Budget.Record(date, BudgetCategory.PlayerPayroll, floorPaid, distribution);
+                            History.Add(new FARecord { Date = date, Headline = date.Year + "년 샐러리캡 하한 선수단 분배",
+                                Detail = ownName + " · 선수단 분배금 " + floorPaid.ToString("0.00") + "억 (기존 연봉 변경 없음)" });
+                        }
+                        else operations?.RecordDomesticCapPenalty(date, clubId, distribution, floorPaid);
+                    }
+                    float domesticFine = charges.Fine;
                     if (domesticFine > 0f)
                     {
                         string kind = roster.DomesticCapUpperStreak > 0 ? "국내 샐러리캡 상한 초과 제재금" : "국내 샐러리캡 하한 미달 제재금";
@@ -1189,4 +1237,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 
