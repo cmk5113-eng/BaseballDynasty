@@ -61,8 +61,26 @@ namespace BaseballDynasty
 
         private struct DomesticMarket
         {
-            public float Value, LatestWorkload, LatestQuality, LatestFarmValue;
+            public float Value, LatestWorkload, LatestQuality, LatestFarmValue, LatestFarmWorkload, LatestFarmQuality;
             public bool HasLatest, PlayedLatest, LatestMvp, HasHistory;
+        }
+
+        private static bool IsStarter(PlayerData p, SeasonPlayerRecord record) =>
+            record.PitchingGames > 0 ? record.Pitching.Starts * 2 >= record.PitchingGames : p.PrimaryPosition == "SP";
+
+        // Match the workload bands used for raises and DEV salary diagnostics.
+        internal static float MajorWorkload(PlayerData p, SeasonPlayerRecord record)
+        {
+            if (record == null) return 0f;
+            return p.IsPitcher ? Clip(record.Pitching.Outs / (IsStarter(p, record) ? 450f : 150f), 0f, 1.2f) :
+                Clip(record.Batting.PA / 500f, 0f, 1.2f);
+        }
+
+        internal static float FarmWorkload(PlayerData p, SeasonPlayerRecord record)
+        {
+            if (record == null) return 0f;
+            return p.IsPitcher ? Clip(record.Pitching.Outs / (IsStarter(p, record) ? 300f : 120f), 0f, 1f) :
+                Clip(record.Batting.PA / 350f, 0f, 1f);
         }
 
         private static DomesticMarket Market(PlayerData p, int year, LeagueSimulation league,
@@ -90,31 +108,35 @@ namespace BaseballDynasty
                     if (p.IsPitcher && record!=null && record.Pitching.Outs>0)
                     {
                         var a=record.Pitching;
-                        bool starter=record.PitchingGames>0 ? a.Starts*2>=record.PitchingGames : p.PrimaryPosition=="SP";
-                        workload=Clip(a.Outs/(starter?450f:150f),0f,1.2f);
+                        bool starter=IsStarter(p,record);
+                        workload=MajorWorkload(p,record);
                         role=starter?3.8f:2.0f;
                         var analytics=Analytics(season,batch);
                         quality=analytics.LeagueEra>0f?Clip(1f-analytics.EraMinus(a)/100f,-.75f,1f):0f;
                     }
                     else if (!p.IsPitcher && record!=null && record.Batting.PA>0)
                     {
-                        workload=Clip(record.Batting.PA/500f,0f,1.2f);
+                        workload=MajorWorkload(p,record);
                         quality=Clip(Analytics(season,batch).WrcPlus(record.Batting)/100f-1f,-.75f,1f);
                     }
-                    float farmValue = 0f;
+                    float farmValue = 0f, farmUse = 0f, farmQuality = 0f;
                     if (workload < .5f)
                     {
                         var farm = league.Futures.ForYear(recordYear);
                         var reserve = farm?.Record(p);
                         if (reserve != null)
                         {
-                            float use = p.IsPitcher ? Clip(reserve.Pitching.Outs / 300f, 0f, 1f) :
-                                Clip(reserve.Batting.PA / 350f, 0f, 1f);
-                            float farmQuality = p.IsPitcher && reserve.Pitching.Outs > 0 ?
-                                Clip(1f - Analytics(farm,batch).EraMinus(reserve.Pitching) / 100f, -.5f, .5f) :
-                                !p.IsPitcher && reserve.Batting.PA > 0 ?
-                                Clip(Analytics(farm,batch).WrcPlus(reserve.Batting) / 100f - 1f, -.5f, .5f) : 0f;
-                            farmValue = .65f * use * Clip(1f + farmQuality, .5f, 1.5f) * (1f - workload);
+                            farmUse = FarmWorkload(p, reserve);
+                            if (farmUse > 0f)
+                            {
+                                var analytics = Analytics(farm,batch);
+                                farmQuality = p.IsPitcher ?
+                                    (analytics.LeagueEra > 0f ? Clip(1f - analytics.EraMinus(reserve.Pitching) / 100f, -.5f, .5f) : 0f) :
+                                    Clip(analytics.WrcPlus(reserve.Batting) / 100f - 1f, -.5f, .5f);
+                                // A full 2군 season has a real salary value, below a
+                                // comparable 1군 season. Relievers use their own workload.
+                                farmValue = 1.10f * farmUse * Clip(1f + farmQuality, .5f, 1.5f) * (1f - workload);
+                            }
                         }
                     }
                     float production=min+(role*workload*Clip(1f+1.25f*quality,.25f,2.25f)+(mvp?1.5f:0f)+farmValue)*wage;
@@ -124,6 +146,7 @@ namespace BaseballDynasty
                     {
                         result.HasLatest=true;result.PlayedLatest=workload>0f;result.LatestMvp=mvp;
                         result.LatestWorkload=workload;result.LatestQuality=quality;result.LatestFarmValue=farmValue;
+                        result.LatestFarmWorkload=farmUse;result.LatestFarmQuality=farmQuality;
                     }
                 }
             result.HasHistory=weights>0f;
@@ -163,6 +186,31 @@ namespace BaseballDynasty
                 p.SalaryEok + 1.25f * LeagueEconomy.SalaryIndex(year));
         }
 
+        // Allow earned pay to catch up gradually beyond the rookie exception.
+        // Only observed playing time and actual production qualify; the boost
+        // tapers out at 2.0억 for majors and 1.2억 for the farm (base-year money).
+        private static float LowPaidCatchUp(PlayerData p, int year, DomesticMarket market)
+        {
+            if (!market.HasLatest) return 0f;
+            float wage = LeagueEconomy.SalaryIndex(year);
+            float realPay = p.SalaryEok / wage;
+            float major = 0f, farm = 0f;
+            if (market.LatestWorkload >= .30f && market.LatestQuality >= -.20f)
+            {
+                float use = Clip((market.LatestWorkload - .30f) / .70f, 0f, 1f);
+                float quality = Clip((market.LatestQuality + .20f) / .65f, 0f, 1f);
+                major = (.12f + .12f * use + .10f * quality) * Clip(2f - realPay, 0f, 1f);
+            }
+            if (market.LatestFarmWorkload >= .5f && market.LatestFarmQuality >= -.20f)
+            {
+                float use = Clip((market.LatestFarmWorkload - .5f) / .5f, 0f, 1f);
+                float quality = Clip((market.LatestFarmQuality + .20f) / .65f, 0f, 1f);
+                farm = (.09f + .07f * use + .04f * quality) *
+                    Clip((1.2f - realPay) / .6f, 0f, 1f) * (1f - market.LatestWorkload);
+            }
+            return Math.Max(major, farm) * wage;
+        }
+
         // Keep ordinary raises and the 25% cut floor. Low-paid pre-FA rookies who
         // prove themselves in the majors can catch up to their observed market.
         public static float DomesticAsking(PlayerData p,int year,LeagueSimulation league=null,
@@ -186,6 +234,10 @@ namespace BaseballDynasty
             if (market.PlayedLatest&&standout&&previous<2f*wage)
                 raise=Math.Max(raise,(exceptional?.45f:.25f)*wage);
             float catchUp = EarlyCareerRaiseCeiling(p, year, market);
+            // Preserve the previous rookie tiers instead of stacking the two
+            // catch-up rules. Market demand still limits any actual raise.
+            if (catchUp <= previous && target > previous)
+                raise = Math.Max(raise, LowPaidCatchUp(p, year, market));
             if (catchUp > previous && target > previous)
             {
                 // A first regular season need not take several years to catch up.
@@ -404,10 +456,20 @@ namespace BaseballDynasty
                 evidence = season.Year + "년 " + line.PA + "PA / OPS " + line.OPS.ToString("0.000") + " / wRC+ " + wrc;
             }
             if (season != null)
-                evidence += record == null || (p.IsPitcher ? record.Pitching.Outs == 0 : record.Batting.PA == 0)
-                    ? " · 1군 출전 없음: 2군 성적 일부 반영, 인상 제한" : " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
+            {
+                if (record == null || (p.IsPitcher ? record.Pitching.Outs == 0 : record.Batting.PA == 0))
+                {
+                    var farm = league.Futures.ForYear(season.Year);
+                    var reserve = farm?.Record(p);
+                    if (FarmWorkload(p, reserve) > 0f)
+                        evidence = season.Year + "년 2군 " + (p.IsPitcher ? reserve.Pitching.IP + "IP / ERA " + reserve.Pitching.ERA.ToString("0.00") :
+                            reserve.Batting.PA + "PA / OPS " + reserve.Batting.OPS.ToString("0.000")) + " · 육성·실전 성과 반영";
+                    else evidence += " · 1·2군 출전 없음: 인상 제한";
+                }
+                else evidence += " · 최근 2시즌 성적 " + (form >= .30f ? "우수" : form <= -.20f ? "부진" : "보통");
+            }
             float asking = DomesticAsking(p,year,league,batch);
-            if (EarlyCareerLowPaid(p,year) && asking >= p.SalaryEok * 1.5f)
+            if (EarlyCareerLowPaid(p,year) && MajorWorkload(p,record) >= .65f && asking >= p.SalaryEok * 1.5f)
                 evidence += " · 저연봉 신인·초년차 1군 활약 보상";
             evidence += " · 연령 가치 "+Math.Round(AgeValue(p)*100f)+"% / 전년 대비 "+
                 (100f*(asking/Math.Max(RosterManagement.MinimumSalaryEok,p.SalaryEok)-1f)).ToString("+0.0;-0.0;0.0")+"%";

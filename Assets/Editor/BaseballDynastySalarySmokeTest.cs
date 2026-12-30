@@ -285,6 +285,78 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Rookie salary breakout, samples, pitcher roles and AI renewal passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Low-paid Roster Salary Catch-up")]
+    public static void RunLowPaidRosterSalaryCatchUp()
+    {
+        var s = new GameSession();
+        var major = s.League.Current;
+        var farm = s.League.Futures.ForYear(major.Year);
+        major.Schedule.Clear(); major.Players.Clear();
+        farm.Schedule.Clear(); farm.Players.Clear();
+        int year = major.Year + 1;
+        PlayerData Fixture(string name, PlayerType type, string position, float salary = .6f)
+        {
+            return new PlayerData { Name = name, Type = type, PrimaryPosition = position,
+                Age = 28, ServiceSeasons = 5, PostingServiceSeasons = 5, DraftEntrySeason = major.Year - 5,
+                SalaryEok = salary, RenewalPendingSeason = year, Contact = 62, Power = 62,
+                Discipline = 62, Athleticism = 62, Stuff = 62, Control = 62, Velocity = 62, Stamina = 62 };
+        }
+        void Bat(LeagueSeason season, PlayerData player, int pa, int hits, int hr, int doubles, int runs)
+        {
+            var r = new SeasonPlayerRecord { Player = player };
+            r.Batting.PA = pa; r.Batting.AB = pa * 9 / 10; r.Batting.BB = pa / 10;
+            r.Batting.H = hits; r.Batting.HR = hr; r.Batting.Doubles = doubles; r.Batting.R = runs;
+            season.Players.Add(player, r);
+        }
+        void Pitch(LeagueSeason season, PlayerData player, int outs, int er, bool starter)
+        {
+            var r = new SeasonPlayerRecord { Player = player, PitchingGames = starter ? 20 : 40 };
+            r.Pitching.Outs = outs; r.Pitching.ER = er; r.Pitching.Starts = starter ? 20 : 0;
+            season.Players.Add(player, r);
+        }
+        for (int i = 0; i < 20; i++)
+        {
+            Bat(major, Fixture("1군 기준" + i, PlayerType.Batter, "CF"), 500, 120, 10, 25, 60);
+            Bat(farm, Fixture("2군 기준" + i, PlayerType.Batter, "CF"), 350, 84, 7, 17, 42);
+            Pitch(farm, Fixture("2군 투수 기준" + i, PlayerType.Pitcher, "SP"), 300, 50, true);
+        }
+        var regular = Fixture("저연봉 1군 주전", PlayerType.Batter, "1B");
+        var backup = Fixture("저연봉 1군 백업", PlayerType.Batter, "LF");
+        var reserve = Fixture("2군 주전", PlayerType.Batter, "SS");
+        var farmStarter = Fixture("2군 선발", PlayerType.Pitcher, "SP");
+        var farmReliever = Fixture("2군 불펜", PlayerType.Pitcher, "RP");
+        var weak = Fixture("2군 부진", PlayerType.Batter, "RF");
+        var tiny = Fixture("2군 소표본", PlayerType.Batter, "2B");
+        var inactive = Fixture("미출전", PlayerType.Batter, "RF");
+        var expensive = Fixture("기존 고액 연봉", PlayerType.Batter, "1B", 5f);
+        Bat(major, regular, 500, 120, 10, 25, 60);
+        Bat(major, backup, 250, 60, 5, 12, 30);
+        Bat(major, expensive, 500, 120, 10, 25, 60);
+        Bat(farm, reserve, 350, 84, 7, 17, 42);
+        Bat(farm, weak, 350, 35, 1, 3, 10);
+        Bat(farm, tiny, 15, 9, 3, 2, 7);
+        Pitch(farm, farmStarter, 300, 50, true);
+        Pitch(farm, farmReliever, 120, 20, false);
+        var data = new SalaryNegotiationData();
+        SalaryQuote Quote(PlayerData p) => data.Quote(p, s.League, 70);
+        Check(Quote(regular).AskingEok >= .80f && Quote(regular).AskingEok <= .95f &&
+            Quote(backup).AskingEok >= .72f, "Underpaid veteran regulars and backups catch up gradually");
+        foreach (var p in new[] { reserve, farmStarter, farmReliever })
+        {
+            var q = Quote(p);
+            Check(q.AskingEok >= .72f && q.AskingEok <= .82f &&
+                q.CounterEok > p.SalaryEok && q.Evidence.Contains("2군"),
+                "Full farm season earns meaningful raises for both hitter and pitcher roles");
+        }
+        Check(Quote(weak).AskingEok <= .64f && Quote(tiny).AskingEok <= .64f && Quote(inactive).AskingEok <= .60f,
+            "Weak, tiny or absent record cannot trigger catch-up");
+        Check(Quote(expensive).AskingEok <= 5f * 1.08f + .001f, "Normal salary still uses normal limits");
+        float counter = Quote(reserve).CounterEok;
+        RosterManagement.CloseExpiredContract(reserve, false, year, s.League, 70);
+        Check(Math.Abs(counter - reserve.SalaryEok) < .0001f, "Same farm catch-up for AI clubs");
+        Debug.Log("Low-paid roster salary catch-up passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/FA Market Price Discovery")]
     public static void RunFAMarketPriceDiscovery()
     {
@@ -493,6 +565,7 @@ public static class BaseballDynastySalarySmokeTest
         Check(legacy.RosterManagement.SalaryNegotiations.Offers.Count == 0 && ReferenceEquals(legacy.RosterManagement.RenewalLeague, legacy.League), "v11 migration");
         RunDomesticAgeSalaryQuotes();
         RunRookieSalaryBreakout();
+        RunLowPaidRosterSalaryCatchUp();
         RunFAMarketPriceDiscovery();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();

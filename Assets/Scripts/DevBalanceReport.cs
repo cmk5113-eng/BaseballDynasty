@@ -42,7 +42,7 @@ namespace BaseballDynasty
                 _playerRows = Open(folder, "balance_players.csv",
                     "year,player_id,name,is_pitcher,is_foreign,age_first_observed,position_at_report,draft_year,retired_at_report,last_regular_club,last_futures_club,annual_rate_eok,paid_salary_eok,paid_months,prior_rate_eok,rate_change_pct,salary_index,rate_base_year_eok,prior_regular_war,regular_batting_games,regular_pitching_games,pa,ab,h,hr,r,rbi,bb,k,sb,cs,avg,obp,slg,ops,wrc_plus,pitch_outs,pitch_starts,pitch_w,pitch_l,pitch_k,pitch_bb,pitch_hr,pitch_er,pitch_sv,pitch_holds,era,whip,fip,era_minus,qualified_hitter,qualified_pitcher,regular_war,bat_war,pitch_war,futures_pa,futures_outs,futures_war,sangmu_pa,sangmu_outs");
                 _salaryRows = Open(folder, "balance_salary.csv",
-                    "year,group,players_with_rate,mean_rate_eok,median_rate_eok,p90_rate_eok,p99_rate_eok,max_rate_eok,total_paid_eok,consecutive_rate_count,median_change_pct,p90_change_pct,raises_over_50_pct,cuts_over_20_pct,salary_war_sample,salary_war_pearson,prior_war_raise_sample,prior_war_raise_pearson");
+                    "year,group,players_with_rate,mean_rate_eok,median_rate_eok,p90_rate_eok,p99_rate_eok,max_rate_eok,total_paid_eok,consecutive_rate_count,median_change_pct,p90_change_pct,raises_over_50_pct,cuts_over_20_pct,salary_war_sample,salary_war_pearson,prior_war_raise_sample,prior_war_raise_pearson,base_year_median_rate_eok,major_regular_count,major_regular_base_year_median_eok,farm_regular_count,farm_regular_base_year_median_eok,other_count,other_base_year_median_eok,domestic_minimum_rate_share");
                 _clubRows = Open(folder, "balance_clubs.csv",
                     "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok,cap_floor_distribution_eok");
                 _rosterRows = Open(folder, "balance_rosters.csv",
@@ -187,6 +187,7 @@ namespace BaseballDynasty
             public PlayerData Player;
             public double Rate, Paid;
             public double? Change, PriorWar, War;
+            public float MajorWorkload, FarmWorkload;
         }
         private static int QualPA(LeagueSeason season) => (int)Math.Ceiling((season.IsFutures ? FuturesLeague.GamesPerTeam : LeagueSeason.GamesPerTeam) * 3.1);
         private static int QualOuts(LeagueSeason season) => (season.IsFutures ? FuturesLeague.GamesPerTeam : LeagueSeason.GamesPerTeam) * 3;
@@ -261,7 +262,9 @@ namespace BaseballDynasty
                 // zero for the salary comparison, and preserve PA/outs as zero.
                 thisWar[p] = totalWar;
                 if (rate.HasValue) samples.Add(new SalarySample { Player = p, Rate = rate.Value, Paid = pay.PaidSalaryEok,
-                    Change = change, PriorWar = lastWar, War = totalWar });
+                    Change = change, PriorWar = lastWar, War = totalWar,
+                    MajorWorkload = SalaryNegotiationData.MajorWorkload(p, r),
+                    FarmWorkload = SalaryNegotiationData.FarmWorkload(p, f) });
                 Row(_playerRows, year, Id(p), p.Name, p.IsPitcher, p.IsForeignPlayer, age, p.PrimaryPosition, p.DraftEntrySeason,
                     p.Retired, r?.LastClubId, f?.LastClubId, rate, pay?.PaidSalaryEok, pay == null ? (int?)null : PaidMonths(pay.PaidMonthMask),
                     previous, change, salaryIndex, rate.HasValue ? Div(rate.Value, salaryIndex) : null, lastWar,
@@ -302,10 +305,21 @@ namespace BaseballDynasty
             var changes = xs.Where(x => x.Change.HasValue).Select(x => x.Change.Value).ToList();
             var salaryWar = xs.Where(x => x.War.HasValue).Select(x => (x.Rate, x.War.Value)).ToList();
             var priorRaise = xs.Where(x => x.PriorWar.HasValue && x.Change.HasValue).Select(x => (x.PriorWar.Value, x.Change.Value)).ToList();
+            double index = LeagueEconomy.SalaryIndex(year);
+            double min = LeagueEconomy.MinimumDomesticSalary(year);
+            var majors = xs.Where(x => x.MajorWorkload >= .65f).ToList();
+            var farm = xs.Where(x => x.MajorWorkload < .65f && x.FarmWorkload >= .5f).ToList();
+            var other = xs.Where(x => x.MajorWorkload < .65f && x.FarmWorkload < .5f).ToList();
+            var domestic = xs.Where(x => !x.Player.IsForeignPlayer).ToList();
             Row(_salaryRows, year, group, xs.Count, xs.Count > 0 ? (double?)xs.Average(x => x.Rate) : null,
                 Percentile(rates, .5), Percentile(rates, .9), Percentile(rates, .99), Percentile(rates, 1), xs.Sum(x => x.Paid),
                 changes.Count, Percentile(changes, .5), Percentile(changes, .9), changes.Count(x => x > 50d), changes.Count(x => x < -20d),
-                salaryWar.Count, Pearson(salaryWar), priorRaise.Count, Pearson(priorRaise));
+                salaryWar.Count, Pearson(salaryWar), priorRaise.Count, Pearson(priorRaise),
+                Percentile(rates.Select(x => x / index), .5),
+                majors.Count, Percentile(majors.Select(x => x.Rate / index), .5),
+                farm.Count, Percentile(farm.Select(x => x.Rate / index), .5),
+                other.Count, Percentile(other.Select(x => x.Rate / index), .5),
+                Div(domestic.Count(x => x.Rate <= min + .001d), domestic.Count));
         }
         private void WriteClubs(GameSession s, LeagueSeason regular, int year, DateTime date)
         {

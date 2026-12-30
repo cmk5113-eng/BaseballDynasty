@@ -93,6 +93,9 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
                 "Completed balance benchmark without annual checkpoint");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_league.csv")).Length == 3, "Two leagues");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_salary.csv")).Length == 6, "Five salary groups");
+            var salaryHeader = File.ReadLines(Path.Combine(run.DirectoryName, "balance_salary.csv")).First();
+            Check(salaryHeader.Contains("base_year_median_rate_eok") && salaryHeader.Contains("farm_regular_base_year_median_eok") &&
+                salaryHeader.Contains("domestic_minimum_rate_share"), "Real and role-specific salary diagnostics");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_clubs.csv")).Length == 11, "Ten club reports");
             Check(File.ReadLines(Path.Combine(run.DirectoryName, "balance_clubs.csv")).First().Contains("cap_floor_distribution_eok"), "Floor distribution diagnostics");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "balance_rosters.csv")).Length == 121, "Twelve monthly roster snapshots for ten clubs");
