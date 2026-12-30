@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace BaseballDynasty
 {
@@ -49,6 +50,49 @@ namespace BaseballDynasty
         private bool _bootstrapped;
         public float PublicApproval = 60f;
         public DateTime LastTurn, LastDecisionIssued;
+
+        // Runtime-only indexes: SessionGraph serializes instance fields, so keep
+        // these outside the save graph. A restored newsroom rebuilds them lazily.
+        private static readonly ConditionalWeakTable<NewsroomData, NewsRuntimeIndex> RuntimeIndexes = new();
+        private NewsRuntimeIndex Runtime => RuntimeIndexes.GetValue(this, _ => new NewsRuntimeIndex());
+
+        private sealed class NewsRuntimeIndex
+        {
+            public readonly PendingRows<InjuryEpisode> OwnReturns = new();
+            public readonly PendingRows<InjuryEpisode> Comebacks = new();
+            public readonly PendingRows<DraftPick> Drafts = new();
+            public DateTime ComebackFrom;
+            public int ArticleCursor;
+            public NewsArticle LastIndexedArticle;
+            public readonly SortedDictionary<DateTime, List<NewsArticle>> MatchNews = new();
+            public readonly NewsCareerIndex Careers = new();
+        }
+
+        // A history is append-only during gameplay. Keep only rows whose state
+        // can still produce an article. Rebuild on list replacement/truncation.
+        private sealed class PendingRows<T> where T : class
+        {
+            private IReadOnlyList<T> _source;
+            private int _cursor;
+            private T _last;
+            public readonly List<int> Indices = new();
+            public void Reset()
+            {
+                _source = null; _cursor = 0; _last = null; Indices.Clear();
+            }
+            public void Append(IReadOnlyList<T> rows, Func<int, bool> include)
+            {
+                if (!ReferenceEquals(rows, _source) || rows.Count < _cursor ||
+                    (_cursor > 0 && !ReferenceEquals(rows[_cursor - 1], _last)))
+                {
+                    Reset(); _source = rows;
+                }
+                for (int i = _cursor; i < rows.Count; i++)
+                    if (include(i)) Indices.Add(i);
+                _cursor = rows.Count;
+                _last = _cursor == 0 ? null : rows[_cursor - 1];
+            }
+        }
 
         public NewsDecision Pending => Decisions.LastOrDefault(d => d.Pending);
         private const string MatchHonorHeadlinePrefix = "수훈선수 인터뷰 · ";
@@ -114,7 +158,49 @@ namespace BaseballDynasty
         {
             if (date.Year <= 1) return 0;
             DateTime cutoff = date.Date.AddYears(-1);
-            return Articles.RemoveAll(a => a.Date <= cutoff && NewsFeedQuery.IsShortLivedMatchNews(a));
+            // Explicit/manual callers may have edited the public article list.
+            // Preserve the exact full inspection and invalidate the automatic index.
+            int removed = Articles.RemoveAll(a => a.Date <= cutoff && NewsFeedQuery.IsShortLivedMatchNews(a));
+            if (RuntimeIndexes.TryGetValue(this, out var index))
+            {
+                index.ArticleCursor = 0; index.LastIndexedArticle = null; index.MatchNews.Clear();
+            }
+            return removed;
+        }
+
+        private void PruneMatchNewsIncremental(DateTime date)
+        {
+            if (date.Year <= 1) return;
+            var index = Runtime;
+            // Classify appended articles only, after publishers finish setting
+            // Source/DecisionId. The index is independent of read/filter state.
+            if (Articles.Count < index.ArticleCursor ||
+                (index.ArticleCursor > 0 && Articles[index.ArticleCursor - 1] != index.LastIndexedArticle))
+            {
+                index.ArticleCursor = 0; index.MatchNews.Clear();
+            }
+            for (int i = index.ArticleCursor; i < Articles.Count; i++)
+            {
+                var article = Articles[i];
+                if (!NewsFeedQuery.IsShortLivedMatchNews(article)) continue;
+                if (!index.MatchNews.TryGetValue(article.Date, out var bucket))
+                    index.MatchNews.Add(article.Date, bucket = new List<NewsArticle>());
+                bucket.Add(article);
+            }
+            DateTime cutoff = date.Date.AddYears(-1);
+            HashSet<NewsArticle> expired = null;
+            while (index.MatchNews.Count > 0)
+            {
+                var first = index.MatchNews.First();
+                if (first.Key > cutoff) break;
+                foreach (var article in first.Value)
+                    if (article.Date <= cutoff && NewsFeedQuery.IsShortLivedMatchNews(article))
+                        (expired ??= new HashSet<NewsArticle>()).Add(article);
+                index.MatchNews.Remove(first.Key);
+            }
+            if (expired != null) Articles.RemoveAll(expired.Contains);
+            index.ArticleCursor = Articles.Count;
+            index.LastIndexedArticle = Articles.Count == 0 ? null : Articles[Articles.Count - 1];
         }
 
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
@@ -307,13 +393,18 @@ namespace BaseballDynasty
                 Publish(e.Start, NewsCategory.Medical, Club(s, e.ClubIdAtInjury) + " " + e.Player.Name + " 부상",
                     e.Diagnosis + " · " + InjuryData.SeverityLabel(e.Severity) + " / 당시 예상 복귀 " + e.ExpectedReturn.ToString("M/d") +
                     " (상태에 따라 변동 가능)", e.ClubIdAtInjury, player: e.Player);
-            for (int i = 0; i < s.Injuries.History.Count; i++)
+            var injuries = s.Injuries.History;
+            var returns = Runtime.OwnReturns;
+            returns.Append(injuries, i => injuries[i].ClubIdAtInjury == 0 && !_keys.Contains("return:" + i));
+            returns.Indices.RemoveAll(i =>
             {
-                var e = s.Injuries.History[i];
-                if (e.ClubIdAtInjury != 0 || !e.ActualReturn.HasValue || e.ActualReturn.Value > date || !_keys.Add("return:" + i)) continue;
-                Publish(e.ActualReturn.Value, NewsCategory.Medical, e.Player.Name + " 복귀 가능",
-                    "치료·등록 제한이 종료됐습니다. 실제 1군 등록과 출전은 감독이 검토합니다.", 0, player: e.Player);
-            }
+                var e = injuries[i]; var back = e.ActualReturn;
+                if (!back.HasValue || back.Value > date) return false;
+                if (_keys.Add("return:" + i))
+                    Publish(back.Value, NewsCategory.Medical, e.Player.Name + " 복귀 가능",
+                        "치료·등록 제한이 종료됐습니다. 실제 1군 등록과 출전은 감독이 검토합니다.", 0, player: e.Player);
+                return true;
+            });
             foreach (var e in NewRows("clubhouse", s.Clubhouse.History).Where(e => e.ClubId == 0 || SkillLearningEvents.IsLearning(e.Kind)))
             {
                 if (SkillLearningEvents.IsLearning(e.Kind))
@@ -344,23 +435,29 @@ namespace BaseballDynasty
             foreach (var r in NewRows("roster", s.RosterManagement.History).Where(x => (x.Title ?? "").EndsWith(" 방출", StringComparison.Ordinal)))
                 Publish(r.Date, NewsCategory.Market, r.Title, r.Detail, 0, true, true);
             var ownPicks = new List<DraftPick>();
-            foreach (var p in s.Draft.History)
+            var history = s.Draft.History;
+            var drafts = Runtime.Drafts;
+            drafts.Append(history, i => true);
+            drafts.Indices.RemoveAll(i =>
             {
+                var p = history[i];
                 int key = p.ClassYear * 1000 + p.Overall; int status = (int)p.Status;
+                bool terminal = p.Status != DraftPickStatus.Pending;
                 bool changed = !_draftStates.TryGetValue(key, out int prior) || prior != status;
-                if (!changed) continue;
+                if (!changed) return terminal;
                 _draftStates[key] = status;
                 if (p.IsOwn && p.Prospect != null) ownPicks.Add(p);
                 else if (p.Overall == 1 && p.Prospect != null && _keys.Add("first:" + p.ClassYear))
                     Publish(date, NewsCategory.Market, p.ClassYear + " 신인 전체 1순위", s.Draft.ClubName(p.Club, s.ClubName) + " 지명: " +
                         p.Prospect.Player.Name + " · " + p.Prospect.Player.PrimaryPosition, -1, p.IsOwn, player: p.Prospect.Player);
-            }
+                return terminal;
+            });
             if (ownPicks.Count > 0)
                 Publish(date, NewsCategory.Market, "우리 구단 신인 지명·계약 동향 " + ownPicks.Count + "건",
                     string.Join("\n", ownPicks.Take(11).Select(p => p.Round + "R " + p.Prospect.Player.Name + " · " + p.StatusLabel)), 0);
             if (s.Draft.Complete && _keys.Add("draft:" + s.Draft.ClassYear))
                 Publish(date, NewsCategory.Market, s.Draft.ClassYear + " 신인 드래프트 종료", "전체 " + s.Draft.PicksMade + "개 순번 지명 처리 완료. 우리 구단 계약 상태는 신인 시장에서 확인할 수 있습니다.", -1, true);
-            PruneExpiredMatchNews(date);
+            PruneMatchNewsIncremental(date);
         }
 
         private static IEnumerable<BallGame> Games(GameSession s, DateTime from, DateTime to)
@@ -441,9 +538,12 @@ namespace BaseballDynasty
                         a.Mvp?.LastClubId == 0 || a.Rookie?.LastClubId == 0);
                 }
             }
-            PublishFeatureNews(s, featureFrom, date, games.Where(g => g.Date >= featureFrom).Distinct().ToList());
+            var featureGames = games.Where(g => g.Date >= featureFrom).Distinct().ToList();
+            var regularDeltas = featureGames.Where(g => g.Played && !g.Forfeit && !g.IsFutures && g.PostseasonStage == -1)
+                .OrderBy(g => g.Date).SelectMany(GameDeltas).ToList();
+            PublishFeatureNews(s, featureFrom, date, featureGames, regularDeltas);
             PublishPlayerHonors(s, from, date, games);
-            PublishNarrativeNews(s,featureFrom,date,games.Where(g=>g.Date>=featureFrom).Distinct().ToList());
+            PublishNarrativeNews(s,featureFrom,date,featureGames,regularDeltas);
             // Sentiment drifts slowly toward actual fan loyalty instead of growing without limit.
             float drift = 1f - (float)Math.Pow(1f - .045f, Math.Max(0, (date - from).TotalDays) / 30.4375);
             PublicApproval = Clamp(PublicApproval + (s.Business.Own.Loyalty - PublicApproval) * drift, 0f, 100f);
@@ -468,7 +568,7 @@ namespace BaseballDynasty
             // advanced a full year (or more) in one turn, new backdated reports
             // may also need pruning.
             if (date.Year > 1 && from.Date <= date.Date.AddYears(-1))
-                PruneExpiredMatchNews(date);
+                PruneMatchNewsIncremental(date);
             return Pending == null ? "" : "\n\n홍보실: 대응할 이슈 1건 · 홈 뉴스 피드에서 확인 (" + Pending.Deadline.ToString("M/d") + "까지)";
         }
 

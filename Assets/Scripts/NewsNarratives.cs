@@ -23,7 +23,10 @@ namespace BaseballDynasty
             {
                 foreach(var feat in PlayerTitles.GameFeats(g))
                     TitleArticle(s,feat.Player,new[]{feat.Title},g.Date,g);
-                foreach(var d in GameDeltas(g))players.Add(d.Player);
+                foreach (var b in g.AwayBatters) if (b.Player != null) players.Add(b.Player);
+                foreach (var a in g.AwayPitchers) if (a.Player != null) players.Add(a.Player);
+                foreach (var b in g.HomeBatters) if (b.Player != null) players.Add(b.Player);
+                foreach (var a in g.HomePitchers) if (a.Player != null) players.Add(a.Player);
             }
             // Monthly roster checks also cover off-field popularity and tenure,
             // while awards and memorial honors are refreshed even without a game.
@@ -39,7 +42,22 @@ namespace BaseballDynasty
             foreach(var r in s.Career.JerseyHonors.Where(r=>r.Date>=from&&r.Date<=date))players.Add(r.Player);
             foreach(var r in s.Career.HallOfFame.Where(r=>r.Date>=from&&r.Date<=date))players.Add(r.Player);
             foreach(var player in players.Where(p=>p!=null))
-                TitleArticle(s,player,PlayerTitles.Evaluate(s,player,date),date);
+                TitleArticle(s,player,EvaluateNewsTitles(s,player,date),date);
+        }
+
+        private List<PlayerTitleRecord> EvaluateNewsTitles(GameSession s, PlayerData player, DateTime date)
+        {
+            var current = s.League.Current;
+            var prior = Runtime.Careers.Get(s.League, player);
+            var careerSeasons = prior.Seasons.Concat(new[] { current });
+            // The title list is permanent. Past season criteria/awards cannot
+            // change after the year closes. Re-evaluate current season live.
+            // For a historical date, evaluate all applicable years as before.
+            bool currentDate = date.Year >= current.Year;
+            var titleSeasons = prior.TitlesChecked && currentDate ? new[] { current } : careerSeasons;
+            var earned = PlayerTitles.Evaluate(s, player, date, CareerData.TotalsForSeasons(careerSeasons, player), titleSeasons);
+            if (currentDate) prior.TitlesChecked = true;
+            return earned;
         }
 
         private void PublishRetirementFeature(GameSession s,RetirementRecord r)
@@ -57,23 +75,19 @@ namespace BaseballDynasty
                 "\n\n은퇴 이유: "+(r.Reason??"기록 없음")+". 공식 성적은 커리어 기록실에 남는다.",r.LastClubId,own,player:r.Player);
         }
 
-        private void PublishDebutStories(GameSession s,List<BallGame> games)
+        private void PublishDebutStories(GameSession s,List<FeatureDelta> regularDeltas)
         {
-            var regular=games.Where(g=>g.Played&&!g.IsFutures&&!g.Forfeit&&g.PostseasonStage==-1).OrderBy(g=>g.Date);
-            foreach(var group in regular.SelectMany(GameDeltas).GroupBy(d=>d.Player))
+            foreach(var group in regularDeltas.GroupBy(d=>d.Player))
             {
                 var entries=group.ToList();var first=entries[0];var player=first.Player;
                 // Debut detection needs only appearance counts, not a complete
                 // batting/pitching/defense career rollup for every player each game.
-                int played = 0;
                 int newGames = entries.Select(d=>d.Game).Distinct().Count();
-                foreach (var season in s.League.Seasons)
-                {
-                    var record = season.Record(player);
-                    if (record == null) continue;
-                    played += player.IsPitcher ? record.PitchingGames : record.BattingGames;
-                    if (played > newGames) break;
-                }
+                var prior = Runtime.Careers.Get(s.League, player);
+                var current = s.League.Current.Record(player);
+                int played = player.IsPitcher
+                    ? prior.PitchingGames + (current?.PitchingGames ?? 0)
+                    : prior.BattingGames + (current?.BattingGames ?? 0);
                 if (played != newGames) continue;
                 // Confirm 2nd-team experience BEFORE the game, not from a later quick-progress result.
                 int futuresGames=0;
@@ -104,26 +118,36 @@ namespace BaseballDynasty
         {
             var regular=games.Where(g=>g.Played&&!g.Forfeit&&!g.IsFutures&&g.PostseasonStage==-1).OrderBy(g=>g.Date).ToList();
             if(regular.Count==0)return;
-            for(int i=0;i<s.Injuries.History.Count;i++)
+            var index = Runtime;
+            var history = s.Injuries.History;
+            var candidates = index.Comebacks;
+            if (from < index.ComebackFrom) candidates.Reset();
+            index.ComebackFrom = from;
+            DateTime earliest = from.AddDays(-120);
+            candidates.Append(history, i => !_keys.Contains("feature:comeback:" + i));
+            candidates.Indices.RemoveAll(i =>
             {
-                var injury=s.Injuries.History[i];
-                if(!injury.ActualReturn.HasValue||injury.Player==null||injury.ActualReturn.Value>=date||
-                    injury.ActualReturn.Value<from.AddDays(-120)||injury.ActualReturn.Value-injury.Start<TimeSpan.FromDays(30))continue;
+                var injury=history[i];
+                var actual = injury.ActualReturn;
+                if (injury.Player == null) return true;
+                if (!actual.HasValue || actual.Value >= date) return false;
+                if (actual.Value < earliest || actual.Value-injury.Start < TimeSpan.FromDays(30)) return true;
                 string key="feature:comeback:"+i;
-                if(_keys.Contains(key))continue;
+                if(_keys.Contains(key))return true;
                 DateTime back=injury.ActualReturn.Value;
                 var game=regular.FirstOrDefault(g=>g.Date>=back&&Appeared(g,injury.Player));
-                if(game==null)continue;
+                if(game==null)return false;
                 // Do not mistake a second game after recovery for the comeback game.
                 if(Games(s,back,game.Date).Any(g=>!g.Forfeit&&!g.IsFutures&&g.PostseasonStage==-1&&Appeared(g,injury.Player)))
-                    {_keys.Add(key);continue;}
+                    {_keys.Add(key);return true;}
                 var d=GameDeltas(game).First(x=>x.Player==injury.Player);
                 _keys.Add(key);
                 Publish(game.Date,NewsCategory.Medical,injury.Player.Name+", 장기 부상 딛고 1군 복귀",
                     injury.Diagnosis+"으로 "+(back-injury.Start).Days+"일간 출전 제한을 받았던 선수가 실제 1군 경기에 돌아왔다."+
                     "\n복귀 경기: "+ScoreLine(s,game)+"\n"+(injury.Player.IsPitcher?d.Values[7]+"탈삼진":d.Values[0]+"안타 / "+d.Values[2]+"타점"),
                     d.ClubId,game.Involves(0),game:game,player:injury.Player);
-            }
+                return true;
+            });
         }
 
         private void PublishRivalryStories(GameSession s,List<BallGame> games)
@@ -233,10 +257,10 @@ namespace BaseballDynasty
                     c.IsOwn?0:(s.League.Clubs.FirstOrDefault(x=>x.Rival==c.Origin)?.Id??-1),c.IsOwn,player:c.Player);
         }
 
-        private void PublishNarrativeNews(GameSession s,DateTime from,DateTime date,List<BallGame> games)
+        private void PublishNarrativeNews(GameSession s,DateTime from,DateTime date,List<BallGame> games,List<FeatureDelta> regularDeltas)
         {
             PublishTitleNews(s,from,date,games);
-            PublishDebutStories(s,games);
+            PublishDebutStories(s,regularDeltas);
             PublishComebackStories(s,games,from,date);
             PublishRivalryStories(s,games);
             PublishMonthlyNarratives(s,from,date);

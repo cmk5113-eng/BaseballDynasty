@@ -528,9 +528,13 @@ namespace BaseballDynasty
 
         public static CareerTotals Totals(LeagueSimulation league, PlayerData player, int? clubId = null, bool futures = false)
         {
+            return TotalsForSeasons(futures ? league.Futures.Seasons : league.Seasons, player, clubId, futures);
+        }
+
+        internal static CareerTotals TotalsForSeasons(IEnumerable<LeagueSeason> seasons, PlayerData player, int? clubId = null, bool futures = false)
+        {
             var result = new CareerTotals { Player = player };
             result.Batting.Player = player; result.Pitching.Player = player;
-            var seasons = futures ? league.Futures.Seasons : league.Seasons;
             foreach (var season in seasons)
             {
                 bool counted = false;

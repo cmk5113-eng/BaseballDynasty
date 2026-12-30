@@ -81,8 +81,13 @@ namespace BaseballDynasty
 
         public static List<PlayerTitleRecord> Evaluate(GameSession s, PlayerData p, DateTime date)
         {
+            return Evaluate(s,p,date,CareerData.Totals(s.League,p),s.League.Seasons);
+        }
+
+        internal static List<PlayerTitleRecord> Evaluate(GameSession s, PlayerData p, DateTime date,
+            CareerTotals total, IEnumerable<LeagueSeason> titleSeasons)
+        {
             var earned=new List<PlayerTitleRecord>();
-            var total=CareerData.Totals(s.League,p);
             int club=p.ClubIdentity!=null&&p.ClubIdentity.ClubId>=0?p.ClubIdentity.ClubId:total.LastClubId;
             void Add(bool qualifies,string id,string name,string reason,int priority,int? ownClub=null)
             {
@@ -105,7 +110,7 @@ namespace BaseballDynasty
             Add(a.Saves>=200,"sv200","수호신","통산 200세이브",72);
             Add(a.Holds>=150,"holds150","믿음의 불펜","통산 150홀드",45);
             Add(PlayerPopularity.Peak(p)>=90f,"star90","국민 스타","최고 인기도 90 이상",67);
-            foreach(var season in s.League.Seasons.Where(y=>y.Year<=date.Year).OrderBy(y=>y.Year))
+            foreach(var season in titleSeasons.Where(y=>y.Year<=date.Year).OrderBy(y=>y.Year))
             {
                 var r=season.Record(p);
                 if(r==null)continue;

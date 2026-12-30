@@ -135,27 +135,72 @@ namespace BaseballDynasty
         private static string ScoreLine(GameSession s, BallGame g) =>
             Club(s, g.Away.Id) + " " + g.AwayRuns + ":" + g.HomeRuns + " " + Club(s, g.Home.Id);
 
-        private void PublishCareerMilestones(GameSession s, List<BallGame> games)
+        private sealed class NewsCareerIndex
+        {
+            private LeagueSimulation _league;
+            private LeagueSeason _current;
+            private int _seasonCount;
+            private readonly Dictionary<PlayerData, PriorCareer> _players = new();
+
+            public sealed class PriorCareer
+            {
+                public readonly List<LeagueSeason> Seasons = new();
+                public readonly int[] Marks = new int[CareerMarks.Length];
+                public int BattingGames, PitchingGames;
+                public bool TitlesChecked;
+            }
+
+            public PriorCareer Get(LeagueSimulation league, PlayerData player)
+            {
+                if (_league != league || _current != league.Current || _seasonCount != league.Seasons.Count)
+                {
+                    _players.Clear(); _league = league; _current = league.Current; _seasonCount = league.Seasons.Count;
+                }
+                if (_players.TryGetValue(player, out var value)) return value;
+                value = new PriorCareer();
+                // Completed seasons are immutable; the current season is always
+                // read live. Only players appearing in this year's news are indexed.
+                foreach (var season in league.Seasons)
+                {
+                    if (season == _current) continue;
+                    var record = season.Record(player);
+                    if (record == null) continue;
+                    value.Seasons.Add(season);
+                    value.BattingGames += record.BattingGames;
+                    value.PitchingGames += record.PitchingGames;
+                    var marks = CareerValues(record.Batting, record.Pitching, record.BattingGames + record.PitchingGames);
+                    for (int i = 0; i < marks.Length; i++) value.Marks[i] += marks[i];
+                }
+                _players.Add(player, value);
+                return value;
+            }
+        }
+
+        private int[] CurrentCareerMarks(GameSession s, PlayerData player)
+        {
+            var prior = Runtime.Careers.Get(s.League, player);
+            var sum = (int[])prior.Marks.Clone();
+            var record = s.League.Current.Record(player);
+            if (record != null)
+            {
+                var marks = CareerValues(record.Batting, record.Pitching, record.BattingGames + record.PitchingGames);
+                for (int i = 0; i < sum.Length; i++) sum[i] += marks[i];
+            }
+            return sum;
+        }
+
+        private void PublishCareerMilestones(GameSession s, List<FeatureDelta> delta)
         {
             // LeagueSeason contains completed regular season totals including this
             // interval already. Subtract only the newly completed regular games,
             // then replay their real deltas in chronological order to find the
             // exact crossing date (also works when quick progress spans weeks).
-            var delta = games.Where(g => g.Played && !g.Forfeit && !g.IsFutures && g.PostseasonStage == -1)
-                .OrderBy(g => g.Date).SelectMany(GameDeltas).ToList();
             var rolling = new Dictionary<PlayerData, int[]>();
             foreach (var d in delta)
             {
                 if (!rolling.TryGetValue(d.Player, out var sum))
                 {
-                    sum = new int[CareerMarks.Length];
-                    foreach (var season in s.League.Seasons)
-                    {
-                        var r = season.Record(d.Player);
-                        if (r == null) continue;
-                        var value = CareerValues(r.Batting, r.Pitching, r.BattingGames + r.PitchingGames);
-                        for (int i = 0; i < sum.Length; i++) sum[i] += value[i];
-                    }
+                    sum = CurrentCareerMarks(s, d.Player);
                     rolling.Add(d.Player, sum);
                 }
                 for (int i = 0; i < sum.Length; i++) sum[i] -= d.Values[i];
@@ -348,9 +393,9 @@ namespace BaseballDynasty
             }
         }
 
-        private void PublishFeatureNews(GameSession s, DateTime from, DateTime date, List<BallGame> games)
+        private void PublishFeatureNews(GameSession s, DateTime from, DateTime date, List<BallGame> games, List<FeatureDelta> regularDeltas)
         {
-            PublishCareerMilestones(s,games);
+            PublishCareerMilestones(s,regularDeltas);
             PublishHighlights(s,games);
             PublishAttendance(s,from,date,games);
         }

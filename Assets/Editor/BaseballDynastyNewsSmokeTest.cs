@@ -72,9 +72,73 @@ public static class BaseballDynastyNewsSmokeTest
         VerifyOwnMatchHonorNews();
         VerifyNewsCheckboxesAndMarkAllRead();
         VerifyMatchNewsRetention();
+        VerifyIncrementalNewsIndexes();
+        VerifyClosedSeasonMilestoneCache();
         VerifyGoldNameAndQuietContracts();
         Debug.Log("Baseball Dynasty newsroom and feature article smoke tests passed.");
     }
+    private static void VerifyIncrementalNewsIndexes()
+    {
+        var s = new GameSession(); var news = s.Newsroom; var date = s.Calendar.CurrentDate;
+        var player = s.Roster.FirstTeam.First();
+        var injury = new InjuryEpisode { Player = player, ClubIdAtInjury = 0, Start = date,
+            ExpectedMedicalReturn = date.AddDays(10), Severity = InjurySeverity.Moderate, Diagnosis = "테스트 부상" };
+        s.Injuries.History.Add(injury);
+        var pick = new DraftPick { ClassYear = date.Year + 1, Overall = 1, Status = DraftPickStatus.Pending,
+            Prospect = new DraftProspect { Player = new PlayerData { Name = "테스트 신인", Age = 18, Type = PlayerType.Batter } } };
+        s.Draft.History.Add(pick);
+        news.Synchronize(s, date);
+        int pendingCount = news.Articles.Count(a => a.Headline.StartsWith("우리 구단 신인 지명·계약 동향"));
+        Check(pendingCount == 1 && !news.Articles.Any(a => a.Player == player && a.Headline.EndsWith(" 복귀 가능")), "pending indexes retain unfinished rows");
+        news.Synchronize(s, date);
+        Check(news.Articles.Count(a => a.Headline.StartsWith("우리 구단 신인 지명·계약 동향")) == pendingCount, "unchanged draft row not repeated");
+
+        injury.MedicalReturn = date.AddDays(2);
+        pick.Status = DraftPickStatus.Signed;
+        news.Synchronize(s, date.AddDays(1));
+        Check(!news.Articles.Any(a => a.Player == player && a.Headline.EndsWith(" 복귀 가능")) &&
+            news.Articles.Count(a => a.Headline.StartsWith("우리 구단 신인 지명·계약 동향")) == pendingCount + 1 &&
+            news.Articles.Any(a => a.Headline.StartsWith("우리 구단 신인 지명·계약 동향") && a.Body.Contains("계약 완료")), "draft transition and future injury recovery");
+        news.Synchronize(s, date.AddDays(2)); news.Synchronize(s, date.AddDays(2));
+        Check(news.Articles.Count(a => a.Player == player && a.Headline.EndsWith(" 복귀 가능")) == 1, "indexed injury recovery published exactly once");
+
+        var game = s.League.Current.Schedule.First();
+        var old = news.Publish(date.AddYears(-1), NewsCategory.League, "경기 결과", "", game: game);
+        var record = news.Publish(date.AddYears(-1), NewsCategory.League, "통산 500안타 기록 달성", "", game: game);
+        // Appended after index warm-up; no assumption about the chronological order of Articles.
+        news.Synchronize(s, date.AddDays(2));
+        Check(!news.Articles.Contains(old) && news.Articles.Contains(record), "incremental retention covers backdated articles and preserves milestones");
+        var loaded = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        int count = loaded.Newsroom.Articles.Count;
+        loaded.Newsroom.Synchronize(loaded, date.AddDays(2));
+        Check(loaded.Newsroom.Articles.Count == count && !loaded.Newsroom.Articles.Any(a => a.Id == old.Id), "runtime indexes rebuild after save/load without duplicate news");
+    }
+
+    private static void VerifyClosedSeasonMilestoneCache()
+    {
+        var s = new GameSession();
+        var current = s.League.Current;
+        var closed = new LeagueSeason(current.Year - 1, s.League.Clubs);
+        s.League.Seasons.Insert(0, closed);
+        var player = s.Roster.FirstTeam.First(p => !p.IsPitcher);
+        var prior = new SeasonPlayerRecord { Player = player, LastClubId = 0, BattingGames = 998 };
+        prior.Batting.Player = player; prior.Batting.H = 998; prior.Batting.AB = 2200; prior.Batting.HR = 40;
+        closed.Players.Add(player, prior);
+        var first = current.Schedule.First(g => g.Home.Id == 0);
+        var second = current.Schedule.First(g => g.Home.Id == 0 && g.Date > first.Date);
+        foreach (var game in new[] { first, second })
+        {
+            game.HomeBatters.Add(new BattingLine { Player = player, Position = player.PrimaryPosition, PA = 4, AB = 4, H = 1 });
+            game.HomeRuns = 2; game.AwayRuns = 1;
+            current.ApplyResult(game);
+            s.Newsroom.Advance(s, game.Date, game.Date.AddDays(1), null);
+        }
+        Check(s.Newsroom.Articles.Count(a => a.Player == player && a.Headline.Contains(1000.ToString("N0") + "안타") &&
+            a.Headline.EndsWith(" 달성") && a.Game == second) == 1, "closed totals survive repeated turns and live current season advances");
+        Check(player.Titles.Count(x => x.Id == "hr40season") == 1 && player.Titles.Count(x => x.Id == "hits1000") == 1,
+            "past season title and live career title preserved");
+    }
+
     private static void VerifyGoldNameAndQuietContracts()
     {
         var s = new GameSession(); var news = s.Newsroom; var date = s.Calendar.CurrentDate;
