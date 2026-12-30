@@ -141,13 +141,51 @@ namespace BaseballDynasty
         public bool IsFutures;
         public int PostseasonStage = -1;
         public MatchBusinessRecord Business;
-        public ManagerGameReport TacticalReport;
         public GameEnvironment Environment;
         public readonly List<InjuryEpisode> Injuries = new();
-        public readonly List<int> AwayInnings = new();
-        public readonly List<int> HomeInnings = new(); // -1 = 공격하지 않음
-        public readonly List<BattingLine> AwayBatters = new(), HomeBatters = new();
-        public readonly List<PitchingLine> AwayPitchers = new(), HomePitchers = new();
+        // v55 retains the original field names in the legacy wire layout via
+        // SessionGraph.SavedFieldName. Only closed, immutable seasons are packed.
+        private ManagerGameReport _tacticalReport;
+        private List<int> _awayInnings = new(), _homeInnings = new();
+        private List<BattingLine> _awayBatters = new(), _homeBatters = new();
+        private List<PitchingLine> _awayPitchers = new(), _homePitchers = new();
+        private HistoricalGameReferences _archiveReferences;
+        private byte[] _archiveBytes;
+        public bool IsArchived => _archiveBytes != null;
+        internal int ArchiveByteCount => _archiveBytes?.Length ?? 0;
+        internal bool ArchiveShapeValid => IsArchived
+            ? Played && _archiveBytes.Length > 0 && _archiveBytes.Length <= 1024 * 1024 &&
+                _archiveReferences?.Players != null && _archiveReferences.Texts != null &&
+                _awayInnings == null && _homeInnings == null && _awayBatters == null && _homeBatters == null &&
+                _awayPitchers == null && _homePitchers == null && _tacticalReport == null
+            : _archiveReferences == null && _awayInnings != null && _homeInnings != null &&
+                _awayBatters != null && _homeBatters != null && _awayPitchers != null && _homePitchers != null;
+        private HistoricalGameView Archived => HistoricalGameArchive.View(this, _archiveReferences, _archiveBytes);
+        public ManagerGameReport TacticalReport
+        {
+            get => IsArchived ? Archived.Tactical : _tacticalReport;
+            set
+            {
+                if (IsArchived) throw new InvalidOperationException("완료 시즌의 경기 기록은 변경할 수 없습니다.");
+                _tacticalReport = value;
+            }
+        }
+        public List<int> AwayInnings => IsArchived ? Archived.AwayInnings : _awayInnings;
+        public List<int> HomeInnings => IsArchived ? Archived.HomeInnings : _homeInnings; // -1 = 공격하지 않음
+        public List<BattingLine> AwayBatters => IsArchived ? Archived.AwayBatters : _awayBatters;
+        public List<BattingLine> HomeBatters => IsArchived ? Archived.HomeBatters : _homeBatters;
+        public List<PitchingLine> AwayPitchers => IsArchived ? Archived.AwayPitchers : _awayPitchers;
+        public List<PitchingLine> HomePitchers => IsArchived ? Archived.HomePitchers : _homePitchers;
+        internal void SetArchive(HistoricalGameReferences references, byte[] bytes)
+        {
+            if (!Played || IsArchived || references == null || bytes == null || bytes.Length == 0)
+                throw new InvalidOperationException("경기 기록을 보관할 수 없습니다.");
+            _archiveReferences = references; _archiveBytes = bytes;
+            _awayInnings = null; _homeInnings = null;
+            _awayBatters = null; _homeBatters = null;
+            _awayPitchers = null; _homePitchers = null;
+            _tacticalReport = null;
+        }
         public int AwayHits => AwayBatters.Sum(p => p.H);
         public int HomeHits => HomeBatters.Sum(p => p.H);
         public bool Involves(int id) => Away.Id == id || Home.Id == id;
@@ -160,6 +198,7 @@ namespace BaseballDynasty
         public const int GamesPerTeam = 144;
         public readonly int Year;
         public readonly bool IsFutures;
+        internal bool GameArchiveComplete;
         public readonly List<BallGame> Schedule;
         public readonly List<ClubStanding> Standings;
         public readonly Dictionary<PlayerData, SeasonPlayerRecord> Players = new();

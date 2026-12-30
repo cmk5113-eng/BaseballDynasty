@@ -189,6 +189,9 @@ namespace BaseballDynasty
                 Timing = timing
             };
             TutorialTrigger.AfterTurn(s, result);
+            // Archive after the last news/management consumer has read the
+            // completed games. Subsequent turns and autosaves see compact history.
+            if (previousDate.Year != milestone.Date.Year) HistoricalGameArchive.ArchiveClosed(s);
             timing.NewsMs = clock.ElapsedMilliseconds - timing.PreparationMs - timing.LeagueMs - timing.ManagementMs;
             return result;
         }

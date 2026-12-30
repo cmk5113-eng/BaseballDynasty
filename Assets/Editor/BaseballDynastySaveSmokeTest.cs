@@ -38,7 +38,101 @@ public static class BaseballDynastySaveSmokeTest
         try { GameSaveStore.Decode(packed.Take(packed.Length / 2).ToArray()); }
         catch (Exception) { rejected = true; }
         Check(rejected, "잘린 압축 데이터 거부");
+        VerifyHistoricalArchive();
         Debug.Log("[Baseball Dynasty] Save/Load smoke test passed: initial, season, deterministic continuation, draft, postseason, corrupt data.");
+    }
+
+    private static void VerifyHistoricalArchive()
+    {
+        var s = new GameSession();
+        int oldYear = s.League.Current.Year - 2;
+        var old = new LeagueSeason(oldYear, s.League.Clubs);
+        var farm = new LeagueSeason(oldYear, s.League.Clubs, null, true);
+        old.Schedule.Clear(); farm.Schedule.Clear();
+        s.League.Seasons.Insert(0, old);
+        s.League.Futures.Seasons.Insert(0, farm);
+        var hitter = s.Roster.FirstTeam.First(p => !p.IsPitcher);
+        var pitcher = s.League.Clubs[1].Roster.FirstTeam.First(p => p.IsPitcher);
+        var bat = new BattingLine
+        {
+            Player = hitter, Position = hitter.PrimaryPosition, EntryRole = "선발", LineupSlot = 4, EntryInning = 1,
+            FieldingOuts = 27, PA = 6, AB = 4, H = 3, Doubles = 1, Triples = 1, HR = 1, BB = 1, HBP = 1,
+            K = 1, R = 3, RBI = 4, SB = 1, CS = 1, SF = 1, GIDP = 1, SH = 1, ParkRunDelta = -.12345f,
+            Defense = new FieldingLine { Chances = 5, Converted = 4, ExpectedOuts = 3.76f, RangeRuns = -.12f,
+                SecondaryChances = 3, SecondarySuccesses = 2, SecondaryRuns = .21f }
+        };
+        var arm = new PitchingLine { Player = pitcher, Outs = 21, H = 3, HR = 1, BB = 2, HBP = 1, K = 8,
+            R = 4, ER = 3, Pitches = 104, W = 1, L = 0, Saves = 2, Holds = 3, Starts = 1, ExitLead = -2,
+            SaveOpportunity = true, BlownLead = true, ParkRunOutDelta = -.02f, ParkHrOutDelta = .14f, ParkWalkOutDelta = -.37f };
+        var report = new ManagerGameReport
+        {
+            Away = new ManagerPlan { ManagerName = "원정 감독", Philosophy = ManagerPhilosophy.Matchup,
+                Evaluation = 71, Tactics = 83, RotationSize = 6, Platoon = .1f, BenchUse = .2f, StarterPatience = .3f,
+                BullpenAggression = .4f, Steal = .5f, Bunt = .6f, Power = .7f, Rest = .8f, FormWeight = .9f, Youth = 1.2f },
+            Home = new ManagerPlan { ManagerName = "홈 감독", Philosophy = ManagerPhilosophy.Power, Evaluation = 88 }
+        };
+        report.Add(0, 9, false, 2, -1, "끝내기", "보존할 전술 메모", pitcher, hitter);
+        var game = new BallGame { Date = new DateTime(oldYear, 4, 10), Home = s.League.Clubs[0], Away = s.League.Clubs[1],
+            HomeRuns = 4, AwayRuns = 3, TacticalReport = report };
+        game.HomeInnings.AddRange(new[] { 0, 1, 0, 0, 2, 0, 0, 1, -1 });
+        game.AwayInnings.AddRange(new[] { 1, 0, 0, 1, 0, 0, 1, 0, 0 });
+        game.HomeBatters.Add(bat); game.AwayPitchers.Add(arm);
+        old.Schedule.Add(game); old.ApplyResult(game);
+        var futureGame = new BallGame { Date = game.Date, Home = game.Home, Away = game.Away, IsFutures = true,
+            HomeRuns = 1, AwayRuns = 0 };
+        futureGame.HomeBatters.Add(new BattingLine { Player = hitter, Position = hitter.PrimaryPosition, H = 1, PA = 1, AB = 1 });
+        farm.Schedule.Add(futureGame); farm.ApplyResult(futureGame);
+        var article = s.Newsroom.Publish(game.Date, NewsCategory.League, "통산 기록 보존", "역사 경기", 0, game: game, player: hitter);
+        // Old wire schema, followed by automatic archive conversion at load.
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV54ForTest(s));
+        var legacyGame = legacy.League.Seasons[0].Schedule[0];
+        Check(legacyGame.IsArchived, "v54 완료 시즌 보관 마이그레이션");
+        CompareArchivedDetails(game, legacyGame);
+        // New schema should preserve historical detail and the original BallGame
+        // identity (including news links), while leaving live games unarchived.
+        var payload = GameSaveStore.Encode(s);
+        Check(game.IsArchived && futureGame.IsArchived && !s.League.Current.Schedule[0].IsArchived, "완료 시즌만 경량화");
+        Check(game.HomeBatters[0].Player == hitter && old.Record(hitter).Batting.H == 3, "보관 후 기존 참조 및 시즌 성적 보존");
+        var restored = GameSaveStore.Decode(payload);
+        var archive = restored.League.Seasons[0].Schedule[0];
+        CompareArchivedDetails(game, archive);
+        Check(archive.IsArchived && restored.League.Futures.Seasons[0].Schedule[0].IsArchived &&
+            restored.League.Futures.Seasons[0].Schedule[0].HomeBatters[0].H == 1, "1·2군 보관 형식 복원");
+        Check(ReferenceEquals(restored.Newsroom.Articles.Single(a => a.Id == article.Id).Game, archive) &&
+            ReferenceEquals(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Player, archive.HomeBatters[0].Player),
+            "과거 뉴스, 경기, 선수 및 시즌 기록의 동일 객체 참조");
+        Check(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Batting.H == 3, "시즌 합계 유지");
+        // Even after repeated accesses/save, archive remains canonical.
+        var again = GameSaveStore.Decode(GameSaveStore.Encode(restored)).League.Seasons[0].Schedule[0];
+        CompareArchivedDetails(game, again);
+        var legacyAgain = GameSaveStore.Decode(GameSaveStore.EncodeV54ForTest(restored)).League.Seasons[0].Schedule[0];
+        CompareArchivedDetails(game, legacyAgain);
+    }
+
+    private static void CompareArchivedDetails(BallGame a, BallGame b)
+    {
+        Check(a.HomeRuns == b.HomeRuns && a.AwayRuns == b.AwayRuns &&
+            a.AwayInnings.SequenceEqual(b.AwayInnings) && a.HomeInnings.SequenceEqual(b.HomeInnings), "이닝 스코어 보존");
+        Check(a.HomeBatters.Count == b.HomeBatters.Count && a.AwayPitchers.Count == b.AwayPitchers.Count &&
+            a.AwayBatters.Count == b.AwayBatters.Count && a.HomePitchers.Count == b.HomePitchers.Count, "박스스코어 행 수");
+        CompareDetailFields(a.HomeBatters[0], b.HomeBatters[0]);
+        CompareDetailFields(a.AwayPitchers[0], b.AwayPitchers[0]);
+        CompareDetailFields(a.TacticalReport.Away, b.TacticalReport.Away);
+        CompareDetailFields(a.TacticalReport.Home, b.TacticalReport.Home);
+        Check(a.TacticalReport.Events.Count == b.TacticalReport.Events.Count, "전술 이벤트 수");
+        CompareDetailFields(a.TacticalReport.Events[0], b.TacticalReport.Events[0]);
+    }
+
+    private static void CompareDetailFields(object a, object b)
+    {
+        Check(a != null && b != null && a.GetType() == b.GetType(), "상세 기록 종류");
+        foreach (var field in a.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            var x = field.GetValue(a); var y = field.GetValue(b);
+            if (x is PlayerData p) Check(y is PlayerData q && p.Name == q.Name, "선수 참조: " + field.Name);
+            else if (x is FieldingLine) CompareDetailFields(x, y);
+            else Check(Equals(x, y), "보관 필드 일치: " + field.Name);
+        }
     }
 
     private static GameSession RoundTrip(GameSession original)

@@ -45,6 +45,8 @@ namespace BaseballDynasty
         public double SavePrepMs, SaveMs, LoadMs;
         public long SaveBytes = -1, ManagedBytes = -1, AllocatedBytes = -1;
         public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
+        public int SaveObjects = -1, SaveValues = -1, ArchivedGames = -1;
+        public long ArchiveBytes = -1, SaveBlobBytes = -1;
         public string Brief => Year + "년 · 진행 " + (Timing.SimulationMs / 1000d).ToString("0.00") +
             "초 / 뉴스 " + (Timing.Parts.NewsAdvanceMs / 1000d).ToString("0.00") +
             "초 / 저장 " + (SaveMs / 1000d).ToString("0.00") +
@@ -106,13 +108,14 @@ namespace BaseballDynasty
                 _summary.WriteLine("Policy: fresh standard club; delegate draft, sign affordable picks, auto-renew at calendar boundaries; no manual FA/trades/injected cash.");
                 _summary.WriteLine("Simulation excludes rendering, user input, report IO and annual isolated disk save/load. news_pre_sync is a subset of prep; news_advance and other_post partition news_post.");
                 _summary.WriteLine("Dates are start-of-day boundaries. Month attribution uses turn start date. Times in milliseconds; memory is sampled, not peak.");
+                _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=all bulk blobs before outer gzip.");
                 _summary.Flush();
                 _turns = Writer("turns.csv");
                 _turns.WriteLine("from,to,phase,select_ms,simulation_ms,decision_ms,prep_ms,league_ms,management_ms,news_post_ms,news_pre_sync_ms,news_advance_ms,other_post_ms");
                 _months = Writer("months.csv");
                 _months.WriteLine("year,month,status," + TimingHeader);
                 _years = Writer("years.csv");
-                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles");
+                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes");
                 var clock = Stopwatch.StartNew();
                 _simulation = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
                 Date = _simulation.Calendar.CurrentDate;
@@ -222,6 +225,17 @@ namespace BaseballDynasty
             _year.SaveMs = clock.Elapsed.TotalMilliseconds;
             if (!success) throw new IOException("Isolated autosave failed: " + reason);
             _year.SaveBytes = new FileInfo(Path.Combine(_checkpoint, "auto.bdsv")).Length;
+            var stats = SessionGraph.LastWriteStats;
+            _year.SaveObjects = stats.Objects; _year.SaveValues = stats.Values; _year.SaveBlobBytes = stats.BlobBytes;
+            _year.ArchivedGames = 0; _year.ArchiveBytes = 0;
+            foreach (var season in _simulation.League.Seasons.Concat(_simulation.League.Futures.Seasons))
+            {
+                var games = season.Schedule.AsEnumerable();
+                if (season.Postseason != null)
+                    games = games.Concat(season.Postseason.Tiebreakers).Concat(season.Postseason.Series.SelectMany(series => series.Games));
+                foreach (var game in games)
+                    if (game.IsArchived) { _year.ArchivedGames++; _year.ArchiveBytes += game.ArchiveByteCount; }
+            }
         }
 
         private void LoadCheckpoint()
@@ -269,7 +283,9 @@ namespace BaseballDynasty
             _years.WriteLine(string.Join(",", _year.Year.ToString(Inv), status, TimingValues(_year.Timing),
                 N(_year.SavePrepMs), N(_year.SaveMs), N(_year.LoadMs), _year.SaveBytes.ToString(Inv),
                 _year.ManagedBytes.ToString(Inv), _year.AllocatedBytes.ToString(Inv), _year.RegularGames.ToString(Inv),
-                _year.FuturesGames.ToString(Inv), _year.Forfeits.ToString(Inv), _year.Articles.ToString(Inv)));
+                _year.FuturesGames.ToString(Inv), _year.Forfeits.ToString(Inv), _year.Articles.ToString(Inv),
+                _year.SaveObjects.ToString(Inv), _year.SaveValues.ToString(Inv), _year.ArchivedGames.ToString(Inv),
+                _year.ArchiveBytes.ToString(Inv), _year.SaveBlobBytes.ToString(Inv)));
         }
         private void Flush()
         {

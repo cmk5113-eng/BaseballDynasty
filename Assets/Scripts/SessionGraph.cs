@@ -15,8 +15,16 @@ namespace BaseballDynasty
     // 같은 선수/구단 객체는 그래프 내 한 번만 생성하며, 순환 참조도 복원한다.
     internal static class SessionGraph
     {
-        private const int MaxObjects = 2000000;
-        private const int MaxValues = 60000000;
+        private const int LegacyMaxObjects = 2000000;
+        private const int LegacyMaxValues = 60000000;
+        // v55 coalesces per-game detail into bounded byte blobs. Allow enough
+        // remaining season/club/player objects for a century, while retaining
+        // independent object, scalar, blob, collection and depth limits.
+        private const int ArchiveMaxObjects = 8000000;
+        private const int ArchiveMaxValues = 200000000;
+        private const long ArchiveMaxBlobBytes = 512L * 1024 * 1024;
+        private static int ObjectLimit(int version) => version >= 55 ? ArchiveMaxObjects : LegacyMaxObjects;
+        private static int ValueLimit(int version) => version >= 55 ? ArchiveMaxValues : LegacyMaxValues;
         private const int MaxCollection = 1000000;
         private const int MaxDepth = 160;
         private const int MaxTextBytes = 1048576;
@@ -43,6 +51,8 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 55 && ((type == typeof(BallGame) && (field.Name == "_archiveBytes" || field.Name == "_archiveReferences")) ||
+                (type == typeof(LeagueSeason) && field.Name == nameof(LeagueSeason.GameArchiveComplete)))) return false;
             // The runtime difficulty back-reference must not change any existing layout hash.
             if (type == typeof(FinanceData) && field.Name == nameof(FinanceData.DifficultySession)) return false;
             if (version < 54 && type == typeof(FAMarket) &&
@@ -139,7 +149,7 @@ namespace BaseballDynasty
             if (version < 6 && type == typeof(GameSession) && field.Name == nameof(GameSession.Newsroom)) return false;
             if (version < 5)
             {
-                if (type == typeof(BallGame) && field.Name == nameof(BallGame.TacticalReport)) return false;
+                if (type == typeof(BallGame) && SavedFieldName(type, field) == nameof(BallGame.TacticalReport)) return false;
                 if (type == typeof(LeagueSimulation) && field.Name == nameof(LeagueSimulation.RecentPitchWorkload)) return false;
                 if (type == typeof(BattingLine) && (field.Name == nameof(BattingLine.LineupSlot) || field.Name == nameof(BattingLine.EntryInning) ||
                     field.Name == nameof(BattingLine.FieldingOuts) || field.Name == nameof(BattingLine.EntryRole) || field.Name == nameof(BattingLine.SH))) return false;
@@ -153,6 +163,33 @@ namespace BaseballDynasty
                 !(type == typeof(RosterData) && field.Name == nameof(RosterData.RetiredNumbers)) &&
                 !(type == typeof(SeasonPlayerRecord) && field.Name == nameof(SeasonPlayerRecord.ClubSplits));
         }
+        // The public box-score fields became lazy properties in v55. Preserve
+        // the original names and ordinal field positions for every legacy save.
+        private static string SavedFieldName(Type type, FieldInfo field)
+        {
+            if (type != typeof(BallGame)) return field.Name;
+            return field.Name switch
+            {
+                "_awayInnings" => nameof(BallGame.AwayInnings), "_homeInnings" => nameof(BallGame.HomeInnings),
+                "_awayBatters" => nameof(BallGame.AwayBatters), "_homeBatters" => nameof(BallGame.HomeBatters),
+                "_awayPitchers" => nameof(BallGame.AwayPitchers), "_homePitchers" => nameof(BallGame.HomePitchers),
+                "_tacticalReport" => nameof(BallGame.TacticalReport), _ => field.Name
+            };
+        }
+        private static object SavedFieldValue(Type type, FieldInfo field, object value, int version)
+        {
+            // Editor legacy fixtures may deliberately encode a migrated session
+            // as an older version. Expand only for that format, not live saves.
+            if (version < 55 && value is BallGame game && game.IsArchived)
+                return SavedFieldName(type, field) switch
+                {
+                    nameof(BallGame.AwayInnings) => game.AwayInnings, nameof(BallGame.HomeInnings) => game.HomeInnings,
+                    nameof(BallGame.AwayBatters) => game.AwayBatters, nameof(BallGame.HomeBatters) => game.HomeBatters,
+                    nameof(BallGame.AwayPitchers) => game.AwayPitchers, nameof(BallGame.HomePitchers) => game.HomePitchers,
+                    nameof(BallGame.TacticalReport) => game.TacticalReport, _ => field.GetValue(value)
+                };
+            return field.GetValue(value);
+        }
         private static FieldInfo[] Fields(Type t, int version)
         {
             var key = (t, version);
@@ -160,7 +197,7 @@ namespace BaseballDynasty
             {
                 fields = t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                     .Where(field => LegacyField(t, field, version))
-                    .OrderBy(field => field.Name, StringComparer.Ordinal).ToArray();
+                    .OrderBy(field => SavedFieldName(t, field), StringComparer.Ordinal).ToArray();
                 FieldCache.Add(key, fields);
             }
             return fields;
@@ -170,7 +207,7 @@ namespace BaseballDynasty
             var key = (t, version);
             if (!LayoutCache.TryGetValue(key, out int value))
             {
-                value = GameRandom.StableHash(t.FullName + "|" + string.Join("|", Fields(t, version).Select(field => field.Name + ":" + field.FieldType.FullName)));
+                value = GameRandom.StableHash(t.FullName + "|" + string.Join("|", Fields(t, version).Select(field => SavedFieldName(t, field) + ":" + field.FieldType.FullName)));
                 LayoutCache.Add(key, value);
             }
             return value;
@@ -206,7 +243,15 @@ namespace BaseballDynasty
             public new bool Equals(object a, object b) => ReferenceEquals(a, b);
             public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
         }
-        public static void Write(BinaryWriter writer, GameSession session, int version, bool directFields = true) => new GraphWriter(writer, version, directFields).Value(typeof(GameSession), session, 0);
+        // Runtime diagnostics only, sampled by the isolated DEV benchmark.
+        internal static (int Objects, int Values, long BlobBytes) LastWriteStats { get; private set; }
+        public static void Write(BinaryWriter writer, GameSession session, int version, bool directFields = true)
+        {
+            LastWriteStats = default;
+            var graph = new GraphWriter(writer, version, directFields);
+            graph.Value(typeof(GameSession), session, 0);
+            LastWriteStats = graph.Stats;
+        }
         public static GameSession Read(BinaryReader reader, int version) => (GameSession)new GraphReader(reader, version).Value(typeof(GameSession), 0);
 
         private sealed class GraphWriter
@@ -214,11 +259,13 @@ namespace BaseballDynasty
             private readonly BinaryWriter _writer;
             private readonly Dictionary<object, int> _objects = new(new ReferenceComparer());
             private int _visits;
-            private readonly int _version;
+            private long _blobBytes;
+            private readonly int _version, _objectLimit, _valueLimit;
             private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
+            public (int Objects, int Values, long BlobBytes) Stats => (_objects.Count, _visits, _blobBytes);
             public GraphWriter(BinaryWriter writer, int version, bool directFields)
             {
-                _writer = writer; _version = version;
+                _writer = writer; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
                 // Verify name, type and ordinal serialization order once per save.
                 // A legacy or changed schema automatically uses the reflection writer.
                 _directBattingLine = directFields && ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
@@ -229,12 +276,12 @@ namespace BaseballDynasty
                 string.Join("|", Fields(type, _version).Select(f => f.Name + ":" + f.FieldType.Name)) == signature;
             private void CountDirectFields(int count, int depth)
             {
-                if (depth > MaxDepth || (_visits += count) > MaxValues)
+                if (depth > MaxDepth || (_visits += count) > _valueLimit)
                     throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
             }
             public void Value(Type declared, object value, int depth)
             {
-                if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
+                if (depth > MaxDepth || ++_visits > _valueLimit) throw new InvalidDataException("저장 데이터의 복잡도 제한을 초과했습니다.");
                 // Most historical box-score fields are simple scalars. Avoid
                 // asking reflection about nullable/generic types for every one.
                 if (declared == typeof(int)) { _writer.Write((int)value); return; }
@@ -256,7 +303,7 @@ namespace BaseballDynasty
                 if (value == null) { _writer.Write(0); return; }
                 if (value.GetType() != type) throw new InvalidDataException("지원하지 않는 실제 데이터 유형: " + value.GetType().FullName);
                 if (_objects.TryGetValue(value, out int id)) { _writer.Write(id); return; }
-                if (_objects.Count >= MaxObjects) throw new InvalidDataException("저장 객체 제한을 초과했습니다.");
+                if (_objects.Count >= _objectLimit) throw new InvalidDataException("저장 객체 제한을 초과했습니다. (" + _objects.Count + "/" + _objectLimit + ")");
                 id = _objects.Count + 1; _objects.Add(value, id);
                 _writer.Write(-id);
                 if (type.IsArray)
@@ -264,6 +311,12 @@ namespace BaseballDynasty
                     var array = (Array)value;
                     if (array.Rank != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
                     WriteCount(_writer, array.Length);
+                    if (_version >= 55 && type == typeof(byte[]))
+                    {
+                        if ((_blobBytes += array.Length) > ArchiveMaxBlobBytes) throw new InvalidDataException("보관 데이터 용량 제한을 초과했습니다.");
+                        _writer.Write((byte[])value);
+                        return;
+                    }
                     var element = type.GetElementType();
                     foreach (var item in array) Value(element, item, depth + 1);
                     return;
@@ -303,7 +356,7 @@ namespace BaseballDynasty
                 if (_directBattingLine && type == typeof(BattingLine)) { WriteBattingLine((BattingLine)value, depth + 1); return; }
                 if (_directPitchingLine && type == typeof(PitchingLine)) { WritePitchingLine((PitchingLine)value, depth + 1); return; }
                 if (_directFieldingLine && type == typeof(FieldingLine)) { WriteFieldingLine((FieldingLine)value, depth + 1); return; }
-                foreach (var field in Fields(type, _version)) Value(field.FieldType, field.GetValue(value), depth + 1);
+                foreach (var field in Fields(type, _version)) Value(field.FieldType, SavedFieldValue(type, field, value, _version), depth + 1);
             }
 
             private void WriteBattingLine(BattingLine line, int depth)
@@ -408,12 +461,27 @@ namespace BaseballDynasty
             private readonly BinaryReader _reader;
             private readonly List<object> _objects = new();
             private int _visits;
-            private readonly int _version;
-            public GraphReader(BinaryReader reader, int version) { _reader = reader; _version = version; }
+            private long _blobBytes;
+            private readonly int _version, _objectLimit, _valueLimit;
+            private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
+            public GraphReader(BinaryReader reader, int version)
+            {
+                _reader = reader; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
+                _directBattingLine = ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
+                _directPitchingLine = ExactFields(typeof(PitchingLine), "BB:Int32|BlownLead:Boolean|ER:Int32|ExitLead:Int32|H:Int32|HBP:Int32|HR:Int32|Holds:Int32|K:Int32|L:Int32|Outs:Int32|ParkHrOutDelta:Single|ParkRunOutDelta:Single|ParkWalkOutDelta:Single|Pitches:Int32|Player:PlayerData|R:Int32|SaveOpportunity:Boolean|Saves:Int32|Starts:Int32|W:Int32");
+                _directFieldingLine = ExactFields(typeof(FieldingLine), "Chances:Int32|Converted:Int32|ExpectedOuts:Single|RangeRuns:Single|SecondaryChances:Int32|SecondaryRuns:Single|SecondarySuccesses:Int32");
+            }
+            private bool ExactFields(Type type, string signature) =>
+                string.Join("|", Fields(type, _version).Select(f => f.Name + ":" + f.FieldType.Name)) == signature;
+            private void CountDirectFields(int count, int depth)
+            {
+                if (depth > MaxDepth || (_visits += count) > _valueLimit)
+                    throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
+            }
             private object Register(object value) { _objects.Add(value); return value; }
             public object Value(Type declared, int depth)
             {
-                if (depth > MaxDepth || ++_visits > MaxValues) throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
+                if (depth > MaxDepth || ++_visits > _valueLimit) throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
                 if (declared == typeof(int)) return _reader.ReadInt32();
                 if (declared == typeof(float)) return _reader.ReadSingle();
                 if (declared == typeof(bool)) return _reader.ReadBoolean();
@@ -433,12 +501,19 @@ namespace BaseballDynasty
                         throw new InvalidDataException("손상된 객체 참조입니다.");
                     return _objects[id - 1];
                 }
-                if (_objects.Count >= MaxObjects || id != -(_objects.Count + 1))
+                if (_objects.Count >= _objectLimit || id != -(_objects.Count + 1))
                     throw new InvalidDataException("잘못된 객체 번호입니다.");
                 if (type.IsArray)
                 {
                     if (type.GetArrayRank() != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
                     int count = Count(_reader);
+                    if (_version >= 55 && type == typeof(byte[]))
+                    {
+                        if ((_blobBytes += count) > ArchiveMaxBlobBytes) throw new InvalidDataException("보관 데이터 용량 제한을 초과했습니다.");
+                        byte[] bytes = _reader.ReadBytes(count);
+                        if (bytes.Length != count) throw new EndOfStreamException();
+                        return Register(bytes);
+                    }
                     var element = type.GetElementType();
                     var array = (Array)Register(Array.CreateInstance(element, count));
                     for (int i = 0; i < count; i++) array.SetValue(Value(element, depth + 1), i);
@@ -478,6 +553,9 @@ namespace BaseballDynasty
             private void ObjectFields(Type type, object value, int depth)
             {
                 if (_reader.ReadInt32() != Layout(type, _version)) throw new InvalidDataException("저장 데이터 스키마가 현재 버전과 다릅니다.");
+                if (_directBattingLine && value is BattingLine b) { ReadBattingLine(b, depth + 1); return; }
+                if (_directPitchingLine && value is PitchingLine p) { ReadPitchingLine(p, depth + 1); return; }
+                if (_directFieldingLine && value is FieldingLine f) { ReadFieldingLine(f, depth + 1); return; }
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
                 if (value is PlayerData appearancePlayer) AppearanceRules.Ensure(appearancePlayer);
                 if (_version < 49 && value is LeagueSimulation oldMatchSupport) oldMatchSupport.MatchSupport = new MatchSupportData();
@@ -516,6 +594,73 @@ namespace BaseballDynasty
                     else if (value is SeasonPlayerRecord record) record.ClubSplits = new Dictionary<int, ClubSeasonSplit>();
                 }
             }
+            private void ReadBattingLine(BattingLine line, int depth)
+            {
+                CountDirectFields(22, depth);
+                line.AB = _reader.ReadInt32();
+                line.BB = _reader.ReadInt32();
+                line.CS = _reader.ReadInt32();
+                line.Defense = (FieldingLine)Value(typeof(FieldingLine), depth);
+                line.Doubles = _reader.ReadInt32();
+                line.EntryInning = _reader.ReadInt32();
+                line.EntryRole = ReadText(_reader);
+                line.FieldingOuts = _reader.ReadInt32();
+                line.GIDP = _reader.ReadInt32();
+                line.H = _reader.ReadInt32();
+                line.HBP = _reader.ReadInt32();
+                line.HR = _reader.ReadInt32();
+                line.K = _reader.ReadInt32();
+                line.LineupSlot = _reader.ReadInt32();
+                line.PA = _reader.ReadInt32();
+                line.ParkRunDelta = _reader.ReadSingle();
+                line.Player = (PlayerData)Value(typeof(PlayerData), depth);
+                line.Position = ReadText(_reader);
+                line.R = _reader.ReadInt32();
+                line.RBI = _reader.ReadInt32();
+                line.SB = _reader.ReadInt32();
+                line.SF = _reader.ReadInt32();
+                line.SH = _reader.ReadInt32();
+                line.Triples = _reader.ReadInt32();
+            }
+
+            private void ReadPitchingLine(PitchingLine line, int depth)
+            {
+                CountDirectFields(20, depth);
+                line.BB = _reader.ReadInt32();
+                line.BlownLead = _reader.ReadBoolean();
+                line.ER = _reader.ReadInt32();
+                line.ExitLead = _reader.ReadInt32();
+                line.H = _reader.ReadInt32();
+                line.HBP = _reader.ReadInt32();
+                line.HR = _reader.ReadInt32();
+                line.Holds = _reader.ReadInt32();
+                line.K = _reader.ReadInt32();
+                line.L = _reader.ReadInt32();
+                line.Outs = _reader.ReadInt32();
+                line.ParkHrOutDelta = _reader.ReadSingle();
+                line.ParkRunOutDelta = _reader.ReadSingle();
+                line.ParkWalkOutDelta = _reader.ReadSingle();
+                line.Pitches = _reader.ReadInt32();
+                line.Player = (PlayerData)Value(typeof(PlayerData), depth);
+                line.R = _reader.ReadInt32();
+                line.SaveOpportunity = _reader.ReadBoolean();
+                line.Saves = _reader.ReadInt32();
+                line.Starts = _reader.ReadInt32();
+                line.W = _reader.ReadInt32();
+            }
+
+            private void ReadFieldingLine(FieldingLine line, int depth)
+            {
+                CountDirectFields(7, depth);
+                line.Chances = _reader.ReadInt32();
+                line.Converted = _reader.ReadInt32();
+                line.ExpectedOuts = _reader.ReadSingle();
+                line.RangeRuns = _reader.ReadSingle();
+                line.SecondaryChances = _reader.ReadInt32();
+                line.SecondaryRuns = _reader.ReadSingle();
+                line.SecondarySuccesses = _reader.ReadInt32();
+            }
+
             private object Scalar(Type type, int depth)
             {
                 if (type.IsEnum) return Enum.ToObject(type, Value(Enum.GetUnderlyingType(type), depth + 1));
