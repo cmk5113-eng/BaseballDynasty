@@ -204,7 +204,16 @@ namespace BaseballDynasty
                     season.GamesPlayed == 0 ? "-" : season.GamesBehind(t).ToString("0.0"),
                     t.Runs.ToString(), t.RunsAllowed.ToString(), t.RunDiff.ToString("+#;-#;0") };
                 var row = LeagueRow(content, i, t.Club.Id == 0,()=>OpenClubHistory(t.Club.Id));
-                LeagueColumns(row.transform, vals, bounds, false, season.Complete && (season.IsFutures ? rankIndex % 5 == 0 : rankIndex < 5) ? _green : _white);
+                var crest = ClubEmblems.ForClub(t.Club, _session.ClubName);
+                Color rowColor = season.Complete && (season.IsFutures ? rankIndex % 5 == 0 : rankIndex < 5) ? _green : _white;
+                if (crest != null) vals[1] = "";
+                LeagueColumns(row.transform, vals, bounds, false, rowColor);
+                if (crest != null)
+                {
+                    ClubEmblems.Add(row.transform, crest, .075f, .06f, .12f, .94f);
+                    var clubLabel = TradeLabel(row.transform, LeagueName(t.Club), 21, rowColor, .125f, 0f, .282f, 1f, true);
+                    clubLabel.resizeTextForBestFit = true; clubLabel.resizeTextMinSize = 13; clubLabel.resizeTextMaxSize = 21;
+                }
             }
         }
 

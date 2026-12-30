@@ -39,16 +39,16 @@ namespace BaseballDynasty
     public static class UniformCatalog
     {
         public const int MaxWordmark = 16;
-        private static readonly string[] HomeMarks = { "UNIONS", "MARINERS", "LIONHEARTS", "HARBORS", "THUNDERS",
-            "EAGLEWINGS", "STELLAS", "DINOFORCE", "METROS", "PHOENIX" };
+        private static readonly string[] HomeMarks = { "UNIONS", "MARINERS", "PHOENIX", "PIONEERS", "THUNDERS",
+            "WOLVES", "GUARDIANS", "KNIGHTS", "ROYALS", "STELLARS" };
         private static readonly string[] AwayMarks = { "HANGANG", "BUSAN", "DAEGU", "INCHEON", "GWANGJU",
             "DAEJEON", "SUWON", "CHANGWON", "SEOUL", "GOYANG" };
         private static readonly int[] HomeFabric = { 0xF6F5F1, 0xF6F5F1, 0xF8F0DC, 0xF1F5F4, 0xF7F5F1,
             0xFCF4E3, 0xF4F1FA, 0xF2F7EF, 0xF6F6F6, 0xFFF3E7 };
-        private static readonly int[] AwayFabric = { 0x18396D, 0xD2E1E8, 0xB33A22, 0x166D70, 0xB92943,
-            0x423020, 0x5D398E, 0x23583F, 0x465269, 0x963C6B };
-        private static readonly int[] AwayTrim = { 0xE8C768, 0x13628B, 0xF9EACD, 0xDAF6EE, 0xF6F2F0,
-            0xF4B648, 0xF5D4FC, 0xE1CEA0, 0xF4C65B, 0xFFD7A5 };
+        private static readonly int[] AwayFabric = { 0x18396D, 0x0C5E68, 0xB52B16, 0x132946, 0x12346F,
+            0x263C59, 0x18583F, 0xA51B2C, 0x3E205F, 0x58339C };
+        private static readonly int[] AwayTrim = { 0xE8C768, 0xEBF5ED, 0xFFE1A0, 0xFF802E, 0xF8DA25,
+            0xCFE8FA, 0xEFEBC9, 0xF2F4F6, 0xF0D183, 0xE7D3FF };
         private static readonly UniformPattern[] HomePattern = { UniformPattern.Pinstripe, UniformPattern.Classic,
             UniformPattern.ContrastSleeves, UniformPattern.SidePanel, UniformPattern.Classic,
             UniformPattern.ContrastSleeves, UniformPattern.Pinstripe, UniformPattern.SidePanel,

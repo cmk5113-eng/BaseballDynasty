@@ -65,7 +65,10 @@ namespace BaseballDynasty
             {
                 TradeLabel(nextCard.transform, next.Date.ToString("yyyy.MM.dd") + "  /  " + (next.Home.Id == 0 ? "홈" : "원정"),
                     24, _muted, .05f, .61f, .95f, .79f);
-                TradeLabel(nextCard.transform, "vs  " + Opponent(next), 40, _white, .05f, .35f, .95f, .61f, true);
+                var crest = ClubEmblems.ForClub(next.Home.Id == 0 ? next.Away : next.Home, _session.ClubName);
+                if (crest != null) ClubEmblems.Add(nextCard.transform, crest, .74f, .34f, .95f, .62f);
+                var opponent = TradeLabel(nextCard.transform, "vs  " + Opponent(next), 40, _white, .05f, .35f, crest == null ? .95f : .72f, .61f, true);
+                opponent.resizeTextForBestFit = true; opponent.resizeTextMinSize = 23; opponent.resizeTextMaxSize = 40;
                 bool ownHome=next.Home.Id==0;
                 TradeLabel(nextCard.transform,"선발  우리 "+MatchStarterLabel(next,ownHome)+"  /  상대 "+MatchStarterLabel(next,!ownHome),
                     22,_green,.05f,.20f,.95f,.35f);

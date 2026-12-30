@@ -82,8 +82,11 @@ namespace BaseballDynasty
             var league=_session.League;int id=Mathf.Clamp(_clubHistoryId,0,league.Clubs.Count-1);
             _clubHistoryId=id;var summary=ClubHistorySummary.Build(league,id);
             var dialog=RosterDialog("ClubHistory",.065f,.05f);
-            TradeLabel(dialog.transform,CareerClub(id)+" · 구단 역사",38,_white,.035f,.91f,.965f,.985f,true);
-            TradeLabel(dialog.transform,"게임 내 정규시즌 누계 · 한국시리즈 우승 및 준우승",21,_muted,.035f,.85f,.965f,.91f);
+            var crest = ClubEmblems.ForClub(league.Clubs[id], _session.ClubName);
+            if (crest != null) ClubEmblems.Add(dialog.transform, crest, .035f, .85f, .115f, .985f);
+            float titleLeft = crest == null ? .035f : .13f;
+            TradeLabel(dialog.transform,CareerClub(id)+" · 구단 역사",38,_white,titleLeft,.91f,.965f,.985f,true);
+            TradeLabel(dialog.transform,"게임 내 정규시즌 누계 · 한국시리즈 우승 및 준우승",21,_muted,titleLeft,.85f,.965f,.91f);
             for(int i=0;i<league.Clubs.Count;i++)
             {
                 int selected=i;float x=.035f+i*.93f/league.Clubs.Count;

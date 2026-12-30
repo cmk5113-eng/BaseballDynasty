@@ -471,6 +471,7 @@ namespace BaseballDynasty
             byte[] payload = ReadCheckedPayload(path, slot, backup, out var info, out var digest);
             var loaded = DecodeCheckedPayload(payload, info);
             RememberSave(path, info, digest, payload.Length);
+            StartingClubCatalog.RefreshDefaultBranding(loaded);
             return loaded;
         }
 

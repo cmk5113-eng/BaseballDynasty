@@ -126,6 +126,20 @@ namespace BaseballDynasty
         // All existing full pages and new workspace pages share these exact seven destinations.
         private void DrawMainNavigation(Transform parent, MainSection active, int internalIndex = -1)
         {
+            // All existing workspaces share this entry point, including legacy
+            // screens with their own sidebar construction. Replace only BD's
+            // placeholder when the selected official identity has a crest.
+            var ownClub = _session.League.Clubs[0];
+            var emblem = ClubEmblems.ForClub(ownClub, _session.ClubName);
+            if (emblem != null)
+            {
+                foreach (Transform child in parent)
+                {
+                    var label = child.GetComponent<Text>();
+                    if (label != null && label.text == "BD") label.gameObject.SetActive(false);
+                }
+                ClubEmblems.Add(parent, emblem, .055f, .87f, .29f, .975f);
+            }
             var names = NavigationCatalog.MainLabels;
             for (int i = 0; i < names.Length; i++)
             {

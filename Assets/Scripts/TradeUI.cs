@@ -106,7 +106,11 @@ namespace BaseballDynasty
             var right = RuntimeUI.Panel(main.transform, "RivalTradeRoster", _panel,
                 new Vector2(0.51f, 0.24f), new Vector2(0.965f, 0.82f), Vector2.zero, Vector2.zero);
 
-            var ownName=TradeLabel(left.transform,_session.ClubName,27,_white,.04f,.87f,.49f,.98f,true);
+            var ownCrest = ClubEmblems.ForClub(_session.League.Clubs[0], _session.ClubName);
+            var rivalCrest = ClubEmblems.ForClub(_session.League.Clubs[_tradeClubIndex + 1], _session.ClubName);
+            if (ownCrest != null) ClubEmblems.Add(left.transform, ownCrest, .035f, .875f, .115f, .975f);
+            if (rivalCrest != null) ClubEmblems.Add(right.transform, rivalCrest, .12f, .885f, .20f, .975f);
+            var ownName=TradeLabel(left.transform,_session.ClubName,27,_white,ownCrest == null ? .04f : .12f,.87f,.49f,.98f,true);
             ownName.resizeTextForBestFit=true;ownName.resizeTextMinSize=16;ownName.resizeTextMaxSize=27;
             _tradeOwnCapText=TradeCapLabel(left.transform,.49f,.96f,.87f,.98f);
             TradeLabel(left.transform,"이름: 상세 보기 · 선택: 최대 3명",18,_muted,.04f,.79f,.96f,.87f);
@@ -115,7 +119,7 @@ namespace BaseballDynasty
             RuntimeUI.Button(right.transform, "▶", _panel2, _white,
                 new Vector2(0.89f, 0.88f), new Vector2(0.98f, 0.98f), Vector2.zero, Vector2.zero, () => ChangeTradeClub(1));
             var rivalName=RuntimeUI.Label(right.transform,club.Name+" ("+(_tradeClubIndex+1)+"/"+_session.Trades.Clubs.Count+")",
-                24,_white,TextAnchor.MiddleCenter,FontStyle.Bold,new Vector2(.12f,.88f),new Vector2(.51f,.98f),Vector2.zero,Vector2.zero);
+                24,_white,TextAnchor.MiddleCenter,FontStyle.Bold,new Vector2(rivalCrest == null ? .12f : .205f,.88f),new Vector2(.51f,.98f),Vector2.zero,Vector2.zero);
             rivalName.resizeTextForBestFit=true;rivalName.resizeTextMinSize=15;rivalName.resizeTextMaxSize=24;
             _tradeRivalCapText=TradeCapLabel(right.transform,.515f,.885f,.87f,.98f);
             TradeLabel(right.transform, club.Strategy + " / 보강 희망: " + club.PriorityPosition + "  ·  이름: 상세 보기",

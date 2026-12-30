@@ -60,17 +60,26 @@ namespace BaseballDynasty
                     "\n홈구장 " + club.StadiumSeats.ToString("N0") + "석";
             }
 
-            foreach (var identity in StartingClubCatalog.All)
+            for (int position = 0; position < StartingClubCatalog.SelectionOrder.Count; position++)
             {
-                int index = identity.Index;
-                float x = .025f + (index % 2) * .48f;
-                float top = .968f - (index / 2) * .193f;
+                int index = StartingClubCatalog.SelectionOrder[position];
+                var identity = StartingClubCatalog.Get(index);
+                float x = .025f + (position % 2) * .48f;
+                float top = .968f - (position / 2) * .193f;
                 var button = SessionButton(grid.transform, "", _panel2, x, top - .173f, x + .45f, top,
                     () => { _existingClubIndex = index; Refresh(); }, 28);
                 // Keep each club's original color recognizable even when unselected.
                 var strip = RuntimeUI.Panel(button.transform, "ClubColor", identity.Color,
                     Vector2.zero, new Vector2(.015f, 1f), Vector2.zero, Vector2.zero);
                 strip.GetComponent<Image>().raycastTarget = false;
+                if (ClubEmblems.Add(button.transform, ClubEmblems.Get(index), .035f, .06f, .29f, .94f) != null)
+                {
+                    var label = button.GetComponentInChildren<Text>();
+                    label.rectTransform.anchorMin = new Vector2(.31f, .03f);
+                    label.rectTransform.anchorMax = new Vector2(.97f, .97f);
+                    label.rectTransform.offsetMin = label.rectTransform.offsetMax = Vector2.zero;
+                    label.alignment = TextAnchor.MiddleLeft;
+                }
                 cards[index] = button;
             }
             Refresh();

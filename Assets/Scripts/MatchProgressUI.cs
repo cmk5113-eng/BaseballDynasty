@@ -186,14 +186,20 @@ namespace BaseballDynasty
             TradeLabel(root, status, 32, replay.Finished ? _white : _green, .045f, .83f, .95f, .91f, true);
 
             var board = RuntimeUI.Panel(root, "ReplayScore", _panel2, new Vector2(.045f, .56f), new Vector2(.955f, .81f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(board.transform, LeagueName(game.Away) + "\n원정", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.02f, .38f), new Vector2(.31f, .95f), Vector2.zero, Vector2.zero);
+            var awayCrest = ClubEmblems.ForClub(game.Away, _session.ClubName);
+            var homeCrest = ClubEmblems.ForClub(game.Home, _session.ClubName);
+            if (awayCrest != null) ClubEmblems.Add(board.transform, awayCrest, .025f, .39f, .125f, .94f);
+            if (homeCrest != null) ClubEmblems.Add(board.transform, homeCrest, .875f, .39f, .975f, .94f);
+            var awayLabel = RuntimeUI.Label(board.transform, LeagueName(game.Away) + "\n원정", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(awayCrest == null ? .02f : .125f, .38f), new Vector2(.31f, .95f), Vector2.zero, Vector2.zero);
+            awayLabel.resizeTextForBestFit = true; awayLabel.resizeTextMinSize = 17; awayLabel.resizeTextMaxSize = 31;
             RuntimeUI.Label(board.transform,"선발  "+MatchStarterLabel(game,false),23,_green,TextAnchor.MiddleCenter,FontStyle.Bold,
                 new Vector2(.02f,.05f),new Vector2(.31f,.36f),Vector2.zero,Vector2.zero);
             RuntimeUI.Label(board.transform, replay.Score(false) + "  :  " + replay.Score(true), 60, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.31f, .05f), new Vector2(.69f, .95f), Vector2.zero, Vector2.zero);
-            RuntimeUI.Label(board.transform, LeagueName(game.Home) + "\n홈", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(.69f, .38f), new Vector2(.98f, .95f), Vector2.zero, Vector2.zero);
+            var homeLabel = RuntimeUI.Label(board.transform, LeagueName(game.Home) + "\n홈", 31, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
+                new Vector2(.69f, .38f), new Vector2(homeCrest == null ? .98f : .875f, .95f), Vector2.zero, Vector2.zero);
+            homeLabel.resizeTextForBestFit = true; homeLabel.resizeTextMinSize = 17; homeLabel.resizeTextMaxSize = 31;
             RuntimeUI.Label(board.transform,"선발  "+MatchStarterLabel(game,true),23,_green,TextAnchor.MiddleCenter,FontStyle.Bold,
                 new Vector2(.69f,.05f),new Vector2(.98f,.36f),Vector2.zero,Vector2.zero);
 

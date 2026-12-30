@@ -24,7 +24,7 @@ public static class BaseballDynastyUniformSmokeTest
                 Check(UniformCatalog.Contrast(UniformCatalog.ColorOf(d.FabricRgb),
                     UniformCatalog.Ink(d.FabricRgb,d.TrimRgb))>=4.49f,"Readable lettering");
         }
-        Check(UniformCatalog.ForClub(s,0).Home.Wordmark=="STELLAS","Existing club mapping");
+        Check(UniformCatalog.ForClub(s,0).Home.Wordmark=="GUARDIANS","Existing club mapping");
         Check(UniformCatalog.ForClub(s,6).Home.Wordmark=="UNIONS","Swapped rival mapping");
         string originalName=s.ClubName,originalCity=s.HomeCity; Color originalColor=s.ClubColor;
         s.ClubName="해남 웨이브"; s.HomeCity="해남"; s.ClubColor=new Color(.12f,.55f,.30f);
