@@ -788,6 +788,9 @@ namespace BaseballDynasty
 
         private void ShowClubStatus()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+#endif
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
@@ -882,6 +885,9 @@ namespace BaseballDynasty
             }
             TradeLabel(outlook.transform,"레전드 · "+LegacyNames(2),22,_muted,.04f,.25f,.96f,.48f);
             TradeLabel(outlook.transform,"프랜차이즈 스타 · "+LegacyNames(1),22,_muted,.04f,.03f,.96f,.25f);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.Log("[Interaction] club overview "+clock.ElapsedMilliseconds+" ms");
+#endif
         }
 
         private int _financePeriod;
@@ -1053,7 +1059,6 @@ namespace BaseballDynasty
 
         private void ShowTransferMarket()
         {
-            if (!FlushPendingRecruitmentSave()) return;
             ClearScreen();
             if (_session == null)
                 _session = new GameSession();
@@ -2126,11 +2131,21 @@ namespace BaseballDynasty
             // Player-level actions stay in the same place on every profile tab.
             // A favorite is independent of club membership, contract or market.
             var watched = scoutData.IsWatched(player);
-            var watch = RuntimeUI.Button(dialog.transform,watched?"★ 관심 해제":"☆ 관심 등록",
+            var profileNotice=TradeLabel(dialog.transform,notice??"",18,_muted,.325f,.035f,.78f,.12f);
+            Button watch=null;
+            watch = RuntimeUI.Button(dialog.transform,watched?"★ 관심 해제":"☆ 관심 등록",
                 watched?_session.ClubColor:_panel2,_white,new Vector2(.05f,.12f),new Vector2(.30f,.185f),Vector2.zero,Vector2.zero,()=>
                 {
-                    bool ok=scoutData.ToggleWatch(player);
-                    ShowPlayerDetail(player,returnToList,tab,readOnly,ok?(watched?"관심 선수 해제":"관심 선수 등록")+AutoSaveReport():"관심 목록은 최대 50명입니다.");
+                    if(!scoutData.ToggleWatch(player)) { profileNotice.text="관심 목록은 최대 50명입니다."; return; }
+                    QueueFavoriteAutoSave();
+                    bool isWatched=scoutData.IsWatched(player);
+                    var color=isWatched?_session.ClubColor:_panel2;
+                    watch.GetComponentInChildren<Text>().text=isWatched?"★ 관심 해제":"☆ 관심 등록";
+                    watch.GetComponent<Image>().color=color;
+                    var colors=watch.colors;
+                    colors.highlightedColor=new Color(Mathf.Min(color.r+.08f,1f),Mathf.Min(color.g+.08f,1f),Mathf.Min(color.b+.08f,1f),1f);
+                    colors.pressedColor=color*.85f;watch.colors=colors;
+                    profileNotice.text=(isWatched?"관심 선수 등록":"관심 선수 해제")+" · 저장 대기";
                 });
             watch.GetComponentInChildren<Text>().fontSize=23;
             if(!own && !player.Retired)
@@ -2264,7 +2279,6 @@ namespace BaseballDynasty
                     label.resizeTextForBestFit=true;label.resizeTextMinSize=15;label.resizeTextMaxSize=23;
                 }
             }
-            if(!string.IsNullOrEmpty(notice))TradeLabel(dialog.transform,notice,18,_muted,.325f,.035f,.78f,.12f);
             RuntimeUI.Button(dialog.transform,"닫기",_accent,Color.white,new Vector2(.79f,.035f),new Vector2(.955f,.12f),
                 Vector2.zero,Vector2.zero,close);
             if (own) RecordTutorial(TutorialAction.PlayerDetail);

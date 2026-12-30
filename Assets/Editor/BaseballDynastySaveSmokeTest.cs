@@ -38,8 +38,37 @@ public static class BaseballDynastySaveSmokeTest
         try { GameSaveStore.Decode(packed.Take(packed.Length / 2).ToArray()); }
         catch (Exception) { rejected = true; }
         Check(rejected, "잘린 압축 데이터 거부");
+        VerifyDeferredChanges();
         VerifyHistoricalArchive();
         Debug.Log("[Baseball Dynasty] Save/Load smoke test passed: initial, season, deterministic continuation, draft, postseason, corrupt data.");
+    }
+
+    private static void VerifyDeferredChanges()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var batch=new RecruitmentSaveBatch();
+        var player=s.Roster.FirstTeam[0];
+        Check(s.Scouting.ToggleWatch(player),"관심 등록 즉시 반영");
+        batch.Queue(s);
+        var offer=s.Business.GetOffers(SponsorSlot.Regional,date)[0];
+        s.Business.NegotiateSponsor(offer,date,.07f);
+        Check(offer.Negotiated,"스폰서 협상 즉시 반영");
+        batch.Queue(s);
+        Check(s.Business.TrySign(offer,date,out _),"협상한 스폰서 계약");
+        batch.Queue(s);
+        Check(batch.PendingCount(s)==3,"변경사항 함께 저장 대기");
+        int attempts=0;
+        Check(!batch.Flush(s,()=>{attempts++;return false;})&&batch.PendingCount(s)==3,"저장 실패 시 대기 유지");
+        GameSession restored=null;
+        Check(batch.Flush(s,()=>{attempts++;restored=GameSaveStore.Decode(GameSaveStore.Encode(s));return true;})&&
+            batch.PendingCount(s)==0&&attempts==2,"한 번의 저장으로 대기 변경 반영");
+        var loaded=restored.Roster.FirstTeam[0];
+        var contract=restored.Business.ActiveSponsor(SponsorSlot.Regional,date);
+        Check(restored.Scouting.IsWatched(loaded),"일괄 저장 후 관심 선수 복원");
+        Check(contract?.Terms.Negotiated==true&&contract.Terms.MonthlyGuaranteeEok==offer.MonthlyGuaranteeEok,
+            "일괄 저장 후 스폰서 협상/계약 복원");
+        Check(batch.Flush(s,()=>{attempts++;return true;})&&attempts==2,"변경 없으면 저장하지 않음");
     }
 
     private static void VerifyHistoricalArchive()

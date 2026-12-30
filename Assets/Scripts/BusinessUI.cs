@@ -166,24 +166,44 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, BusinessData.SlotName(slot) + " 계약 제안", 34, _white, 0.035f, 0.87f, 0.96f, 0.97f, true);
             TradeLabel(dialog.transform, "당월 제안을 비교하세요. 계약 기간에는 다른 업체로 교체할 수 없습니다.", 21, _muted, 0.035f, 0.79f, 0.96f, 0.87f);
             var offers = business.GetOffers(slot, _session.Calendar.CurrentDate);
+            var feedback = TradeLabel(dialog.transform,"",20,_muted,.035f,.035f,.79f,.12f);
             for (int i = 0; i < offers.Count; i++)
             {
                 var offer = offers[i]; float x = 0.035f + i * 0.31f;
                 var card = RuntimeUI.Panel(dialog.transform, "SponsorOffer", _panel2, new Vector2(x, 0.15f), new Vector2(x + 0.29f, 0.77f), Vector2.zero, Vector2.zero);
                 TradeLabel(card.transform, offer.Strategy, 22, _muted, 0.06f, 0.84f, 0.94f, 0.96f, true);
                 TradeLabel(card.transform, offer.Brand, 29, _white, 0.06f, 0.64f, 0.94f, 0.84f, true);
-                TradeLabel(card.transform, offer.Months + "개월 / 월 " + Money2(offer.MonthlyGuaranteeEok), 23, _white, 0.06f, 0.46f, 0.94f, 0.63f, true);
+                var guarantee = TradeLabel(card.transform, offer.Months + "개월 / 월 " + Money2(offer.MonthlyGuaranteeEok), 23, _white, 0.06f, 0.46f, 0.94f, 0.63f, true);
                 TradeLabel(card.transform, offer.AttendanceBonusEok == 0 ? "추가 관중 조건 없음" :
                     "홈 관중 " + offer.AttendanceThreshold.ToString("N0") + "명 이상\n경기당 " + Money2(offer.AttendanceBonusEok) + " 보너스",
                     20, _muted, 0.06f, 0.23f, 0.94f, 0.45f);
-                RuntimeUI.Button(card.transform, offer.Negotiated ? "협상 완료" : "보장액 협상", _panel, _white, new Vector2(.06f,.06f),new Vector2(.48f,.20f),Vector2.zero,Vector2.zero,()=>{string result=business.NegotiateSponsor(offer,_session.Calendar.CurrentDate,_session.Owner.BusinessBonus);AutoSaveReport();ShowSponsorOffers(slot);if(result!=null) ShowModal("협상 결과",result,"확인");}).interactable = !offer.Negotiated;
+                Button negotiate=null;
+                negotiate=RuntimeUI.Button(card.transform, offer.Negotiated ? "협상 완료" : "보장액 협상", _panel, _white,
+                    new Vector2(.06f,.06f),new Vector2(.48f,.20f),Vector2.zero,Vector2.zero,()=>
+                    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                        var clock=System.Diagnostics.Stopwatch.StartNew();
+#endif
+                        bool before=offer.Negotiated;
+                        string result=business.NegotiateSponsor(offer,_session.Calendar.CurrentDate,_session.Owner.BusinessBonus);
+                        if(!before&&offer.Negotiated)QueueRecruitmentAutoSave(false);
+                        guarantee.text=offer.Months+"개월 / 월 "+Money2(offer.MonthlyGuaranteeEok);
+                        negotiate.interactable=!offer.Negotiated;
+                        if(offer.Negotiated)negotiate.GetComponentInChildren<Text>().text="협상 완료";
+                        feedback.text=(result??"보장액 증액 합의")+(offer.Negotiated?" · 저장 대기":"");
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                        Debug.Log("[Interaction] sponsor negotiation "+clock.ElapsedMilliseconds+" ms");
+#endif
+                    });
+                negotiate.interactable=!offer.Negotiated;
                 RuntimeUI.Button(card.transform, "계약 체결", _session.ClubColor, _white, new Vector2(0.50f, 0.06f), new Vector2(0.94f, 0.20f), Vector2.zero, Vector2.zero,
                     () => ShowConfirmModal("스폰서 계약", offer.Brand + " / " + offer.Months + "개월\n월 기본 보장액 " + Money2(offer.MonthlyGuaranteeEok) +
                         (offer.AttendanceBonusEok > 0 ? "\n관중 보너스 경기당 " + Money2(offer.AttendanceBonusEok) : ""), "체결", () =>
                         {
                             bool success = business.TrySign(offer, _session.Calendar.CurrentDate, out string reason);
+                            if(success)QueueRecruitmentAutoSave(false);
                             ShowBusiness();
-                            ShowModal(success ? "계약 체결 완료" : "계약 불가", success ? offer.Brand + "와 계약을 체결했습니다." : reason, "확인");
+                            ShowModal(success ? "계약 체결 완료" : "계약 불가", success ? offer.Brand + "와 계약을 체결했습니다. · 저장 대기" : reason, "확인");
                         }));
             }
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white, new Vector2(0.82f, 0.035f), new Vector2(0.965f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);

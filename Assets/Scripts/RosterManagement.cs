@@ -553,11 +553,12 @@ namespace BaseballDynasty
             invalid = ContractRules.Validate(p,terms,salary,0f,1,p.RenewalPendingSeason);
             if (invalid != null) return invalid;
             int season = p.RenewalPendingSeason;
-            var quote = RenewalQuote(p, negotiation);
+            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
+            var quote = RenewalQuote(p, negotiation, batch);
             if (!MeetsRenewalQuote(p, salary, bonus, quote, terms))
             {
                 if (quote.Rejections < 3) SalaryNegotiations.Record(p, date, salary, quote, "거절", bonus, RenewalOfferValue(p, salary, bonus, terms));
-                return CounterOffer(p, RenewalQuote(p, negotiation));
+                return CounterOffer(p, RenewalQuote(p, negotiation, batch));
             }
             if (p.IsForeignPlayer && !_finance.TrySpend(bonus, date, BudgetCategory.Recruitment, "외국인 재계약금 · " + p.Name))
                 return "계약금을 즉시 지급할 현금이 부족합니다.";

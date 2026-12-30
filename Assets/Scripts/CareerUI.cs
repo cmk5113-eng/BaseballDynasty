@@ -43,31 +43,65 @@ namespace BaseballDynasty
             public bool Current,Hall,Jersey;
         }
 
+        // Only historical results are cached. Current roster membership and
+        // franchise status are read live after every signing, release or trade.
+        private readonly Dictionary<int,List<ClubLegacyEntry>> _clubLegacyCache=new();
+        private LeagueSimulation _legacyLeague;
+        private int _legacySeasons=-1,_legacyGames=-1,_legacyHall=-1,_legacyJersey=-1;
         private List<ClubLegacyEntry> ClubLegacyPlayers(int clubId)
         {
             var league=_session.League;var war=HistoryWar();var date=_session.Calendar.CurrentDate;
-            var current=new HashSet<PlayerData>(RosterManagement.Players(league.Clubs[clubId].Roster).Where(p=>TeamCulture.Member(p,date)));
-            var counts=new Dictionary<PlayerData,int>();
-            foreach(var season in league.Seasons)
-                foreach(var r in season.Players.Values)
-                    if(r.ClubSplits!=null&&r.ClubSplits.TryGetValue(clubId,out var split)&&CareerData.JerseyMeaningful(split))
-                        counts[r.Player]=counts.TryGetValue(r.Player,out int count)?count+1:1;
-            var jersey=new HashSet<PlayerData>(_session.Career.JerseyHonors.Where(h=>h.ClubId==clubId).Select(h=>h.Player));
-            var hall=new HashSet<PlayerData>(_session.Career.HallOfFame.Where(h=>war.Representative(h.Player)?.ClubId==clubId).Select(h=>h.Player));
-            var candidates=counts.Where(x=>x.Value>=5).Select(x=>x.Key)
-                .Concat(current.Where(p=>p.ClubIdentity?.ClubId==clubId&&TeamCulture.FranchiseLevel(p,date)>0))
-                .Concat(jersey).Concat(hall).Distinct();
-            var entries=new List<ClubLegacyEntry>();
-            foreach(var player in candidates)
+            if(_legacyLeague!=league||_legacySeasons!=league.Seasons.Count||_legacyGames!=league.Current.GamesPlayed||
+                _legacyHall!=_session.Career.HallOfFame.Count||_legacyJersey!=_session.Career.JerseyHonors.Count)
             {
-                var performance=war.ForClub(player,clubId);
-                int meaningful=performance?.MeaningfulSeasons??0;float value=performance?.War??0f;
-                var totals=CareerData.Totals(league,player,clubId);
-                bool relief=player.IsPitcher&&totals.PitchingGames>0&&totals.Pitching.Starts*2<totals.PitchingGames;
-                int level=current.Contains(player)&&player.ClubIdentity?.ClubId==clubId?TeamCulture.FranchiseLevel(player,date):0;
-                if(jersey.Contains(player)||hall.Contains(player)||meaningful>=8&&value>=(relief?18f:30f))level=2;
-                else if(meaningful>=5&&value>=(relief?8f:12f))level=Math.Max(level,1);
-                if(level>0)entries.Add(new ClubLegacyEntry{Player=player,Performance=performance,Level=level,Current=current.Contains(player),Hall=hall.Contains(player),Jersey=jersey.Contains(player)});
+                _clubLegacyCache.Clear();_legacyLeague=league;
+                _legacySeasons=league.Seasons.Count;_legacyGames=league.Current.GamesPlayed;
+                _legacyHall=_session.Career.HallOfFame.Count;_legacyJersey=_session.Career.JerseyHonors.Count;
+            }
+            if(!_clubLegacyCache.TryGetValue(clubId,out var historical))
+            {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+#endif
+                var counts=new Dictionary<PlayerData,int>();
+                foreach(var season in league.Seasons)
+                    foreach(var r in season.Players.Values)
+                        if(r.ClubSplits!=null&&r.ClubSplits.TryGetValue(clubId,out var split)&&CareerData.JerseyMeaningful(split))
+                            counts[r.Player]=counts.TryGetValue(r.Player,out int count)?count+1:1;
+                var jersey=new HashSet<PlayerData>(_session.Career.JerseyHonors.Where(h=>h.ClubId==clubId).Select(h=>h.Player));
+                var hall=new HashSet<PlayerData>(_session.Career.HallOfFame.Where(h=>war.Representative(h.Player)?.ClubId==clubId).Select(h=>h.Player));
+                var candidates=counts.Where(x=>x.Value>=5).Select(x=>x.Key).Concat(jersey).Concat(hall).Distinct();
+                historical=new List<ClubLegacyEntry>();
+                foreach(var player in candidates)
+                {
+                    var performance=war.ForClub(player,clubId);
+                    int meaningful=performance?.MeaningfulSeasons??0;float value=performance?.War??0f;
+                    var totals=CareerData.Totals(league,player,clubId);
+                    bool relief=player.IsPitcher&&totals.PitchingGames>0&&totals.Pitching.Starts*2<totals.PitchingGames;
+                    int level=jersey.Contains(player)||hall.Contains(player)||meaningful>=8&&value>=(relief?18f:30f)?2:
+                        meaningful>=5&&value>=(relief?8f:12f)?1:0;
+                    historical.Add(new ClubLegacyEntry{Player=player,Performance=performance,Level=level,Hall=hall.Contains(player),Jersey=jersey.Contains(player)});
+                }
+                _clubLegacyCache.Add(clubId,historical);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Debug.Log("[ClubHistory] rebuilt club "+clubId+" in "+clock.ElapsedMilliseconds+" ms");
+#endif
+            }
+            var current=new HashSet<PlayerData>(RosterManagement.Players(league.Clubs[clubId].Roster).Where(p=>TeamCulture.Member(p,date)));
+            var entries=new List<ClubLegacyEntry>();
+            var included=new HashSet<PlayerData>();
+            int CurrentLevel(PlayerData p)=>current.Contains(p)&&p.ClubIdentity?.ClubId==clubId?TeamCulture.FranchiseLevel(p,date):0;
+            foreach(var entry in historical)
+            {
+                included.Add(entry.Player);
+                int level=Math.Max(entry.Level,CurrentLevel(entry.Player));
+                if(level>0)entries.Add(new ClubLegacyEntry{Player=entry.Player,Performance=entry.Performance,Level=level,Current=current.Contains(entry.Player),Hall=entry.Hall,Jersey=entry.Jersey});
+            }
+            foreach(var player in current)
+            {
+                if(included.Contains(player))continue;
+                int level=CurrentLevel(player);
+                if(level>0)entries.Add(new ClubLegacyEntry{Player=player,Performance=war.ForClub(player,clubId),Level=level,Current=true});
             }
             return entries.OrderByDescending(x=>x.Level).ThenByDescending(x=>x.Performance?.War??0f).ThenBy(x=>x.Player.Name).ToList();
         }

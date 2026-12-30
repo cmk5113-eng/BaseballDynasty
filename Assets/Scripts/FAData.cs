@@ -651,6 +651,10 @@ namespace BaseballDynasty
         private float CompensationValue(PlayerData p, TradeClub origin)
         {
             int depth = Players(Roster(origin)).Count(x => !x.Retired && !MilitaryRules.IsServing(x) && x.PrimaryPosition == p.PrimaryPosition);
+            return CompensationValue(p, depth);
+        }
+        private float CompensationValue(PlayerData p, int depth)
+        {
             float need = depth <= 1 ? 8f : depth == 2 ? 4f : 0f;
             return Math.Max(0f, ProtectionValue(p) - 48f + need) * .22f;
         }
@@ -705,14 +709,21 @@ namespace BaseballDynasty
         }
 
         public FACompensation Compensation(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protectedPlayers)
+            => Compensation(c,buyer,protectedPlayers,null);
+
+        private FACompensation Compensation(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protectedPlayers, List<PlayerData> pool)
         {
             if (c.Origin == buyer) return new FACompensation();
             if (c.Grade == "C") return new FACompensation { CashEok = Round(c.PreviousSalaryEok * 1.5f) };
-            var best = ProtectionPool(buyer).Where(p => !protectedPlayers.Contains(p)).OrderByDescending(p => CompensationValue(p, c.Origin)).FirstOrDefault();
+            var depth = Players(Roster(c.Origin)).Where(x => !x.Retired && !MilitaryRules.IsServing(x)).ToLookup(x => x.PrimaryPosition);
+            var ranked = (pool ?? ProtectionPool(buyer)).Where(p => !protectedPlayers.Contains(p))
+                .Select(p => (Player:p, Value:CompensationValue(p,depth[p.PrimaryPosition].Count())))
+                .OrderByDescending(x=>x.Value).FirstOrDefault();
+            var best = ranked.Player;
             float cashOnly = CashOnly(c);
             float playerCash = PlayerCash(c);
             // 원소속 단장이 보상선수의 가치와 추가 현금의 가치를 비교해 선택한다.
-            float playerValue = best == null ? 0f : CompensationValue(best, c.Origin);
+            float playerValue = ranked.Value;
             if (best != null && RosterManagement.DomesticCount(Roster(c.Origin)) < RosterManagement.DomesticLimit && playerValue > cashOnly - playerCash)
                 return new FACompensation { CashEok = playerCash, Player = best };
             return new FACompensation { CashEok = cashOnly };
@@ -730,7 +741,16 @@ namespace BaseballDynasty
         private static float CommittedPayroll(PlayerData p) => p != null && p.ContractYears > 0 && !p.Retired ? p.SalaryEok + p.FAAnnualOptionEok : 0f;
 
         private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
-        private string Validate(FACandidate c, TradeClub buyer, FAOffer offer, IReadOnlyCollection<PlayerData> protection)
+        // Capacity is immutable only during a single bid probe. Do not carry it
+        // across player actions: cash, roster, protection and payroll may change.
+        private sealed class BidCapacity
+        {
+            public string Problem;
+            public FACompensation Compensation;
+            public float Cash, Payroll;
+        }
+
+        private string Validate(FACandidate c, TradeClub buyer, FAOffer offer, IReadOnlyCollection<PlayerData> protection, BidCapacity prepared = null)
         {
             if (!Candidates.Contains(c)) return "이미 계약을 체결했거나 시장에 없는 선수입니다.";
             if (offer == null || offer.Years < 1 || offer.Years > 6 || !Finite(offer.SalaryEok) || !Finite(offer.BonusEok) ||
@@ -739,25 +759,35 @@ namespace BaseballDynasty
                 return "계약은 1~6년, 연봉 " + LeagueEconomy.MinimumDomesticSalary(WindowYear).ToString("0.00") + "억 이상, 계약금 0 이상, 연간 옵션은 연봉 이하여야 합니다.";
             string termsProblem = ContractRules.Validate(c.Player,offer.Terms,offer.SalaryEok,offer.OptionEok,offer.Years,WindowYear);
             if (termsProblem != null) return termsProblem;
-            if (buyer != null && PendingCompensations.Any(p => p.Buyer == buyer)) return "기존 FA 보상 확정 후 다음 FA를 영입할 수 있습니다.";
+            var capacity = prepared ?? PrepareBidCapacity(c,buyer,protection);
+            if (capacity.Problem != null) return capacity.Problem;
+            var compensation = capacity.Compensation;
+            if (capacity.Cash + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
+            if (buyer != null && capacity.Payroll + offer.SalaryEok + offer.AnnualOptions - CommittedPayroll(compensation.Player)
+                > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
+            return null;
+        }
+
+        private BidCapacity PrepareBidCapacity(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protection, List<PlayerData> pool = null)
+        {
+            if (buyer != null && PendingCompensations.Any(p => p.Buyer == buyer))
+                return new BidCapacity{Problem="기존 FA 보상 확정 후 다음 FA를 영입할 수 있습니다."};
             if (buyer != c.Origin)
             {
-                if (Acquisitions(buyer) >= ExternalLimit) return "이번 FA 시장의 외부 영입 한도를 모두 사용했습니다.";
-                var pool = ProtectionPool(buyer);
+                if (Acquisitions(buyer) >= ExternalLimit) return new BidCapacity{Problem="이번 FA 시장의 외부 영입 한도를 모두 사용했습니다."};
+                pool ??= ProtectionPool(buyer);
                 int limit = Math.Min(pool.Count, ProtectionLimit(c));
                 if (limit > 0 && (protection == null || protection.Count != limit ||
                     protection.Distinct().Count() != limit || protection.Any(p => !pool.Contains(p))))
-                    return "보호선수 명단을 다시 확인하세요.";
+                    return new BidCapacity{Problem="보호선수 명단을 다시 확인하세요."};
             }
-            var compensation = PlayerChoicePending(c, buyer) ? new FACompensation { CashEok = CashOnly(c) } : Compensation(c, buyer, protection ?? Array.Empty<PlayerData>());
+            var compensation = PlayerChoicePending(c, buyer) ? new FACompensation { CashEok = CashOnly(c) } :
+                Compensation(c, buyer, protection ?? Array.Empty<PlayerData>(),pool);
             if (RosterManagement.DomesticCount(Roster(buyer)) + 1 - (compensation.Player == null ? 0 : 1) > RosterManagement.DomesticLimit)
-                return "계약 후 영입 구단의 국내 선수 정원 68명을 초과합니다.";
+                return new BidCapacity{Problem="계약 후 영입 구단의 국내 선수 정원 68명을 초과합니다."};
             if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
-                return "보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다.";
-            if (Cash(buyer) + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
-            if (buyer != null && Payroll(buyer) + offer.SalaryEok + offer.AnnualOptions - CommittedPayroll(compensation.Player)
-                > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
-            return null;
+                return new BidCapacity{Problem="보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다."};
+            return new BidCapacity{Compensation=compensation,Cash=Cash(buyer),Payroll=buyer==null?0f:Payroll(buyer)};
         }
 
         private float Score(FACandidate c, TradeClub buyer, FAOffer offer)
@@ -800,11 +830,13 @@ namespace BaseballDynasty
             {
                 float interest = RivalOperations.FAInterest(club, c, years);
                 if (interest <= 0f) continue;
-                var protection = RecommendedProtection(c, club);
-                var compensation = PlayerChoicePending(c, club) ? new FACompensation { CashEok = CashOnly(c) } :
-                    Compensation(c, club, protection);
-                float cash = Cash(club) - compensation.CashEok - 10f;
-                float payroll = club.PayrollBudgetEok - Payroll(club) + CommittedPayroll(compensation.Player);
+                var pool = ProtectionPool(club);
+                var protection = pool.Take(ProtectionLimit(c)).ToList();
+                var capacity = PrepareBidCapacity(c,club,protection,pool);
+                if (capacity.Problem != null) continue;
+                var compensation = capacity.Compensation;
+                float cash = capacity.Cash - compensation.CashEok - 10f;
+                float payroll = club.PayrollBudgetEok - capacity.Payroll + CommittedPayroll(compensation.Player);
                 float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
                 if (cash < 0f || payroll < minimum) continue;
                 float maxAnnual = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f)) * (ceiling ? 1f : .90f);
@@ -813,7 +845,7 @@ namespace BaseballDynasty
                 {
                     float annual = (float)Math.Floor(maxAnnual * 10d + .0001d) / 10f;
                     var offer = MarketOffer(c.Player, years, annual);
-                    if (Validate(c, club, offer, protection) == null)
+                    if (Validate(c, club, offer, protection, capacity) == null)
                     {
                         bids.Add(new FABid { Club = club, Offer = offer });
                         break;
@@ -889,7 +921,10 @@ namespace BaseballDynasty
                 .OrderByDescending(b => Score(c, b.Club, b.Offer));
             foreach (var maximum in ceilings)
             {
-                var protection = RecommendedProtection(c, maximum.Club);
+                var pool = ProtectionPool(maximum.Club);
+                var protection = pool.Take(ProtectionLimit(c)).ToList();
+                var capacity = PrepareBidCapacity(c,maximum.Club,protection,pool);
+                if (capacity.Problem != null) continue;
                 // Find a modest winning bid rather than immediately paying the maximum.
                 float lo = LeagueEconomy.MinimumDomesticSalary(WindowYear), hi = maximum.Offer.SalaryEok;
                 var winner = maximum.Offer;
@@ -897,7 +932,7 @@ namespace BaseballDynasty
                 {
                     float mid = (lo + hi) * .5f;
                     var offer = MarketOffer(c.Player, maximum.Offer.Years, mid);
-                    if (Score(c, maximum.Club, offer) > target && Validate(c, maximum.Club, offer, protection) == null)
+                    if (Score(c, maximum.Club, offer) > target && Validate(c, maximum.Club, offer, protection, capacity) == null)
                     { winner = offer; hi = mid; }
                     else lo = mid;
                 }

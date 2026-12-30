@@ -49,7 +49,6 @@ namespace BaseballDynasty
                 ShowModal("트레이드 요청 불가", problem, "확인");
                 return;
             }
-            if (!FlushPendingRecruitmentSave(true)) return;
             _tradeClubIndex = index;
             ClearTradeSelection();
             _tradeReceived.Add(player);

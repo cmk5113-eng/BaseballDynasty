@@ -263,10 +263,11 @@ namespace BaseballDynasty
                 {
                     bool newSigning = !_faCandidate.IsOwn;
                     var joining = _faCandidate.Player;
+                    int counterBefore = _faCandidate.CounterRounds;
                     string result = market.Sign(_session.Calendar.CurrentDate, _session.ClubName, _faCandidate, _faDraft, _faProtected, negotiation, _session.Difficulty);
                     if (result != null)
                     {
-                        QueueRecruitmentAutoSave(); // persist any submitted counteroffer
+                        if (_faCandidate.CounterRounds != counterBefore) QueueRecruitmentAutoSave(false); // persist a real counteroffer
                         ShowFANegotiation();
                         _faFeedback.text = result;
                         return;

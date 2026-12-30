@@ -292,7 +292,7 @@ namespace BaseballDynasty
                         string result = management.Renew(player, salary, bonus, RosterNegotiation, _session.Calendar.CurrentDate, foreign?null:_renewalTerms);
                         if(result==null){_renewalTermsPlayer=null;_renewalTerms=null;}
                         string saved = result == null || management.SalaryNegotiations.Offers.Count != offersBefore
-                            ? QueueRecruitmentAutoSave() : PendingRecruitmentSaveReport();
+                            ? QueueRecruitmentAutoSave(result == null) : PendingRecruitmentSaveReport();
                         if (result != null) { ShowPlayerRenewal(player, result + saved, returnToList,profileOrigin); return; }
                         if(profileOrigin&&returnToList!=null){returnToList();return;}
                         if (player.IsForeignPlayer) RefreshPagePreservingScroll(ShowForeignPlayerMarket);

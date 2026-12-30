@@ -184,7 +184,7 @@ namespace BaseballDynasty
             if(active)sections.Add(("특수능력","관찰된 특수능력: "+p.SpecialSkillText));
             DrawDraftReportSections(dialog,sections);
 
-            TradeLabel(dialog.transform,string.IsNullOrEmpty(notice)?
+            var feedback=TradeLabel(dialog.transform,string.IsNullOrEmpty(notice)?
                 (canObserve?"추가 관찰은 현재 기량의 추정 오차를 줄입니다.":draft.ObservationProblem(c)):notice,
                 18,_muted,.035f,.104f,.965f,.148f);
             var observe=RuntimeUI.Button(dialog.transform,"추가 관찰 "+draft.ObservationPriceEok.ToString("0.000",CultureInfo.InvariantCulture)+"억",
@@ -195,12 +195,14 @@ namespace BaseballDynasty
                     ShowDraftProspect(c,onBack,allowPick,failure??"추가 관찰 완료");
                 });
             observe.interactable=canObserve;
-            RuntimeUI.Button(dialog.transform,_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록",_panel2,_white,
+            Button watch=null;
+            watch=RuntimeUI.Button(dialog.transform,_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록",_panel2,_white,
                 new Vector2(.30f,.025f),new Vector2(.50f,.098f),Vector2.zero,Vector2.zero,()=>
                 {
-                    bool ok=_session.Scouting.ToggleWatch(p);
-                    if(ok)AutoSaveAfterDraft();
-                    ShowDraftProspect(c,onBack,allowPick,ok?"관심 목록 갱신":"관심 목록은 최대 50명입니다.");
+                    if(!_session.Scouting.ToggleWatch(p)) { feedback.text="관심 목록은 최대 50명입니다.";return; }
+                    QueueFavoriteAutoSave();
+                    watch.GetComponentInChildren<Text>().text=_session.Scouting.IsWatched(p)?"관심 해제":"관심 등록";
+                    feedback.text="관심 목록 갱신 · 저장 대기";
                 });
             if(allowPick)
             {

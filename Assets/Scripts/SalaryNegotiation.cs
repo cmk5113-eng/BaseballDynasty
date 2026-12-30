@@ -256,6 +256,7 @@ namespace BaseballDynasty
         public static float FAAnnualSalary(PlayerData p,int year,int years,LeagueSimulation league=null,
             Dictionary<LeagueSeason,LeagueAnalytics> batch=null)
         {
+            batch ??= new Dictionary<LeagueSeason, LeagueAnalytics>();
             var market=Market(p,year,league,batch);
             int term=Math.Max(1,years);
             float projection=Enumerable.Range(0,term).Average(i=>AgeValue(p,i));
@@ -438,6 +439,7 @@ namespace BaseballDynasty
         // A batch is scoped to one list/renewal operation; never retain analytics across simulation or save/load.
         public SalaryQuote Quote(PlayerData p, LeagueSimulation league, int negotiation, Dictionary<LeagueSeason, LeagueAnalytics> batch)
         {
+            batch ??= new Dictionary<LeagueSeason, LeagueAnalytics>();
             if (p.IsForeignPlayer) return ForeignQuote(p, league, negotiation, batch);
             int year=p.RenewalPendingSeason>0?p.RenewalPendingSeason:Math.Max(LeagueEconomy.BaseYear,p.SalaryEffectiveSeason);
             float form = RecentPerformance(p, league, year, batch);

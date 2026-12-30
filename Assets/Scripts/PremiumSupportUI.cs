@@ -21,7 +21,6 @@ namespace BaseballDynasty
         }
         private void LeavePremiumSupport(Action back)
         {
-            if(!FlushPendingRecruitmentSave())return;
             back?.Invoke();
         }
         private void OpenPremiumSupportCenter(int tab=0,Action back=null)
