@@ -51,6 +51,8 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 56 && ((type == typeof(FacilityData) && field.Name == nameof(FacilityData.Management)) ||
+                (type == typeof(ClubBusiness) && field.Name == nameof(ClubBusiness.Community)))) return false;
             if (version < 55 && ((type == typeof(BallGame) && (field.Name == "_archiveBytes" || field.Name == "_archiveReferences")) ||
                 (type == typeof(LeagueSeason) && field.Name == nameof(LeagueSeason.GameArchiveComplete)))) return false;
             // The runtime difficulty back-reference must not change any existing layout hash.

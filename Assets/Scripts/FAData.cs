@@ -1039,6 +1039,16 @@ namespace BaseballDynasty
             string fromName = OriginName(c, ownName);
             string buyerName = buyer == null ? ownName : buyer.Name;
             CareerPayHistory.RecordFA(p, date, WindowYear, buyerName, offer);
+            if (_finance.DifficultySession is GameSession fanSession)
+            {
+                if (external) SettleFranchiseDeparture(fanSession, c, date);
+                else if (offer.Years >= 3)
+                {
+                    int originId = buyer == null ? 0 : (fanSession.League.Clubs.FirstOrDefault(x => x.Rival == buyer)?.Id ?? -1);
+                    if (originId >= 0 && p.ClubIdentity?.ClubId == originId && TeamCulture.FranchiseLevel(p, date) > 0)
+                        fanSession.Business.RecordFranchiseHonor(originId,date,p.Name + " 프랜차이즈 장기계약",2f);
+                }
+            }
             if (buyer == null)
                 AddOwnFAContractValue(WindowYear, Math.Round(offer.Years * ((double)offer.SalaryEok + offer.AnnualOptions) + offer.BonusEok, 4));
             History.Add(new FARecord { Date = date, Player = p, Headline = p.Name + " / " + buyerName + (external ? " 이적" : " 재계약"),
@@ -1053,6 +1063,17 @@ namespace BaseballDynasty
                 JoiningCeremony.Record(_finance.DifficultySession, p, date, "FA 이적 · " + fromName,
                     WindowYear + "년부터 적용\n" + OfferText(offer),
                     "저를 믿고 선택해 주신 구단과 팬 여러분께 감사드립니다. 함께 우승을 향해 나아가겠습니다.");
+        }
+
+        private static void SettleFranchiseDeparture(GameSession session, FACandidate candidate, DateTime date)
+        {
+            int originId = candidate.Origin == null ? 0 : (session.League.Clubs.FirstOrDefault(t => t.Rival == candidate.Origin)?.Id ?? -1);
+            var p = candidate.Player;
+            if (originId < 0 || p.ClubIdentity?.ClubId != originId) return;
+            int level = TeamCulture.FranchiseLevel(p,date);
+            if (level > 0) session.Business.FranchiseDeparture(originId,date,level);
+            // Prevent double penalties when the ordinary roster-capture runs.
+            p.ClubIdentity.ClubId = -1;
         }
 
         public string Advance(DateTime date, string ownName, CareerData career = null, LeagueSimulation league = null, RivalOperations operations = null, TryoutMarket tryouts = null)
@@ -1228,6 +1249,8 @@ namespace BaseballDynasty
                         operations.RecordFA(date, league.Clubs.FirstOrDefault(team => team.Rival == bid.Club)?.Id ?? -1, c, bid.Offer);
                     limit--;
                 }
+                if (date.Date == DeadlineDate(date.Year) && _finance.DifficultySession is GameSession fanSession)
+                    foreach (var unsigned in Candidates) SettleFranchiseDeparture(fanSession,unsigned,date);
             }
             else if (IsOpen(date) && date.Day == 1)
                 RefreshMarketQuotes(date, league);

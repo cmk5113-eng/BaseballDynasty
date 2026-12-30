@@ -74,7 +74,7 @@ namespace BaseballDynasty
                     float revenue = business.TicketRevenueEok + business.MerchandiseRevenueEok + (6.5f + 3.8f + popularity * .035f) * LeagueEconomy.RevenueIndex(month.Year);
                     float payroll = Players(club).Sum(p => FinanceData.SalaryForSeason(p, month.Year)) / 12f;
                     CareerPayHistory.RecordMonth(club.Roster, month.Year, month.Month);
-                    float other = 4.2f * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
+                    float other = (4.2f + session.Facilities.RivalPeriodMaintenance(team.Id, month.Year, month.Month)) * LeagueEconomy.CostIndex(month.Year) + business.MarketingExpenseEok + business.TravelExpenseEok + business.MatchdayExpenseEok;
                     float net = revenue - payroll - other;
                     club.CashEok += net;
                     Reports.Add(new RivalMonthReport { ClubId = team.Id, Year = month.Year, Month = month.Month,
@@ -481,6 +481,18 @@ namespace BaseballDynasty
             if (LastActionMonth == month) return "";
             LastActionMonth = month;
             Replan(session, date);
+            if (date.Month == 1)
+            {
+                foreach (var team in session.League.Clubs.Skip(1))
+                {
+                    var previous = session.Business.YearTotals(date.Year - 1, team.Id);
+                    var investment = session.Facilities.InvestRival(team, date, previous.Occupancy);
+                    if (investment != null)
+                        Record(date, team.Id, "시설 투자", session.Facilities.Definition(investment.Kind).Name +
+                            (investment.FromLevel == investment.TargetLevel ? " 개보수" : " Lv." + investment.TargetLevel + " 증축") +
+                            " · " + investment.CostEok.ToString("0.0") + "억");
+                }
+            }
             if (date.Month <= 9)
             {
                 // Shared recruitment market: leave a minimum assortment available for the owner's club.

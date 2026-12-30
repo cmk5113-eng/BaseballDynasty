@@ -463,6 +463,7 @@ namespace BaseballDynasty
                         Business?.AdvanceTo(awardsDate);
                         Current.Awards = new ChampionshipAwards(Current, Seasons);
                         PlayerPopularity.AwardSeason(Current, awardsDate);
+                        Business?.RecordSeasonHistory(Current, awardsDate);
                         report.AwardsPublished = true;
                     }
                 }
@@ -729,7 +730,7 @@ namespace BaseballDynasty
         private TeamGame BuildTeam(LeagueClub club, PlayerData starter, PlayerData opposingStarter, BallGame game, List<BattingLine> batting, List<PitchingLine> pitching, ManagerPlan plan)
         {
             var available = SelectBattingRoster(club, opposingStarter, game.Date, game.IsFutures, plan, false, out var lineup);
-            float preparation = club.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            float preparation = Facilities?.AnalyticsPreparation(game.Date, club.Id) ?? 0f;
             batting.AddRange(lineup);
             var team = new TeamGame { Club = club, Batters = batting, Order = lineup, Pitchers = pitching,
                 Arms = Available(club, true, game.Date, game.IsFutures),
@@ -865,8 +866,8 @@ namespace BaseballDynasty
         private void Simulate(BallGame game, int maxInnings)
         {
             game.Environment=ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures);
-            float awayPrep = game.Away.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
-            float homePrep = game.Home.Id == 0 ? Facilities?.AnalyticsPreparation(game.Date) ?? 0f : 0f;
+            float awayPrep = Facilities?.AnalyticsPreparation(game.Date, game.Away.Id) ?? 0f;
+            float homePrep = Facilities?.AnalyticsPreparation(game.Date, game.Home.Id) ?? 0f;
             var awayPlan = ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
             var homePlan = ManagerTactics.ForClub(game.Home, _staff, game.IsFutures, homePrep);
             game.TacticalReport = new ManagerGameReport { Away = awayPlan, Home = homePlan };

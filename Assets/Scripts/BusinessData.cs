@@ -7,10 +7,69 @@ namespace BaseballDynasty
     public enum SponsorSlot { Main, Uniform, Regional }
     public enum FanStrategy { Balanced, Core, Family, Digital }
 
+    // Persistent fan cohorts. Counts are fractional internally to avoid rounding
+    // errors during daily promotion/churn; the public count remains an integer.
+    public sealed class FanCommunity
+    {
+        public float Core, Regular, Light, OwnerTrust = 60f;
+        public int Titles, LastTitleYear, LastPlayoffYear, LastHistorySeason;
+        public string LastMilestone;
+        public void Reconcile(float total, float loyalty)
+        {
+            float sum = Core + Regular + Light;
+            if (sum <= 0f)
+            {
+                Core = total * Math.Max(.18f, Math.Min(.45f, .15f + loyalty * .003f));
+                Regular = total * .32f; Light = total - Core - Regular;
+            }
+            else if (Math.Abs(total - sum) > .02f)
+            {
+                float scale = total / sum;
+                Core *= scale; Regular *= scale; Light = Math.Max(0f, total - Core - Regular);
+            }
+        }
+        public void Change(float before, float after, float loyalty)
+        {
+            Reconcile(before, loyalty);
+            float change = after - before;
+            if (change >= 0f) Light += change;
+            else
+            {
+                // Casual fans are more readily lost than the core.
+                float weight = Core * .25f + Regular * .75f + Light * 1.4f;
+                if (weight > 0f)
+                {
+                    Core = Math.Max(0f, Core + change * Core * .25f / weight);
+                    Regular = Math.Max(0f, Regular + change * Regular * .75f / weight);
+                    Light = Math.Max(0f, Light + change * Light * 1.4f / weight);
+                }
+            }
+            Reconcile(after, loyalty);
+        }
+        public void Convert(float loyalty, FanStrategy policy)
+        {
+            float trust = OwnerTrust / 100f;
+            float toRegular = Light * (.00020f + trust * .00045f + (policy == FanStrategy.Family ? .00025f : 0f));
+            float toCore = Regular * (.00008f + loyalty / 100f * .00045f + (policy == FanStrategy.Core ? .00030f : 0f));
+            float fromCore = Core * (.00015f + (1f - trust) * .0004f);
+            float fromRegular = Regular * (.00012f + (1f - trust) * .00032f);
+            Core += toCore - fromCore; Regular += toRegular - toCore + fromCore - fromRegular;
+            Light += fromRegular - toRegular;
+        }
+    }
+
     public sealed class ClubBusiness
     {
         public int ClubId, Capacity, TicketPriceWon;
         public float Fans, Popularity, Loyalty;
+        public FanCommunity Community = new();
+        public void ChangeFans(float delta)
+        {
+            float next = Math.Max(30000f, Math.Min(650000f, Fans + delta));
+            Community.Change(Fans, next, Loyalty);
+            Fans = next;
+        }
+        public float CoreShare => Fans <= 0f ? 0f : Math.Max(0f, Math.Min(1f, Community.Core / Fans));
         private readonly Queue<float> _results = new();
         public float RecentForm => _results.Count == 0 ? 0.5f : _results.Average();
         public void AddResult(float value)
@@ -98,9 +157,13 @@ namespace BaseballDynasty
         public int[] FanSegments()
         {
             int total = Own.FanCount;
-            int core = (int)Math.Round(total * Clamp(.15f + Own.Loyalty * .003f, .18f, .45f));
-            int family = (int)Math.Round(total * .28f);
-            return new[] { core, family, total - core - family };
+            // Do not advance cohorts when drawing the screen or forecasting.
+            float sum = Own.Community.Core + Own.Community.Regular + Own.Community.Light;
+            float coreShare = sum > 0 ? Own.Community.Core / sum : Clamp(.15f + Own.Loyalty * .003f, .18f, .45f);
+            float regularShare = sum > 0 ? Own.Community.Regular / sum : .32f;
+            int core = (int)Math.Round(total * coreShare);
+            int regular = Math.Min(total - core, (int)Math.Round(total * regularShare));
+            return new[] { core, regular, total - core - regular };
         }
         public readonly List<ClubBusiness> Clubs = new();
         public readonly List<SponsorContract> Contracts = new();
@@ -141,6 +204,7 @@ namespace BaseballDynasty
                 Clubs[ownerIndex] = original;
                 Clubs[0].ClubId = 0; Clubs[ownerIndex].ClubId = ownerIndex;
             }
+            foreach (var club in Clubs) club.Community.Reconcile(club.Fans, club.Loyalty);
             // 기본 계약 두 건. 지역 스폰서는 공석이므로 게임 시작 직후 직접 영입 가능.
             InitialContract(SponsorSlot.Main, "미래산업", 3.2f, 12, start);
             InitialContract(SponsorSlot.Uniform, "온빛스포츠", 1.5f, 6, start);
@@ -194,7 +258,8 @@ namespace BaseballDynasty
             month.CampaignExpenseEok += costEok;
             Own.Popularity = Clamp(Own.Popularity + popularity, 10f, 100f);
             Own.Loyalty = Clamp(Own.Loyalty + loyalty, 10f, 100f);
-            Own.Fans = Clamp(Own.Fans + fans, 30000f, 650000f);
+            Own.ChangeFans(fans);
+            Own.Community.OwnerTrust = Clamp(Own.Community.OwnerTrust + loyalty * .8f + popularity * .2f, 10f, 100f);
             Snapshot(month, Own);
             return true;
         }
@@ -204,6 +269,7 @@ namespace BaseballDynasty
             var club=Clubs[clubId];
             club.Popularity=Clamp(club.Popularity+popularity,10f,100f);
             club.Loyalty=Clamp(club.Loyalty+loyalty,10f,100f);
+            club.Community.OwnerTrust=Clamp(club.Community.OwnerTrust+loyalty*.6f,10f,100f);
             Snapshot(Month(date.Year,date.Month,clubId),club);
         }
         public void FranchiseDeparture(int clubId, DateTime date, int level)
@@ -212,8 +278,64 @@ namespace BaseballDynasty
             var club = Clubs[clubId];
             club.Popularity = Clamp(club.Popularity - 1.5f * level,10f,100f);
             club.Loyalty = Clamp(club.Loyalty - 2.5f * level,10f,100f);
-            club.Fans = Clamp(club.Fans - 1800f * level,30000f,650000f);
+            club.ChangeFans(-1800f * level);
+            club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust - 3f * level, 10f, 100f);
+            club.Community.LastMilestone = date.Year + "년 프랜차이즈 스타 이탈";
             Snapshot(Month(date.Year,date.Month,clubId),club);
+        }
+        // Only award historical events once in the season's awards phase.
+        // Old saves seed the counters from history, without receiving retroactive bonuses.
+        public void RecordSeasonHistory(LeagueSeason season, DateTime date, bool backfill = false)
+        {
+            if (season?.Postseason?.Complete != true) return;
+            var seeds = season.Postseason.Seeds;
+            foreach (var club in Clubs)
+            {
+                var c = club.Community;
+                if (c.LastHistorySeason >= season.Year) continue;
+                c.LastHistorySeason = season.Year;
+                bool champion = season.Postseason.Champion.Id == club.ClubId;
+                bool playoff = seeds.Any(t => t.Id == club.ClubId);
+                float gain = 0f, fans = 0f;
+                string milestone = null;
+                if (champion)
+                {
+                    int drought = c.LastTitleYear == 0 ? 0 : season.Year - c.LastTitleYear;
+                    gain = c.Titles == 0 ? 8f : 4f + Math.Min(4f, Math.Max(0, drought - 5) * .2f);
+                    fans = c.Titles == 0 ? 16000f : 9000f;
+                    milestone = c.Titles == 0 ? "첫 한국시리즈 우승" : drought >= 10 ? drought + "년 만의 한국시리즈 우승" : "한국시리즈 우승";
+                    c.Titles++; c.LastTitleYear = season.Year;
+                }
+                else if (playoff && ((c.LastPlayoffYear == 0 && season.Year >= LeagueEconomy.BaseYear + 9) ||
+                    (c.LastPlayoffYear > 0 && season.Year - c.LastPlayoffYear >= 10)))
+                {
+                    gain = 3f; fans = 5000f; milestone = "오랜 기다림 끝 포스트시즌 진출";
+                }
+                if (playoff) c.LastPlayoffYear = season.Year;
+                if (backfill || milestone == null) continue;
+                club.Loyalty = Clamp(club.Loyalty + gain, 10f, 100f);
+                club.Popularity = Clamp(club.Popularity + gain * 1.5f, 10f, 100f);
+                club.ChangeFans(fans);
+                c.OwnerTrust = Clamp(c.OwnerTrust + gain * .35f, 10f, 100f);
+                c.LastMilestone = season.Year + "년 " + milestone;
+                Snapshot(Month(date.Year, date.Month, club.ClubId), club);
+            }
+        }
+        public void RecordFranchiseHonor(int clubId, DateTime date, string description, float loyalty)
+        {
+            if (clubId < 0 || clubId >= Clubs.Count) return;
+            ApplyPlayerPublicEvent(clubId, date, loyalty * .5f, loyalty);
+            Clubs[clubId].Community.LastMilestone = date.Year + "년 " + description;
+        }
+        public void InitializeLegacyCommunity()
+        {
+            foreach (var club in Clubs)
+            {
+                club.Community = new FanCommunity { OwnerTrust = club.Loyalty };
+                club.Community.Reconcile(club.Fans, club.Loyalty);
+            }
+            foreach (var season in _league.Seasons)
+                if (season.Awards != null) RecordSeasonHistory(season, Cursor, true);
         }
         public IReadOnlyList<SponsorOffer> GetOffers(SponsorSlot slot, DateTime date)
         {
@@ -221,7 +343,7 @@ namespace BaseballDynasty
             if (_offers.TryGetValue(key, out var list)) return list;
             float baseline = (slot == SponsorSlot.Main ? 3.4f : slot == SponsorSlot.Uniform ? 1.8f : 0.85f) * LeagueEconomy.RevenueIndex(date.Year);
             float negotiation = _staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50;
-            float brand = Clamp(0.62f + Own.Popularity * 0.006f + Own.Loyalty * 0.003f +
+            float brand = Clamp(0.62f + Own.Popularity * 0.006f + Own.Loyalty * 0.003f + (Own.Community.OwnerTrust - 60f) * .001f +
                 (Own.FanCount - 128000) / 650000f + (negotiation - 50f) * 0.003f + (Own.RecentForm - 0.5f) * 0.18f, 0.6f, 2.0f);
             string[][] brands = { new[] { "한울금융", "라온모빌리티", "누리테크" }, new[] { "파인스포츠", "블루웨이브", "에버핏" }, new[] { "우리동네상회", "해온식품", "도시문화재단" } };
             string[] names = brands[(int)slot];
@@ -290,7 +412,8 @@ namespace BaseballDynasty
         public BusinessMonth YearTotals(int year, int club = 0)
         {
             var total = new BusinessMonth { Year = year, ClubId = club };
-            foreach (var month in _months.Values.Where(x => x.Year == year && x.ClubId == club).OrderBy(x => x.Month)) total.Add(month);
+            for (int month = 1; month <= 12; month++)
+                if (_months.TryGetValue((year,month,club),out var entry)) total.Add(entry);
             return total;
         }
 
@@ -316,8 +439,10 @@ namespace BaseballDynasty
                     if(club.ClubId==0 && _finance.Facilities?.Venues.Any(v=>v.Finish==day)==true)
                     {
                         var venue=_finance.Facilities.VenueAt(day);
-                        club.Fans=Clamp(club.Fans*(venue.Relocation ? .82f : 1.08f),30000,650000);
-                        club.Loyalty=Clamp(club.Loyalty+(venue.Relocation?-12f:5f),10,100);
+                        club.ChangeFans(club.Fans * (venue.Relocation ? -.25f : .08f));
+                        club.Loyalty=Clamp(club.Loyalty+(venue.Relocation?-25f:5f),10,100);
+                        club.Community.OwnerTrust=Clamp(club.Community.OwnerTrust + (venue.Relocation ? -18f : 3f),10,100);
+                        club.Community.LastMilestone = day.Year + (venue.Relocation ? "년 연고지 이전" : "년 신구장 개장");
                     }
                     float budget = club.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
                     var campaign = club.ClubId == 0 ? CampaignAt(day) : null;
@@ -350,36 +475,44 @@ namespace BaseballDynasty
             // Attention fades; a bigger brand needs more ongoing engagement. A
             // loyal core is harder to lose, while the 30k regional floor remains.
             float popularityLoss=(.015f+.0011f*Math.Max(0f,club.Popularity-40f))*pressure*quietSeason;
-            float loyaltyLoss=(.010f+.00075f*Math.Max(0f,club.Loyalty-30f))*pressure;
-            float fanLoss=Math.Max(0f,club.Fans-30000f)*(.00026f+.00020f*(1f-loyaltyFraction))*pressure*quietSeason;
+            club.Community.Reconcile(club.Fans, club.Loyalty);
+            float tradition = Math.Min(12f, club.Community.Titles * 1.2f);
+            float loyaltyLoss=(.004f+.00030f*Math.Max(0f,club.Loyalty-35f-tradition))*pressure;
+            float fanLoss=Math.Max(0f,club.Fans-30000f)*(.00026f+.00020f*(1f-loyaltyFraction))*
+                (1f-.30f*club.CoreShare)*pressure*quietSeason;
 
             float effect=(float)Math.Sqrt(Math.Max(0f,budget))-1.20f;
             float popularityGain=effect*.055f+(campaign ? .025f : 0f);
-            float loyaltyGain=effect*.035f+(campaign ? .04f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day);
+            float loyaltyGain=effect*.012f+(campaign ? .014f : 0f)+PlayerSkillRules.FranchiseLoyalty(_league.Clubs[club.ClubId].Roster,day)*.5f;
+            float trustTarget = 53f + (club.CoreShare - .3f) * 12f + Clamp(effect * 8f, -8f, 8f);
+            club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (trustTarget-club.Community.OwnerTrust)*.001f,10f,100f);
             float fanGain=effect*130f+(campaign?55f:0f);
             if(club.ClubId==0)
             {
                 float strength=(float)Math.Sqrt(Math.Max(0f,budget)/1.8f);
-                if(FanPolicy==FanStrategy.Core)loyaltyGain+=.045f*strength;
+                if(FanPolicy==FanStrategy.Core)loyaltyGain+=.012f*strength;
                 if(FanPolicy==FanStrategy.Family)fanGain+=65f*strength;
                 if(FanPolicy==FanStrategy.Digital){popularityGain+=.055f*strength;fanGain+=85f*strength;}
             }
             club.Popularity=Clamp(club.Popularity+popularityGain-popularityLoss,10f,100f);
+            loyaltyGain *= Clamp((110f-club.Loyalty)/65f,.15f,1.25f);
             club.Loyalty=Clamp(club.Loyalty+loyaltyGain-loyaltyLoss,10f,100f);
-            club.Fans=Clamp(club.Fans+fanGain-fanLoss,30000f,650000f);
+            club.ChangeFans(fanGain-fanLoss);
+            club.Community.Convert(club.Loyalty, club.ClubId == 0 ? FanPolicy : FanStrategy.Balanced);
         }
 
         private MatchBusinessRecord EstimateMatch(BallGame game, float noise)
         {
             var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
-            int capacity = home.ClubId == 0 ? _finance.Facilities?.StadiumCapacityAt(game.Date) ?? home.Capacity : home.Capacity;
+            int capacity = home.ClubId == 0 ? _finance.Facilities?.StadiumCapacityAt(game.Date) ?? home.Capacity :
+                _finance.Facilities?.RivalStadiumCapacity(home.ClubId, home.Capacity, game.Date) ?? home.Capacity;
             var campaign = home.ClubId == 0 ? CampaignAt(game.Date) : null;
             float budget = home.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
             int price = (int)Math.Round(home.TicketPriceWon * (campaign?.Terms.TicketMultiplier ?? 1f));
             bool weekend = game.Date.DayOfWeek == DayOfWeek.Saturday || game.Date.DayOfWeek == DayOfWeek.Sunday;
             float postseason = game.PostseasonStage == 3 ? 0.38f : game.PostseasonStage != -1 ? 0.24f : 0f;
             float demand = 0.155f + home.Popularity * 0.0031f + home.Loyalty * 0.0026f + home.FanCount / 2200000f
-                + (home.RecentForm - 0.5f) * 0.20f + (away.Popularity - 50f) * 0.0015f
+                + (home.RecentForm - 0.5f) * (0.26f - home.Loyalty * .0016f) + (away.Popularity - 50f) * 0.0015f
                 + (weekend ? 0.125f : 0f) + postseason + (game.Date.Month == 3 ? 0.07f : 0f)
                 + ((float)Math.Sqrt(budget) - 1.2f) * 0.045f + (campaign?.Terms.DemandBonus ?? 0f) + noise;
             if (home.ClubId == 0)
@@ -394,8 +527,13 @@ namespace BaseballDynasty
             float referencePrice = 13000f * LeagueEconomy.RevenueIndex(game.Date.Year);
             float elasticity = price > referencePrice ? 1.15f : 0.65f;
             demand *= (float)Math.Pow(referencePrice / Math.Max(1, price), elasticity);
-            int fans = game.Forfeit ? 0 : (int)Math.Round(capacity * Clamp(demand, 0.06f, 1f));
-            float merch = fans * (1450f + home.Loyalty * 11f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
+            float condition = _finance.Facilities?.ConditionAt(FacilityKind.Stadium, game.Date, home.ClubId) ?? 100f;
+            float stadium = _finance.Facilities?.EffectiveLevelBonus(FacilityKind.Stadium, game.Date, home.ClubId) ?? 0f;
+            // Fixed market reference, not the expanded seat count. New seats only
+            // convert previously unmet demand into paying attendance.
+            demand = demand * (.88f + condition * .0012f);
+            int fans = game.Forfeit ? 0 : AttendanceFromDemand(capacity, demand);
+            float merch = fans * (1450f + home.Loyalty * 11f) * (1f + stadium * .02f) * (1f + (home.CoreShare - .30f) * .12f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
             merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date) * PlayerSkillRules.BoxOfficeMerchandise(game.Home.Roster, game.Date);
             if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
             return new MatchBusinessRecord {
@@ -406,6 +544,8 @@ namespace BaseballDynasty
             };
         }
 
+        public static int AttendanceFromDemand(int capacity, float demand)
+            => Math.Min(Math.Max(0, capacity), (int)Math.Round(24000f * Clamp(demand, .06f, 3f)));
         private static void ApplyHome(BusinessMonth month, MatchBusinessRecord record)
         {
             month.HomeGames++; month.Attendance += record.Attendance; month.SeatsOffered += record.Capacity;
@@ -445,9 +585,16 @@ namespace BaseballDynasty
             float promotion = home && club.ClubId == 0 && !game.Forfeit ? CampaignAt(game.Date)?.Terms.LoyaltyBonus ?? 0f : 0f;
             if (game.Forfeit) performance -= 0.35f;
             club.Popularity = Clamp(club.Popularity + performance * intensity, 10, 100);
-            club.Loyalty = Clamp(club.Loyalty + performance * intensity * 0.55f + satisfaction * 0.16f + promotion, 10, 100);
-            club.Fans = Clamp(club.Fans + performance * intensity * 850f + satisfaction * 90f + promotion * 160f +
-                ((club.RecentForm - 0.5f) * 90f), 30000, 650000);
+            float matchLoyalty = performance * intensity * .12f;
+            if (matchLoyalty < 0f) matchLoyalty *= 1f - club.Loyalty * .007f;
+            float venueSatisfaction = home && !game.Forfeit
+                ? ((_finance.Facilities?.ConditionAt(FacilityKind.Stadium, game.Date, club.ClubId) ?? 100f) - 85f) / 150f : 0f;
+            club.Loyalty = Clamp(club.Loyalty + matchLoyalty + satisfaction * .06f + promotion * .18f, 10f, 100f);
+            club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (satisfaction + venueSatisfaction) * .20f
+                + (game.Forfeit ? -.25f : 0f), 10f, 100f);
+            float fanResult = performance * intensity * 850f;
+            if (fanResult < 0f) fanResult *= 1f - club.Loyalty * .005f;
+            club.ChangeFans(fanResult + satisfaction * 90f + promotion * 160f + ((club.RecentForm - .5f) * 90f));
         }
 
         // 결산된 발생액을 복사하고 미진행일만 추정한다. 예측 계산은 RNG/원장/현금을 변경하지 않는다.

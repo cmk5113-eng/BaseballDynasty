@@ -102,7 +102,7 @@ namespace BaseballDynasty
 
         private float MedicalRating(int clubId)
             => clubId == 0 ? _staff.GetByRole(StaffRole.MedicalDirector)?.Medical ?? 45 : clubId < 0 ? 50 : 65;
-        private int MedicalLevel(int clubId, DateTime day) => clubId == 0 ? _facilities.LevelAt(FacilityKind.Medical, day) : 1;
+        private float MedicalLevel(int clubId, DateTime day) => 1f + (_facilities?.EffectiveLevelBonus(FacilityKind.Medical, day, clubId) ?? 0f);
         private float Rate(InjuryEpisode item, int clubId, DateTime day)
         {
             float plan = item.Plan == RehabPlan.Protection ? 0.88f : item.Plan == RehabPlan.Intensive ? 1.16f : 1f;

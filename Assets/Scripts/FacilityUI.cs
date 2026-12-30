@@ -32,14 +32,17 @@ namespace BaseballDynasty
                 new Vector2(0.16f, 0f), Vector2.one, Vector2.zero, new Vector2(0f, -97f));
 
             TradeLabel(main.transform, _session.ClubName + " 시설 관리", 37, _white, 0.035f, 0.90f, 0.56f, 0.98f, true);
-            TradeLabel(main.transform, "착공 시 전액 지출 · 완공일부터 성능과 유지비 반영", 21, _muted, 0.035f, 0.84f, 0.76f, 0.90f);
+            TradeLabel(main.transform, "시설 상태에 따라 실제 효과 감소", 21, _muted, 0.035f, 0.84f, 0.545f, 0.90f);
+            RuntimeUI.Button(main.transform, "리그 시설", _panel2, _white, new Vector2(.55f,.84f),new Vector2(.73f,.895f),Vector2.zero,Vector2.zero,ShowLeagueFacilities);
+            RuntimeUI.Button(main.transform, "유지관리: " + FacilityData.MaintenanceLabel(facilities.MaintenancePolicyAt(date)), _panel2, _white,
+                new Vector2(.745f,.84f),new Vector2(.965f,.895f),Vector2.zero,Vector2.zero,ShowMaintenancePolicy);
             RuntimeUI.Button(main.transform, "신구장 / 이전", _panel2, _white, new Vector2(.58f,.90f),new Vector2(.78f,.97f),Vector2.zero,Vector2.zero,OpenVenueCenter);
             RuntimeUI.Button(main.transform, "공사 이력", _panel2, _white,
                 new Vector2(0.79f, 0.90f), new Vector2(0.965f, 0.97f), Vector2.zero, Vector2.zero, ShowFacilityHistory);
 
             AddMetricCard(main.transform, "홈구장", facilities.StadiumCapacityAt(date).ToString("N0") + "석", "현재 수용 인원", 0.035f, 0.72f, 0.245f, 0.83f);
             AddMetricCard(main.transform, "공사 진행", facilities.ActiveCount(date) + " / " + FacilityData.MaxConcurrentProjects, "동시 착공 가능", 0.265f, 0.72f, 0.475f, 0.83f);
-            AddMetricCard(main.transform, "월 유지비", Money2(facilities.MonthlyMaintenance(date)), "기본비 포함", 0.495f, 0.72f, 0.705f, 0.83f);
+            AddMetricCard(main.transform, "월 유지비", Money2(_session.Finance.GetFacilityMonthlyExpense(date)), FacilityData.MaintenanceLabel(facilities.MaintenancePolicyAt(date)) + " / 기본비 포함", 0.495f, 0.72f, 0.705f, 0.83f);
             AddMetricCard(main.transform, "연간 시설 투자", Money2(facilities.YearCapitalSpent(date.Year)), "착공 지출액", 0.725f, 0.72f, 0.965f, 0.83f);
 
             for (int i = 0; i < facilities.Definitions.Length; i++)
@@ -61,28 +64,26 @@ namespace BaseballDynasty
                 new Vector2(x, upper - 0.302f), new Vector2(x + 0.29f, upper), Vector2.zero, Vector2.zero);
             TradeLabel(panel.transform, definition.Name, 26, _white, 0.055f, 0.79f, 0.76f, 0.96f, true);
             TradeLabel(panel.transform, "Lv." + level, 25, _green, 0.77f, 0.79f, 0.94f, 0.96f, true);
-            for (int i = 0; i < FacilityData.MaxLevel; i++)
-            {
-                float a = 0.055f + i * 0.18f;
-                RuntimeUI.Panel(panel.transform, "LevelSegment", i < level ? _session.ClubColor : _panel2,
-                    new Vector2(a, 0.735f), new Vector2(a + 0.168f, 0.765f), Vector2.zero, Vector2.zero);
-            }
-
-            TradeLabel(panel.transform, facilities.EffectLabel(definition.Kind, level), 21, _white, 0.055f, 0.51f, 0.945f, 0.71f, true);
+            float condition = facilities.ConditionAt(definition.Kind, date);
+            Color conditionColor = condition >= 80f ? _green : condition >= 60f ? new Color(.95f,.73f,.35f) : new Color(.95f,.46f,.42f);
+            TradeLabel(panel.transform, "상태 " + condition.ToString("0") + "%", 19, conditionColor, .055f,.69f,.945f,.79f,true);
+            var conditionBar = RuntimeUI.Panel(panel.transform, "ConditionBar", _panel2, new Vector2(.055f,.655f),new Vector2(.945f,.68f),Vector2.zero,Vector2.zero);
+            RuntimeUI.Panel(conditionBar.transform,"Fill",conditionColor,Vector2.zero,new Vector2(condition/100f,1f),Vector2.zero,Vector2.zero);
+            TradeLabel(panel.transform, facilities.EffectLabel(definition.Kind, level), 20, _white, 0.055f, 0.51f, 0.945f, 0.65f, true);
             if (project != null)
             {
                 int remaining = Math.Max(0, (project.Finish - date).Days);
-                TradeLabel(panel.transform, "공사 Lv." + project.TargetLevel + " · " + project.Finish.ToString("yy.MM.dd") + " 완공 (" + remaining + "일)", 19, _muted, 0.055f, 0.31f, 0.945f, 0.50f);
+                TradeLabel(panel.transform, (project.FromLevel == project.TargetLevel ? "개보수" : "증축 Lv." + project.TargetLevel) + " · " + project.Finish.ToString("yy.MM.dd") + " 완공 (" + remaining + "일)", 19, _muted, 0.055f, 0.31f, 0.945f, 0.50f);
                 var progress = RuntimeUI.Panel(panel.transform, "BuildProgress", _panel2,
                     new Vector2(0.055f, 0.273f), new Vector2(0.945f, 0.307f), Vector2.zero, Vector2.zero);
                 RuntimeUI.Panel(progress.transform, "Fill", _green, Vector2.zero, new Vector2(project.Progress(date), 1f), Vector2.zero, Vector2.zero);
             }
             else if (quote == null)
-                TradeLabel(panel.transform, "최고 단계 완료", 21, _green, 0.055f, 0.31f, 0.945f, 0.50f, true);
+                TradeLabel(panel.transform, "개보수로 상태 회복 가능", 20, _muted, 0.055f, 0.31f, 0.945f, 0.50f, true);
             else
                 TradeLabel(panel.transform, "다음 Lv." + quote.TargetLevel + "  /  " + Money2(quote.CostEok) + "  /  " + quote.BuildDays + "일",
                     20, _muted, 0.055f, 0.31f, 0.945f, 0.50f);
-            RuntimeUI.Button(panel.transform, project != null ? "공사 상세" : quote == null ? "시설 상세" : "증축 검토",
+            RuntimeUI.Button(panel.transform, project != null ? "공사 상세" : "시설 상세 / 투자",
                 project != null || quote == null ? _panel2 : _session.ClubColor, _white,
                 new Vector2(0.055f, 0.065f), new Vector2(0.945f, 0.24f), Vector2.zero, Vector2.zero,
                 () => ShowFacilityDetail(definition.Kind));
@@ -98,30 +99,38 @@ namespace BaseballDynasty
             var quote = facilities.Quote(kind, date);
             var dialog = RosterDialog("FacilityDetail", 0.19f, 0.12f);
             TradeLabel(dialog.transform, definition.Name + " · Lv." + level, 36, _white, 0.045f, 0.85f, 0.95f, 0.98f, true);
-            TradeLabel(dialog.transform, definition.Description, 23, _muted, 0.045f, 0.75f, 0.95f, 0.84f);
+            float condition = facilities.ConditionAt(kind, date);
+            var last = facilities.LastRenewal(kind, date);
+            TradeLabel(dialog.transform, definition.Description + " · 상태 " + condition.ToString("0.0") + "% / 최근 정비 " + last.ToString("yyyy.MM"), 22, _muted, 0.045f, 0.75f, 0.95f, 0.84f);
             var current = RuntimeUI.Panel(dialog.transform, "CurrentFacility", _panel2,
                 new Vector2(0.045f, 0.38f), new Vector2(0.47f, 0.73f), Vector2.zero, Vector2.zero);
             TradeLabel(current.transform, "현재 Lv." + level, 25, _muted, 0.07f, 0.76f, 0.94f, 0.94f, true);
             TradeLabel(current.transform, facilities.EffectLabel(kind, level), 28, _white, 0.07f, 0.43f, 0.94f, 0.75f, true);
-            TradeLabel(current.transform, "추가 월 유지비 " + Money2(definition.Maintenance[level - 1]), 22, _muted, 0.07f, 0.12f, 0.94f, 0.41f);
+            TradeLabel(current.transform, "추가 월 유지비 " + Money2(definition.Maintenance[level - 1] * FacilityData.MaintenanceFactor(facilities.MaintenancePolicyAt(date)) * LeagueEconomy.CostIndex(date.Year)), 22, _muted, 0.07f, 0.12f, 0.94f, 0.41f);
             var next = RuntimeUI.Panel(dialog.transform, "NextFacility", _panel2, new Vector2(0.50f, 0.38f), new Vector2(0.95f, 0.73f), Vector2.zero, Vector2.zero);
             int target = project != null ? project.TargetLevel : quote != null ? quote.TargetLevel : level;
-            TradeLabel(next.transform, quote == null ? "최고 단계" : "다음 Lv." + target, 25, _muted, 0.07f, 0.76f, 0.94f, 0.94f, true);
-            TradeLabel(next.transform, facilities.EffectLabel(kind, target), 28, _green, 0.07f, 0.43f, 0.94f, 0.75f, true);
-            TradeLabel(next.transform, "추가 월 유지비 " + Money2(definition.Maintenance[target - 1]), 22, _muted, 0.07f, 0.12f, 0.94f, 0.41f);
+            TradeLabel(next.transform, project != null && project.FromLevel == project.TargetLevel ? "개보수 후 Lv." + target : quote == null ? "정비 후 최대 성능" : "완공 후 Lv." + target, 25, _muted, 0.07f, 0.76f, 0.94f, 0.94f, true);
+            TradeLabel(next.transform, facilities.EffectLabel(kind, target, true), 28, _green, 0.07f, 0.43f, 0.94f, 0.75f, true);
+            TradeLabel(next.transform, "추가 월 유지비 " + Money2(definition.Maintenance[target - 1] * FacilityData.MaintenanceFactor(facilities.MaintenancePolicyAt(date)) * LeagueEconomy.CostIndex(date.Year)), 22, _muted, 0.07f, 0.12f, 0.94f, 0.41f);
             string status;
             if (project != null) status = "공사 진행률 " + (project.Progress(date) * 100f).ToString("0") + "%  /  착공 " + project.Start.ToString("yyyy.MM.dd") +
                 "  /  완공 " + project.Finish.ToString("yyyy.MM.dd") + "\n지급 완료 " + Money2(project.CostEok);
-            else if (quote == null) status = "모든 확장 단계가 완료되었습니다.";
+            else if (quote == null) status = "최고 단계 · 개보수로 시설 성능을 회복할 수 있습니다.";
             else status = "착공비 " + Money2(quote.CostEok) + " / 소요 기간 " + quote.BuildDays + "일 / 월 유지비 +" + Money2(quote.ExtraMonthlyEok) +
                 "\n오늘 착공 시 " + date.AddDays(quote.BuildDays).ToString("yyyy.MM.dd") + " 완공";
-            TradeLabel(dialog.transform, status, 22, _white, 0.045f, 0.23f, 0.95f, 0.36f, true);
+            var repair = facilities.RenovationQuote(kind, date);
+            if (project == null) status += "\n개보수 " + Money2(repair.CostEok) + " / " + repair.BuildDays + "일 · 완공 시 100%";
+            TradeLabel(dialog.transform, status, 20, _white, 0.045f, 0.23f, 0.95f, 0.36f, true);
             string failure = facilities.CanStart(kind, date);
             TradeLabel(dialog.transform, project != null ? "공사 중에도 기존 시설은 운영됩니다." : failure ?? "착공비는 즉시 지급하며 공사 시작 후 취소할 수 없습니다.",
                 20, failure == null ? _muted : project != null ? _muted : new Color(0.95f, 0.68f, 0.52f), 0.045f, 0.15f, 0.95f, 0.23f);
             if (kind == FacilityKind.Medical)
                 RuntimeUI.Button(dialog.transform, "부상·재활 관리", _panel2, _white,
-                    new Vector2(0.045f, 0.045f), new Vector2(0.35f, 0.13f), Vector2.zero, Vector2.zero, ShowInjuryCenter);
+                    new Vector2(0.045f, 0.045f), new Vector2(0.27f, 0.13f), Vector2.zero, Vector2.zero, ShowInjuryCenter);
+            string repairProblem = facilities.CanRenovate(kind, date);
+            RuntimeUI.Button(dialog.transform, "개보수", _session.ClubColor, _white,
+                new Vector2(.31f,.045f), new Vector2(.58f,.13f),Vector2.zero,Vector2.zero,
+                () => ConfirmFacilityRenovation(kind)).interactable = repairProblem == null;
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.60f, 0.045f), new Vector2(0.77f, 0.13f), Vector2.zero, Vector2.zero, CloseModal);
             var start = RuntimeUI.Button(dialog.transform, "착공", _session.ClubColor, _white,
@@ -142,10 +151,68 @@ namespace BaseballDynasty
                 "\n공사비는 즉시 지급됩니다.", "착공", () =>
                 {
                     bool success = facilities.TryStart(kind, _session.Calendar.CurrentDate, out FacilityProject project, out string reason);
+                    if (success) AutoSaveReport();
                     ShowFacilities();
                     ShowModal(success ? "착공 완료" : "착공 불가", success ? facilities.Definition(kind).Name + " Lv." + project.TargetLevel +
                         " 공사가 시작되었습니다.\n완공 " + project.Finish.ToString("yyyy.MM.dd") : reason, "확인");
                 });
+        }
+
+        private void ConfirmFacilityRenovation(FacilityKind kind)
+        {
+            var f = _session.Facilities; var date = _session.Calendar.CurrentDate;
+            var q = f.RenovationQuote(kind,date);
+            ShowConfirmModal(f.Definition(kind).Name + " 개보수", "공사비 " + Money2(q.CostEok) +
+                "\n완공 " + date.AddDays(q.BuildDays).ToString("yyyy.MM.dd") + " · 시설 등급 유지 / 상태 100% 회복",
+                "착공", () => {
+                    bool success = f.TryRenovate(kind,_session.Calendar.CurrentDate,out string reason);
+                    if (success) AutoSaveReport();
+                    ShowFacilities();
+                    ShowModal(success ? "개보수 착공" : "착공 불가", success ? "완공일부터 성능이 회복됩니다." : reason,"확인");
+                });
+        }
+
+        private void ShowMaintenancePolicy()
+        {
+            var f = _session.Facilities; var date = _session.Calendar.CurrentDate;
+            var selected = f.MaintenancePolicyAt(date);
+            var dialog = RosterDialog("MaintenancePolicy",.18f,.15f);
+            TradeLabel(dialog.transform,"시설 유지관리 정책",34,_white,.045f,.85f,.955f,.97f,true);
+            TradeLabel(dialog.transform,"설정 이후 날짜부터 유지비와 노후화가 반영됩니다.",22,_muted,.045f,.73f,.955f,.83f);
+            var choices = new[] { FacilityMaintenancePolicy.Economy, FacilityMaintenancePolicy.Standard, FacilityMaintenancePolicy.Enhanced };
+            float normal = _session.Finance.GetFacilityMonthlyExpense(date) / FacilityData.MaintenanceFactor(selected);
+            for (int i=0;i<choices.Length;i++)
+            {
+                var p=choices[i]; float top=.67f-i*.17f;
+                string label=FacilityData.MaintenanceLabel(p)+(p==selected?" (선택)":"")+
+                    "  · 월 "+Money2(normal*FacilityData.MaintenanceFactor(p))+
+                    " / 연간 상태 -"+FacilityData.DeteriorationPerYear(p).ToString("0.#")+"%p";
+                RuntimeUI.Button(dialog.transform,label,p==selected?_session.ClubColor:_panel2,_white,
+                    new Vector2(.045f,top-.13f),new Vector2(.955f,top),Vector2.zero,Vector2.zero,
+                    ()=>{if(f.SetMaintenancePolicy(p,date))AutoSaveReport();ShowFacilities();});
+            }
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.78f,.045f),new Vector2(.955f,.13f),Vector2.zero,Vector2.zero,CloseModal);
+        }
+
+        private void ShowLeagueFacilities()
+        {
+            var f=_session.Facilities;var date=_session.Calendar.CurrentDate;
+            var dialog=RosterDialog("LeagueFacilities",.055f,.095f);
+            TradeLabel(dialog.transform,"리그 구단별 시설 · 등급 / 상태",34,_white,.035f,.88f,.965f,.98f,true);
+            string[] headers={"구단","홈구장","훈련","아카데미","메디컬","스카우팅","전력분석"};
+            float[] bounds={0f,.23f,.36f,.49f,.62f,.74f,.87f,1f};
+            var header=RuntimeUI.Panel(dialog.transform,"Header",_panel2,new Vector2(.035f,.79f),new Vector2(.965f,.86f),Vector2.zero,Vector2.zero);
+            LeagueColumns(header.transform,headers,bounds,true);
+            var content=RuntimeUI.ScrollArea(dialog.transform,"Rows",new Vector2(.035f,.13f),new Vector2(.965f,.78f),Vector2.zero,Vector2.zero,590f);
+            int i=0;
+            foreach(var club in _session.League.Clubs)
+            {
+                var row=LeagueRow(content,i++,club.Id==0);
+                string[] cells=new string[7];cells[0]=club.Name(_session.ClubName);
+                for(int k=0;k<6;k++)cells[k+1]="Lv."+f.LevelAt((FacilityKind)k,date,club.Id)+" / "+f.ConditionAt((FacilityKind)k,date,club.Id).ToString("0")+"%";
+                LeagueColumns(row.transform,cells,bounds);
+            }
+            RuntimeUI.Button(dialog.transform,"닫기",_panel2,_white,new Vector2(.82f,.035f),new Vector2(.965f,.11f),Vector2.zero,Vector2.zero,CloseModal);
         }
 
         private void ShowFacilityHistory()
@@ -166,7 +233,7 @@ namespace BaseballDynasty
             {
                 var project = projects[i];
                 var row = LeagueRow(content, i, project.Active(date), () => ShowFacilityDetail(project.Kind));
-                LeagueColumns(row.transform, new[] { facilities.Definition(project.Kind).Name, project.FromLevel + " → " + project.TargetLevel,
+                LeagueColumns(row.transform, new[] { facilities.Definition(project.Kind).Name, project.FromLevel == project.TargetLevel ? "개보수" : project.FromLevel + " → " + project.TargetLevel,
                     project.Start.ToString("yy.MM.dd"), project.Finish.ToString("yy.MM.dd"), Money2(project.CostEok),
                     project.Complete(date) ? "완공" : (project.Progress(date) * 100f).ToString("0") + "%" }, bounds);
             }

@@ -275,6 +275,8 @@ namespace BaseballDynasty
                 var members = RosterManagement.Players(club.Roster).Where(p => Member(p,date)).Distinct().ToList();
                 return (Club: club, Members: members, Set: new HashSet<PlayerData>(members));
             }).ToList();
+            var pendingFA = FAMarket.IsOpen(date) && s.FreeAgents != null
+                ? new HashSet<PlayerData>(s.FreeAgents.Candidates.Select(c => c.Player)) : new HashSet<PlayerData>();
             foreach (var snapshot in snapshots)
             {
                 var club = snapshot.Club;
@@ -283,13 +285,20 @@ namespace BaseballDynasty
                 var departed = c.Members.Where(p => !snapshot.Set.Contains(p)).ToList();
                 foreach (var p in departed)
                 {
+                    // Free-agency declaration is not yet a departure. The FA
+                    // contract/market deadline settles the actual fan reaction.
+                    if (pendingFA.Contains(p)) continue;
                     int level = FranchiseLevel(p,date);
                     if (level > 0 && !p.Retired)
                     {
                         s.Business?.FranchiseDeparture(club.Id,date,level);
                         Record(s,date,club.Id,p,"프랜차이즈 스타 이탈",p.Name + " · 팬층 이탈 및 충성도 하락");
                     }
-                    else if (level > 0) Record(s,date,club.Id,p,"프랜차이즈 은퇴",p.Name + " · 팬들의 감사");
+                    else if (level > 0)
+                    {
+                        s.Business?.RecordFranchiseHonor(club.Id,date,p.Name + " 프랜차이즈 은퇴",level == 2 ? 2f : 1f);
+                        Record(s,date,club.Id,p,"프랜차이즈 은퇴",p.Name + " · 팬들의 감사");
+                    }
                     if (p.ClubIdentity != null && p.ClubIdentity.ClubId == club.Id) p.ClubIdentity.ClubId = -1;
                 }
             }

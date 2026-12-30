@@ -182,7 +182,7 @@ namespace BaseballDynasty
         public UniformSet Uniforms; // null = current club defaults
         public int FanCount => Business.Own.FanCount;
         public int Popularity => (int)Math.Round(Business.Own.Popularity);
-        public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.TotalInvestedEok * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
+        public float ClubValueEok => Math.Max(100f, 520f + (Finance.CashEok - 320f) * 0.65f + Facilities.CurrentAssetValueEok(Calendar.CurrentDate) * 0.75f + (FanCount - 128000) / 650f + (Popularity - 52) * 2.5f);
         public string SeasonGoal = "중위권 경쟁";
 
         public GameSession() : this(0) { }
@@ -2606,7 +2606,7 @@ namespace BaseballDynasty
             }
 
             if (completedFacilities.Count > 0)
-                financeSummary += "\n\n시설 완공: " + string.Join(", ", completedFacilities.Select(project => _session.Facilities.Definition(project.Kind).Name + " Lv." + project.TargetLevel));
+                financeSummary += "\n\n시설 완공: " + string.Join(", ", completedFacilities.Select(project => _session.Facilities.Definition(project.Kind).Name + (project.FromLevel == project.TargetLevel ? " 개보수" : " Lv." + project.TargetLevel)));
 
             var expiredSponsors = _session.Business.Contracts.Where(c => c.End > previousDate && c.End <= milestone.Date).ToList();
             if (expiredSponsors.Count > 0)

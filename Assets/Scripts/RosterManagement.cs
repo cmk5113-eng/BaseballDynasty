@@ -250,15 +250,20 @@ namespace BaseballDynasty
                     if (delta > 0) improved++;
                     if (delta < 0) declined++;
                 }
-                foreach (var club in _trade.Clubs)
+                for (int rivalIndex = 0; rivalIndex < _trade.Clubs.Count; rivalIndex++)
                 {
+                    var club = _trade.Clubs[rivalIndex];
+                    int clubId = rivalIndex + 1;
                     var policy = club.Strategy == "리빌딩" ? DevelopmentPolicy.Youth : DevelopmentPolicy.Balanced;
                     foreach (var p in Players(club.Roster))
                         if (p.DraftEntrySeason <= cursor.Year && p.ContractYears > 0)
                         {
                             int healthyDays = MilitaryRules.TrainingDays(p, cursor, end, Injuries?.HealthyDays(p, cursor, end) ?? (end - cursor).Days);
-                            Train(p, club.Roster.FirstTeam.Contains(p), policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive,
-                                (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f) * TeamCulture.TrainingFactor(club.Roster,p,cursor,end,Injuries), calendarMonths: (end - cursor).Days / 30.4375f,
+                            bool first = club.Roster.FirstTeam.Contains(p);
+                            Train(p, first, policy, club.Negotiation, 65, healthyDays / 30.4375f, competitive,
+                                (_finance.Facilities?.DevelopmentMultiplier(p, first, cursor, clubId) ?? 1f) *
+                                (Futures?.DevelopmentMultiplier(p, cursor, end) ?? 1f) * TeamCulture.TrainingFactor(club.Roster,p,cursor,end,Injuries),
+                                recoveryBonus: _finance.Facilities?.RecoveryBonus(cursor, clubId) ?? 0f, calendarMonths: (end - cursor).Days / 30.4375f,
                                 injuryBurden: PlayerAging.Burden(p, Injuries, cursor));
                             if (MilitaryRules.IsServing(p, end)) p.LatestTrainingReport = p.MilitarySangmu ? "상무 복무 · 별도 육성" : "군 복무 중";
                             else if (Injuries != null && Injuries.IsUnavailable(p, end)) p.LatestTrainingReport = "치료·재활 중";

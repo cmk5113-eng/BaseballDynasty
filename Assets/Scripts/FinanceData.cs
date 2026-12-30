@@ -465,7 +465,7 @@ namespace BaseballDynasty
             if(Facilities!=null)
             {
                 foreach(var p in Facilities.Projects.Where(p=>InPeriod(p.Start)))
-                    FinancePeriodBreakdown.Add(result.DirectExpense,Facilities.Definition(p.Kind).Name+" 공사",p.CostEok);
+                    FinancePeriodBreakdown.Add(result.DirectExpense,Facilities.Definition(p.Kind).Name+(p.FromLevel == p.TargetLevel ? " 개보수" : " 증축"),p.CostEok);
                 foreach(var p in Facilities.Venues.Where(p=>InPeriod(p.Start)))
                     FinancePeriodBreakdown.Add(result.DirectExpense,"신구장 착공",p.CostEok);
             }
