@@ -212,8 +212,11 @@ namespace BaseballDynasty
 #endif
                 bool success = GameSaveStore.TrySave(slot, _session, out error);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                Debug.Log("[Save] slot " + slot + " preparation " + prepareMs + " ms, file/graph " +
-                    (clock.ElapsedMilliseconds - prepareMs) + " ms, success=" + success);
+                var io = GameSaveStore.LastSaveTiming;
+                Debug.Log("[Save] slot " + slot + " preparation " + prepareMs + " ms, total store " +
+                    (clock.ElapsedMilliseconds - prepareMs) + " ms, graph/codec " + (io?.GraphMs??0).ToString("0") +
+                    " ms, hash " + (io?.HashMs??0).ToString("0") + " ms, backup validation " + (io?.RepairMs??0).ToString("0") +
+                    " ms, disk commit " + (io?.CommitMs??0).ToString("0") + " ms, success=" + success);
 #endif
                 if (success && slot == 0)
                 {
@@ -331,6 +334,11 @@ namespace BaseballDynasty
                 else ShowModal("불러오기 실패", error + "\n현재 진행은 변경되지 않았습니다.", "확인");
                 return;
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var io = GameSaveStore.LastLoadTiming;
+            Debug.Log("[Load] slot " + slot + " hash " + (io?.HashMs??0).ToString("0") + " ms, graph/codec " +
+                (io?.GraphMs??0).ToString("0") + " ms, validation/migration " + (io?.MigrationMs??0).ToString("0") + " ms");
+#endif
             // 모든 검사 후에만 기존 세션을 교체한다.
             _session = loaded;
             ResetSessionNavigation();

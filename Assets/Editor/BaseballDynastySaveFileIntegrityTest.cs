@@ -22,6 +22,13 @@ public static class BaseballDynastySaveFileIntegrityTest
             var batch = new RecruitmentSaveBatch();
             string autosave = Path.Combine(directory, "auto.bdsv");
             var beforeBatch = File.ReadAllBytes(autosave);
+            // The new streamed container is readable by the original in-memory
+            // decoder, and a legacy in-memory v54 container is readable by the
+            // streamed loader. Preserve the outer header and digest layout.
+            Check(GameSaveStore.DecodeReflectionForTest(ReadPayload(autosave)).ClubName=="Autosave A","Streamed slot / reflection decode");
+            WriteV54Slot(Path.Combine(directory,"slot3.bdsv"),s);
+            Check(GameSaveStore.TryLoadForTest(directory,3,false,out var old,out string oldError)&&
+                old.ClubName=="Autosave A"&&old.Calendar.CurrentDate==s.Calendar.CurrentDate,"Legacy v54 slot stream decode: "+oldError);
             int previousPicks = s.Draft.PicksMade;
             s.Draft.Start(DraftMarket.EventDate(s.Draft.ClassYear - 1));
             for (int i = 0; i < 2; i++)
@@ -109,6 +116,41 @@ public static class BaseballDynastySaveFileIntegrityTest
             Debug.Log("Baseball Dynasty save file integrity and backup recovery passed.");
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    private static byte[] ReadPayload(string path)
+    {
+        using var stream=File.OpenRead(path);
+        using var reader=new BinaryReader(stream);
+        reader.ReadUInt32();reader.ReadInt32();
+        for(int i=0;i<3;i++)
+        {
+            int length=reader.ReadInt32();
+            if(length>=0)stream.Seek(length,SeekOrigin.Current);
+        }
+        reader.ReadInt64();reader.ReadInt64();reader.ReadSingle();
+        int bytes=reader.ReadInt32();reader.ReadBytes(32);
+        var payload=reader.ReadBytes(bytes);
+        Check(payload.Length==bytes&&stream.Position==stream.Length,"Streamed container length");
+        return payload;
+    }
+
+    private static void WriteV54Slot(string path,GameSession session)
+    {
+        byte[] payload=GameSaveStore.EncodeV54ForTest(session);
+        byte[] digest;
+        using(var sha=System.Security.Cryptography.SHA256.Create())digest=sha.ComputeHash(payload);
+        using var stream=File.Create(path);
+        using var writer=new BinaryWriter(stream);
+        writer.Write(0x42534431u);writer.Write(54);
+        void Text(string v)
+        {
+            if(v==null){writer.Write(-1);return;}
+            var bytes=System.Text.Encoding.UTF8.GetBytes(v);writer.Write(bytes.Length);writer.Write(bytes);
+        }
+        Text(session.ClubName);Text(session.OwnerName);Text(session.Difficulty);
+        writer.Write(session.Calendar.CurrentDate.ToBinary());writer.Write(DateTime.UtcNow.ToBinary());writer.Write(session.Finance.CashEok);
+        writer.Write(payload.Length);writer.Write(digest);writer.Write(payload);
     }
 
     private static void Check(bool value, string message)

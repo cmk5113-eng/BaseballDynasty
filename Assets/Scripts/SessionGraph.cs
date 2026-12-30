@@ -221,7 +221,7 @@ namespace BaseballDynasty
         }
         private static Type Concrete(Type type)
         {
-            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>))
+            if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>))
                 return typeof(List<>).MakeGenericType(type.GetGenericArguments());
             return type;
         }
@@ -230,9 +230,12 @@ namespace BaseballDynasty
             type.Assembly == typeof(GameSession).Assembly && type.Namespace == typeof(GameSession).Namespace &&
             type.IsClass && !type.IsAbstract && !typeof(UnityEngine.Object).IsAssignableFrom(type) && !typeof(Delegate).IsAssignableFrom(type);
         private static bool IsTuple(Type type) => Generic(type, typeof(ValueTuple<,,>)) || Generic(type, typeof(ValueTuple<,>));
+        private static readonly HashSet<Type> ValidatedModels = new();
         private static void NeedModel(Type type)
         {
+            if (ValidatedModels.Contains(type)) return;
             if (!IsModel(type)) throw new InvalidDataException("지원하지 않는 구단 데이터 유형: " + type.FullName);
+            ValidatedModels.Add(type);
         }
         private static int Count(BinaryReader reader)
         {
@@ -259,20 +262,156 @@ namespace BaseballDynasty
             graph.Value(typeof(GameSession), session, 0);
             LastWriteStats = graph.Stats;
         }
-        public static GameSession Read(BinaryReader reader, int version) => (GameSession)new GraphReader(reader, version).Value(typeof(GameSession), 0);
+        public static GameSession Read(BinaryReader reader, int version, bool directFields = true) => (GameSession)new GraphReader(reader, version, directFields).Value(typeof(GameSession), 0);
+
+#if UNITY_EDITOR
+        internal static bool FastLayoutsMatchForTest(int version)
+        {
+            var f = new FastLayouts(version,true);
+            return f.UseGameEnvironment && f.UseMatchBusinessRecord && f.UseSeasonPlayerRecord && f.UseClubSeasonSplit && f.UseBallGame && f.UsePlayerAppearance && f.UseCareerPayYear && f.UsePlayerTitleRecord && f.UseNewsArticle && f.UsePlayerData;
+        }
+#endif
+
+        private sealed class FastLayouts
+        {
+            public readonly bool UseGameEnvironment;
+            public readonly bool UseMatchBusinessRecord;
+            public readonly bool UseSeasonPlayerRecord;
+            public readonly bool UseClubSeasonSplit;
+            public readonly bool UseBallGame;
+            public readonly bool UsePlayerAppearance;
+            public readonly bool UseCareerPayYear;
+            public readonly bool UsePlayerTitleRecord;
+            public readonly bool UseNewsArticle;
+            public readonly bool UsePlayerData;
+            public FastLayouts(int version, bool enabled)
+            {
+                if (!enabled || version < 55) return;
+                UseGameEnvironment = Matches(typeof(GameEnvironment), version,
+                    ("City", typeof(string)), ("Dome", typeof(bool)), ("EffectiveDoubles", typeof(float)),
+                    ("EffectiveHR", typeof(float)), ("EffectiveHits", typeof(float)), ("EffectiveRuns", typeof(float)),
+                    ("EffectiveTriples", typeof(float)), ("FatigueFactor", typeof(float)), ("ParkDoubles", typeof(float)),
+                    ("ParkHR", typeof(float)), ("ParkHits", typeof(float)), ("ParkName", typeof(string)),
+                    ("ParkRuns", typeof(float)), ("ParkTriples", typeof(float)), ("RainChance", typeof(float)),
+                    ("Region", typeof(WeatherRegion)), ("TemperatureC", typeof(float)), ("WalkFactor", typeof(float)),
+                    ("Weather", typeof(GameWeather)), ("WindMps", typeof(float)), ("WindOutMps", typeof(float)));
+                UseMatchBusinessRecord = Matches(typeof(MatchBusinessRecord), version,
+                    ("Attendance", typeof(int)), ("AverageTicketWon", typeof(int)), ("AwayExpenseEok", typeof(float)),
+                    ("Capacity", typeof(int)), ("MatchdayExpenseEok", typeof(float)), ("MerchandiseRevenueEok", typeof(float)),
+                    ("SponsorBonusEok", typeof(float)), ("TicketRevenueEok", typeof(float)), ("VenueFoodEok", typeof(float)),
+                    ("VenuePremiumEok", typeof(float)), ("VenueServiceExpenseEok", typeof(float)), ("VenueShopEok", typeof(float)),
+                    ("VenueSkyboxEok", typeof(float)));
+                UseSeasonPlayerRecord = Matches(typeof(SeasonPlayerRecord), version,
+                    ("Batting", typeof(BattingLine)), ("BattingGames", typeof(int)), ("ClubSplits", typeof(Dictionary<int,ClubSeasonSplit>)),
+                    ("DhPA", typeof(int)), ("FieldingByPosition", typeof(Dictionary<string,FieldingLine>)), ("FirstAge", typeof(int)),
+                    ("FirstServiceSeasons", typeof(int)), ("LastClubId", typeof(int)), ("Pitching", typeof(PitchingLine)),
+                    ("PitchingGames", typeof(int)), ("Player", typeof(PlayerData)), ("PositionOuts", typeof(Dictionary<string,int>)));
+                UseClubSeasonSplit = Matches(typeof(ClubSeasonSplit), version,
+                    ("Batting", typeof(BattingLine)), ("BattingGames", typeof(int)), ("ClubId", typeof(int)),
+                    ("LastGameDate", typeof(DateTime)), ("LastJerseyNumber", typeof(int)), ("Pitching", typeof(PitchingLine)),
+                    ("PitchingGames", typeof(int)));
+                UseBallGame = Matches(typeof(BallGame), version,
+                    ("Away", typeof(LeagueClub)), ("_awayBatters", typeof(List<BattingLine>)), ("_awayInnings", typeof(List<int>)),
+                    ("_awayPitchers", typeof(List<PitchingLine>)), ("AwayRuns", typeof(int)), ("Business", typeof(MatchBusinessRecord)),
+                    ("Date", typeof(DateTime)), ("Environment", typeof(GameEnvironment)), ("Forfeit", typeof(bool)),
+                    ("Home", typeof(LeagueClub)), ("_homeBatters", typeof(List<BattingLine>)), ("_homeInnings", typeof(List<int>)),
+                    ("_homePitchers", typeof(List<PitchingLine>)), ("HomeRuns", typeof(int)), ("Injuries", typeof(List<InjuryEpisode>)),
+                    ("IsFutures", typeof(bool)), ("Played", typeof(bool)), ("PopularitySettled", typeof(bool)),
+                    ("PostseasonStage", typeof(int)), ("_tacticalReport", typeof(ManagerGameReport)), ("_archiveBytes", typeof(byte[])),
+                    ("_archiveReferences", typeof(HistoricalGameReferences)));
+                UsePlayerAppearance = Matches(typeof(PlayerAppearance), version,
+                    ("Beard", typeof(int)), ("Brows", typeof(int)), ("Build", typeof(int)),
+                    ("EyeColor", typeof(int)), ("Eyes", typeof(int)), ("Face", typeof(int)),
+                    ("Hair", typeof(int)), ("HairColor", typeof(int)), ("Mouth", typeof(int)),
+                    ("Nose", typeof(int)), ("Seed", typeof(int)), ("Skin", typeof(int)));
+                UseCareerPayYear = Matches(typeof(CareerPayYear), version,
+                    ("AnnualSalaryEok", typeof(float)), ("PaidMonthMask", typeof(int)), ("PaidSalaryEok", typeof(float)),
+                    ("Year", typeof(int)));
+                UsePlayerTitleRecord = Matches(typeof(PlayerTitleRecord), version,
+                    ("ClubId", typeof(int)), ("Date", typeof(DateTime)), ("Id", typeof(string)),
+                    ("Name", typeof(string)), ("Priority", typeof(int)), ("Reason", typeof(string)));
+                UseNewsArticle = Matches(typeof(NewsArticle), version,
+                    ("Body", typeof(string)), ("Category", typeof(NewsCategory)), ("ClubId", typeof(int)),
+                    ("Date", typeof(DateTime)), ("DecisionId", typeof(int)), ("Game", typeof(BallGame)),
+                    ("Headline", typeof(string)), ("Id", typeof(int)), ("Internal", typeof(bool)),
+                    ("JoiningAppearance", typeof(AppearanceSnapshot)), ("JoiningUniform", typeof(UniformSnapshot)), ("OwnRelated", typeof(bool)),
+                    ("Player", typeof(PlayerData)), ("Read", typeof(bool)), ("Source", typeof(string)));
+                UsePlayerData = Matches(typeof(PlayerData), version,
+                    ("Adaptability", typeof(int)), ("Age", typeof(int)), ("Ambition", typeof(PlayerAmbitionState)),
+                    ("AnnualSigningBonusEok", typeof(float)), ("Appearance", typeof(PlayerAppearance)), ("Athleticism", typeof(int)),
+                    ("BatSide", typeof(string)), ("CapRegistrationSeasons", typeof(Dictionary<int,List<int>>)), ("CareerFADeals", typeof(List<CareerFADeal>)),
+                    ("CareerPayYears", typeof(List<CareerPayYear>)), ("ClubIdentity", typeof(PlayerClubIdentity)), ("Clutch", typeof(int)),
+                    ("Consistency", typeof(int)), ("Contact", typeof(int)), ("ContractDetails", typeof(PlayerContractDetails)),
+                    ("ContractYears", typeof(int)), ("Control", typeof(int)), ("Discipline", typeof(int)),
+                    ("DraftEntrySeason", typeof(int)), ("DraftOverall", typeof(int)), ("DraftRound", typeof(int)),
+                    ("DraftSigningBonusEok", typeof(float)), ("Durability", typeof(int)), ("FAAnnualOptionEok", typeof(float)),
+                    ("FACompensationReserved", typeof(bool)), ("FAContractsSigned", typeof(int)), ("FAProtectionExemptSeason", typeof(int)),
+                    ("FARankingSalaryHistory", typeof(List<float>)), ("FieldingTrainingPosition", typeof(string)), ("FieldingTrainingProgress", typeof(Dictionary<string,float>)),
+                    ("FirstFAGrade", typeof(string)), ("ForeignAsianRenewalLimitUsd", typeof(int)), ("ForeignContractTotalUsd", typeof(int)),
+                    ("ForeignRenewals", typeof(int)), ("Growth", typeof(int)), ("IsAsianQuota", typeof(bool)),
+                    ("IsCollegeGraduate", typeof(bool)), ("IsForeignPlayer", typeof(bool)), ("JerseyNumber", typeof(int)),
+                    ("LastRosterMovement", typeof(string)), ("LastSeasonRegistrationDays", typeof(int)), ("LatestTrainingReport", typeof(string)),
+                    ("LegacyDraftClassYear", typeof(int)), ("LegacyFather", typeof(PlayerData)), ("LegacyFatherAchievement", typeof(string)),
+                    ("LegacySon", typeof(PlayerData)), ("Life", typeof(PlayerLifeData)), ("Mental", typeof(int)),
+                    ("MilitaryDeferrals", typeof(int)), ("MilitaryNoticeDate", typeof(DateTime)), ("MilitaryReturn", typeof(DateTime)),
+                    ("MilitarySangmu", typeof(bool)), ("MilitaryStart", typeof(DateTime)), ("MilitaryState", typeof(MilitaryDuty)),
+                    ("Name", typeof(string)), ("NationalFAPoints", typeof(int)), ("Nationality", typeof(string)),
+                    ("OverTenWar", typeof(bool)), ("PitchSkills", typeof(List<string>)), ("Popularity", typeof(PlayerPopularityData)),
+                    ("PositionSkills", typeof(List<string>)), ("PostingNegotiation", typeof(bool)), ("PostingServiceSeasons", typeof(int)),
+                    ("PotentialOverall", typeof(int)), ("Power", typeof(int)), ("PrimaryPosition", typeof(string)),
+                    ("PriorSeasonSalaryEok", typeof(float)), ("Professionalism", typeof(int)), ("Psychology", typeof(PlayerPsychology)),
+                    ("Recovery", typeof(int)), ("RegistrationDays", typeof(int)), ("RegistrationSeason", typeof(int)),
+                    ("RenewalPendingSeason", typeof(int)), ("Retired", typeof(bool)), ("SalaryEffectiveSeason", typeof(int)),
+                    ("SalaryEok", typeof(float)), ("ServiceCarryDays", typeof(int)), ("ServiceSeasons", typeof(int)),
+                    ("SkillTrainingProgress", typeof(float[])), ("SpecialSkillGrades", typeof(ulong)), ("SpecialSkills", typeof(PlayerSpecialSkill)),
+                    ("Stamina", typeof(int)), ("Stuff", typeof(int)), ("Teamwork", typeof(int)),
+                    ("ThrowHand", typeof(string)), ("Titles", typeof(List<PlayerTitleRecord>)), ("TradeBlockedUntil", typeof(DateTime)),
+                    ("TrainingFatigue", typeof(float)), ("TrainingFocus", typeof(int)), ("Type", typeof(PlayerType)),
+                    ("Velocity", typeof(int)));
+            }
+            private static bool Matches(Type type, int version, params (string Name, Type Type)[] expected)
+            {
+                var fields = Fields(type, version);
+                if (fields.Length != expected.Length) return false;
+                for (int i = 0; i < fields.Length; i++)
+                    if (fields[i].Name != expected[i].Name || fields[i].FieldType != expected[i].Type) return false;
+                return true;
+            }
+        }
 
         private sealed class GraphWriter
         {
             private readonly BinaryWriter _writer;
+            private byte[] _textBuffer = new byte[512];
+            private readonly Dictionary<string,byte[]> _shortTexts = new(StringComparer.Ordinal);
+            private void Text(string value)
+            {
+                if (value == null) { _writer.Write(-1); return; }
+                if (value.Length <= 256 && _shortTexts.TryGetValue(value, out var cached))
+                { _writer.Write(cached.Length); _writer.Write(cached); return; }
+                int length = Utf8.GetByteCount(value);
+                if (length > MaxTextBytes) throw new InvalidDataException("텍스트 데이터가 너무 큽니다.");
+                if (length <= 256 && _shortTexts.Count < 2048)
+                {
+                    cached = Utf8.GetBytes(value);
+                    _shortTexts.Add(value,cached);
+                    _writer.Write(length); _writer.Write(cached); return;
+                }
+                if (_textBuffer.Length < length) _textBuffer = new byte[Math.Min(MaxTextBytes,Math.Max(length,_textBuffer.Length*2))];
+                Utf8.GetBytes(value,0,value.Length,_textBuffer,0);
+                _writer.Write(length); _writer.Write(_textBuffer,0,length);
+            }
             private readonly Dictionary<object, int> _objects = new(new ReferenceComparer());
             private int _visits;
             private long _blobBytes;
             private readonly int _version, _objectLimit, _valueLimit;
             private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
+            private readonly FastLayouts _fast;
             public (int Objects, int Values, long BlobBytes) Stats => (_objects.Count, _visits, _blobBytes);
             public GraphWriter(BinaryWriter writer, int version, bool directFields)
             {
                 _writer = writer; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
+                _fast = new FastLayouts(version, directFields);
                 // Verify name, type and ordinal serialization order once per save.
                 // A legacy or changed schema automatically uses the reflection writer.
                 _directBattingLine = directFields && ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
@@ -294,10 +433,10 @@ namespace BaseballDynasty
                 if (declared == typeof(int)) { _writer.Write((int)value); return; }
                 if (declared == typeof(float)) { _writer.Write((float)value); return; }
                 if (declared == typeof(bool)) { _writer.Write((bool)value); return; }
-                if (declared == typeof(string)) { WriteText(_writer, (string)value); return; }
+                if (declared == typeof(string)) { Text((string)value); return; }
                 if (declared == typeof(DateTime)) { _writer.Write(((DateTime)value).ToBinary()); return; }
                 if (declared == typeof(long)) { _writer.Write((long)value); return; }
-                Type nullable = Nullable.GetUnderlyingType(declared);
+                Type nullable = declared.IsValueType ? Nullable.GetUnderlyingType(declared) : null;
                 if (nullable != null)
                 {
                     _writer.Write(value != null);
@@ -305,7 +444,7 @@ namespace BaseballDynasty
                     return;
                 }
                 Type type = Concrete(declared);
-                if (type == typeof(string)) { WriteText(_writer, (string)value); return; }
+                if (type == typeof(string)) { Text((string)value); return; }
                 if (type.IsValueType) { Scalar(type, value, depth); return; }
                 if (value == null) { _writer.Write(0); return; }
                 if (value.GetType() != type) throw new InvalidDataException("지원하지 않는 실제 데이터 유형: " + value.GetType().FullName);
@@ -313,6 +452,10 @@ namespace BaseballDynasty
                 if (_objects.Count >= _objectLimit) throw new InvalidDataException("저장 객체 제한을 초과했습니다. (" + _objects.Count + "/" + _objectLimit + ")");
                 id = _objects.Count + 1; _objects.Add(value, id);
                 _writer.Write(-id);
+                if (!type.IsArray && !type.IsGenericType)
+                {
+                    NeedModel(type); ObjectFields(type,value,depth); return;
+                }
                 if (type.IsArray)
                 {
                     var array = (Array)value;
@@ -363,7 +506,270 @@ namespace BaseballDynasty
                 if (_directBattingLine && type == typeof(BattingLine)) { WriteBattingLine((BattingLine)value, depth + 1); return; }
                 if (_directPitchingLine && type == typeof(PitchingLine)) { WritePitchingLine((PitchingLine)value, depth + 1); return; }
                 if (_directFieldingLine && type == typeof(FieldingLine)) { WriteFieldingLine((FieldingLine)value, depth + 1); return; }
+                if (_fast.UseGameEnvironment && type == typeof(GameEnvironment)) { WriteGameEnvironment((GameEnvironment)value, depth + 1); return; }
+                if (_fast.UseMatchBusinessRecord && type == typeof(MatchBusinessRecord)) { WriteMatchBusinessRecord((MatchBusinessRecord)value, depth + 1); return; }
+                if (_fast.UseSeasonPlayerRecord && type == typeof(SeasonPlayerRecord)) { WriteSeasonPlayerRecord((SeasonPlayerRecord)value, depth + 1); return; }
+                if (_fast.UseClubSeasonSplit && type == typeof(ClubSeasonSplit)) { WriteClubSeasonSplit((ClubSeasonSplit)value, depth + 1); return; }
+                if (_fast.UseBallGame && type == typeof(BallGame)) { WriteBallGame((BallGame)value, depth + 1); return; }
+                if (_fast.UsePlayerAppearance && type == typeof(PlayerAppearance)) { WritePlayerAppearance((PlayerAppearance)value, depth + 1); return; }
+                if (_fast.UseCareerPayYear && type == typeof(CareerPayYear)) { WriteCareerPayYear((CareerPayYear)value, depth + 1); return; }
+                if (_fast.UsePlayerTitleRecord && type == typeof(PlayerTitleRecord)) { WritePlayerTitleRecord((PlayerTitleRecord)value, depth + 1); return; }
+                if (_fast.UseNewsArticle && type == typeof(NewsArticle)) { WriteNewsArticle((NewsArticle)value, depth + 1); return; }
+                if (_fast.UsePlayerData && type == typeof(PlayerData)) { WritePlayerData((PlayerData)value, depth + 1); return; }
                 foreach (var field in Fields(type, _version)) Value(field.FieldType, SavedFieldValue(type, field, value, _version), depth + 1);
+            }
+
+            private void WriteGameEnvironment(GameEnvironment value, int depth)
+            {
+                CountDirectFields(19, depth);
+                Text(value.City);
+                _writer.Write(value.Dome);
+                _writer.Write(value.EffectiveDoubles);
+                _writer.Write(value.EffectiveHR);
+                _writer.Write(value.EffectiveHits);
+                _writer.Write(value.EffectiveRuns);
+                _writer.Write(value.EffectiveTriples);
+                _writer.Write(value.FatigueFactor);
+                _writer.Write(value.ParkDoubles);
+                _writer.Write(value.ParkHR);
+                _writer.Write(value.ParkHits);
+                Text(value.ParkName);
+                _writer.Write(value.ParkRuns);
+                _writer.Write(value.ParkTriples);
+                _writer.Write(value.RainChance);
+                Value(typeof(WeatherRegion), value.Region, depth);
+                _writer.Write(value.TemperatureC);
+                _writer.Write(value.WalkFactor);
+                Value(typeof(GameWeather), value.Weather, depth);
+                _writer.Write(value.WindMps);
+                _writer.Write(value.WindOutMps);
+            }
+
+            private void WriteMatchBusinessRecord(MatchBusinessRecord value, int depth)
+            {
+                CountDirectFields(13, depth);
+                _writer.Write(value.Attendance);
+                _writer.Write(value.AverageTicketWon);
+                _writer.Write(value.AwayExpenseEok);
+                _writer.Write(value.Capacity);
+                _writer.Write(value.MatchdayExpenseEok);
+                _writer.Write(value.MerchandiseRevenueEok);
+                _writer.Write(value.SponsorBonusEok);
+                _writer.Write(value.TicketRevenueEok);
+                _writer.Write(value.VenueFoodEok);
+                _writer.Write(value.VenuePremiumEok);
+                _writer.Write(value.VenueServiceExpenseEok);
+                _writer.Write(value.VenueShopEok);
+                _writer.Write(value.VenueSkyboxEok);
+            }
+
+            private void WriteSeasonPlayerRecord(SeasonPlayerRecord value, int depth)
+            {
+                CountDirectFields(6, depth);
+                Value(typeof(BattingLine), value.Batting, depth);
+                _writer.Write(value.BattingGames);
+                Value(typeof(Dictionary<int,ClubSeasonSplit>), value.ClubSplits, depth);
+                _writer.Write(value.DhPA);
+                Value(typeof(Dictionary<string,FieldingLine>), value.FieldingByPosition, depth);
+                _writer.Write(value.FirstAge);
+                _writer.Write(value.FirstServiceSeasons);
+                _writer.Write(value.LastClubId);
+                Value(typeof(PitchingLine), value.Pitching, depth);
+                _writer.Write(value.PitchingGames);
+                Value(typeof(PlayerData), value.Player, depth);
+                Value(typeof(Dictionary<string,int>), value.PositionOuts, depth);
+            }
+
+            private void WriteClubSeasonSplit(ClubSeasonSplit value, int depth)
+            {
+                CountDirectFields(5, depth);
+                Value(typeof(BattingLine), value.Batting, depth);
+                _writer.Write(value.BattingGames);
+                _writer.Write(value.ClubId);
+                _writer.Write(value.LastGameDate.ToBinary());
+                _writer.Write(value.LastJerseyNumber);
+                Value(typeof(PitchingLine), value.Pitching, depth);
+                _writer.Write(value.PitchingGames);
+            }
+
+            private void WriteBallGame(BallGame value, int depth)
+            {
+                CountDirectFields(8, depth);
+                Value(typeof(LeagueClub), value.Away, depth);
+                Value(typeof(List<BattingLine>), value._awayBatters, depth);
+                Value(typeof(List<int>), value._awayInnings, depth);
+                Value(typeof(List<PitchingLine>), value._awayPitchers, depth);
+                _writer.Write(value.AwayRuns);
+                Value(typeof(MatchBusinessRecord), value.Business, depth);
+                _writer.Write(value.Date.ToBinary());
+                Value(typeof(GameEnvironment), value.Environment, depth);
+                _writer.Write(value.Forfeit);
+                Value(typeof(LeagueClub), value.Home, depth);
+                Value(typeof(List<BattingLine>), value._homeBatters, depth);
+                Value(typeof(List<int>), value._homeInnings, depth);
+                Value(typeof(List<PitchingLine>), value._homePitchers, depth);
+                _writer.Write(value.HomeRuns);
+                Value(typeof(List<InjuryEpisode>), value.Injuries, depth);
+                _writer.Write(value.IsFutures);
+                _writer.Write(value.Played);
+                _writer.Write(value.PopularitySettled);
+                _writer.Write(value.PostseasonStage);
+                Value(typeof(ManagerGameReport), value._tacticalReport, depth);
+                Value(typeof(byte[]), value._archiveBytes, depth);
+                Value(typeof(HistoricalGameReferences), value._archiveReferences, depth);
+            }
+
+            private void WritePlayerAppearance(PlayerAppearance value, int depth)
+            {
+                CountDirectFields(12, depth);
+                _writer.Write(value.Beard);
+                _writer.Write(value.Brows);
+                _writer.Write(value.Build);
+                _writer.Write(value.EyeColor);
+                _writer.Write(value.Eyes);
+                _writer.Write(value.Face);
+                _writer.Write(value.Hair);
+                _writer.Write(value.HairColor);
+                _writer.Write(value.Mouth);
+                _writer.Write(value.Nose);
+                _writer.Write(value.Seed);
+                _writer.Write(value.Skin);
+            }
+
+            private void WriteCareerPayYear(CareerPayYear value, int depth)
+            {
+                CountDirectFields(4, depth);
+                _writer.Write(value.AnnualSalaryEok);
+                _writer.Write(value.PaidMonthMask);
+                _writer.Write(value.PaidSalaryEok);
+                _writer.Write(value.Year);
+            }
+
+            private void WritePlayerTitleRecord(PlayerTitleRecord value, int depth)
+            {
+                CountDirectFields(6, depth);
+                _writer.Write(value.ClubId);
+                _writer.Write(value.Date.ToBinary());
+                Text(value.Id);
+                Text(value.Name);
+                _writer.Write(value.Priority);
+                Text(value.Reason);
+            }
+
+            private void WriteNewsArticle(NewsArticle value, int depth)
+            {
+                CountDirectFields(10, depth);
+                Text(value.Body);
+                Value(typeof(NewsCategory), value.Category, depth);
+                _writer.Write(value.ClubId);
+                _writer.Write(value.Date.ToBinary());
+                _writer.Write(value.DecisionId);
+                Value(typeof(BallGame), value.Game, depth);
+                Text(value.Headline);
+                _writer.Write(value.Id);
+                _writer.Write(value.Internal);
+                Value(typeof(AppearanceSnapshot), value.JoiningAppearance, depth);
+                Value(typeof(UniformSnapshot), value.JoiningUniform, depth);
+                _writer.Write(value.OwnRelated);
+                Value(typeof(PlayerData), value.Player, depth);
+                _writer.Write(value.Read);
+                Text(value.Source);
+            }
+
+            private void WritePlayerData(PlayerData value, int depth)
+            {
+                CountDirectFields(70, depth);
+                _writer.Write(value.Adaptability);
+                _writer.Write(value.Age);
+                Value(typeof(PlayerAmbitionState), value.Ambition, depth);
+                _writer.Write(value.AnnualSigningBonusEok);
+                Value(typeof(PlayerAppearance), value.Appearance, depth);
+                _writer.Write(value.Athleticism);
+                Text(value.BatSide);
+                Value(typeof(Dictionary<int,List<int>>), value.CapRegistrationSeasons, depth);
+                Value(typeof(List<CareerFADeal>), value.CareerFADeals, depth);
+                Value(typeof(List<CareerPayYear>), value.CareerPayYears, depth);
+                Value(typeof(PlayerClubIdentity), value.ClubIdentity, depth);
+                _writer.Write(value.Clutch);
+                _writer.Write(value.Consistency);
+                _writer.Write(value.Contact);
+                Value(typeof(PlayerContractDetails), value.ContractDetails, depth);
+                _writer.Write(value.ContractYears);
+                _writer.Write(value.Control);
+                _writer.Write(value.Discipline);
+                _writer.Write(value.DraftEntrySeason);
+                _writer.Write(value.DraftOverall);
+                _writer.Write(value.DraftRound);
+                _writer.Write(value.DraftSigningBonusEok);
+                _writer.Write(value.Durability);
+                _writer.Write(value.FAAnnualOptionEok);
+                _writer.Write(value.FACompensationReserved);
+                _writer.Write(value.FAContractsSigned);
+                _writer.Write(value.FAProtectionExemptSeason);
+                Value(typeof(List<float>), value.FARankingSalaryHistory, depth);
+                Text(value.FieldingTrainingPosition);
+                Value(typeof(Dictionary<string,float>), value.FieldingTrainingProgress, depth);
+                Text(value.FirstFAGrade);
+                _writer.Write(value.ForeignAsianRenewalLimitUsd);
+                _writer.Write(value.ForeignContractTotalUsd);
+                _writer.Write(value.ForeignRenewals);
+                _writer.Write(value.Growth);
+                _writer.Write(value.IsAsianQuota);
+                _writer.Write(value.IsCollegeGraduate);
+                _writer.Write(value.IsForeignPlayer);
+                _writer.Write(value.JerseyNumber);
+                Text(value.LastRosterMovement);
+                _writer.Write(value.LastSeasonRegistrationDays);
+                Text(value.LatestTrainingReport);
+                _writer.Write(value.LegacyDraftClassYear);
+                Value(typeof(PlayerData), value.LegacyFather, depth);
+                Text(value.LegacyFatherAchievement);
+                Value(typeof(PlayerData), value.LegacySon, depth);
+                Value(typeof(PlayerLifeData), value.Life, depth);
+                _writer.Write(value.Mental);
+                _writer.Write(value.MilitaryDeferrals);
+                _writer.Write(value.MilitaryNoticeDate.ToBinary());
+                _writer.Write(value.MilitaryReturn.ToBinary());
+                _writer.Write(value.MilitarySangmu);
+                _writer.Write(value.MilitaryStart.ToBinary());
+                Value(typeof(MilitaryDuty), value.MilitaryState, depth);
+                Text(value.Name);
+                _writer.Write(value.NationalFAPoints);
+                Text(value.Nationality);
+                _writer.Write(value.OverTenWar);
+                Value(typeof(List<string>), value.PitchSkills, depth);
+                Value(typeof(PlayerPopularityData), value.Popularity, depth);
+                Value(typeof(List<string>), value.PositionSkills, depth);
+                _writer.Write(value.PostingNegotiation);
+                _writer.Write(value.PostingServiceSeasons);
+                _writer.Write(value.PotentialOverall);
+                _writer.Write(value.Power);
+                Text(value.PrimaryPosition);
+                _writer.Write(value.PriorSeasonSalaryEok);
+                _writer.Write(value.Professionalism);
+                Value(typeof(PlayerPsychology), value.Psychology, depth);
+                _writer.Write(value.Recovery);
+                _writer.Write(value.RegistrationDays);
+                _writer.Write(value.RegistrationSeason);
+                _writer.Write(value.RenewalPendingSeason);
+                _writer.Write(value.Retired);
+                _writer.Write(value.SalaryEffectiveSeason);
+                _writer.Write(value.SalaryEok);
+                _writer.Write(value.ServiceCarryDays);
+                _writer.Write(value.ServiceSeasons);
+                Value(typeof(float[]), value.SkillTrainingProgress, depth);
+                _writer.Write(value.SpecialSkillGrades);
+                Value(typeof(PlayerSpecialSkill), value.SpecialSkills, depth);
+                _writer.Write(value.Stamina);
+                _writer.Write(value.Stuff);
+                _writer.Write(value.Teamwork);
+                Text(value.ThrowHand);
+                Value(typeof(List<PlayerTitleRecord>), value.Titles, depth);
+                _writer.Write(value.TradeBlockedUntil.ToBinary());
+                _writer.Write(value.TrainingFatigue);
+                _writer.Write(value.TrainingFocus);
+                Value(typeof(PlayerType), value.Type, depth);
+                _writer.Write(value.Velocity);
             }
 
             private void WriteBattingLine(BattingLine line, int depth)
@@ -375,7 +781,7 @@ namespace BaseballDynasty
                 Value(typeof(FieldingLine), line.Defense, depth);
                 _writer.Write(line.Doubles);
                 _writer.Write(line.EntryInning);
-                WriteText(_writer, line.EntryRole);
+                Text(line.EntryRole);
                 _writer.Write(line.FieldingOuts);
                 _writer.Write(line.GIDP);
                 _writer.Write(line.H);
@@ -386,7 +792,7 @@ namespace BaseballDynasty
                 _writer.Write(line.PA);
                 _writer.Write(line.ParkRunDelta);
                 Value(typeof(PlayerData), line.Player, depth);
-                WriteText(_writer, line.Position);
+                Text(line.Position);
                 _writer.Write(line.R);
                 _writer.Write(line.RBI);
                 _writer.Write(line.SB);
@@ -466,17 +872,36 @@ namespace BaseballDynasty
         private sealed class GraphReader
         {
             private readonly BinaryReader _reader;
+            private byte[] _textBuffer = new byte[512];
+            private string Text()
+            {
+                int length = _reader.ReadInt32();
+                if (length == -1) return null;
+                if (length < 0 || length > MaxTextBytes) throw new InvalidDataException("잘못된 텍스트 길이입니다.");
+                if (length == 0) return "";
+                if (_textBuffer.Length < length) _textBuffer = new byte[Math.Min(MaxTextBytes,Math.Max(length,_textBuffer.Length*2))];
+                int read = 0;
+                while (read < length)
+                {
+                    int n = _reader.Read(_textBuffer,read,length-read);
+                    if (n == 0) throw new EndOfStreamException();
+                    read += n;
+                }
+                return Utf8.GetString(_textBuffer,0,length);
+            }
             private readonly List<object> _objects = new();
             private int _visits;
             private long _blobBytes;
             private readonly int _version, _objectLimit, _valueLimit;
             private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
-            public GraphReader(BinaryReader reader, int version)
+            private readonly FastLayouts _fast;
+            public GraphReader(BinaryReader reader, int version, bool directFields)
             {
                 _reader = reader; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
-                _directBattingLine = ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
-                _directPitchingLine = ExactFields(typeof(PitchingLine), "BB:Int32|BlownLead:Boolean|ER:Int32|ExitLead:Int32|H:Int32|HBP:Int32|HR:Int32|Holds:Int32|K:Int32|L:Int32|Outs:Int32|ParkHrOutDelta:Single|ParkRunOutDelta:Single|ParkWalkOutDelta:Single|Pitches:Int32|Player:PlayerData|R:Int32|SaveOpportunity:Boolean|Saves:Int32|Starts:Int32|W:Int32");
-                _directFieldingLine = ExactFields(typeof(FieldingLine), "Chances:Int32|Converted:Int32|ExpectedOuts:Single|RangeRuns:Single|SecondaryChances:Int32|SecondaryRuns:Single|SecondarySuccesses:Int32");
+                _fast = new FastLayouts(version, directFields);
+                _directBattingLine = directFields && ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
+                _directPitchingLine = directFields && ExactFields(typeof(PitchingLine), "BB:Int32|BlownLead:Boolean|ER:Int32|ExitLead:Int32|H:Int32|HBP:Int32|HR:Int32|Holds:Int32|K:Int32|L:Int32|Outs:Int32|ParkHrOutDelta:Single|ParkRunOutDelta:Single|ParkWalkOutDelta:Single|Pitches:Int32|Player:PlayerData|R:Int32|SaveOpportunity:Boolean|Saves:Int32|Starts:Int32|W:Int32");
+                _directFieldingLine = directFields && ExactFields(typeof(FieldingLine), "Chances:Int32|Converted:Int32|ExpectedOuts:Single|RangeRuns:Single|SecondaryChances:Int32|SecondaryRuns:Single|SecondarySuccesses:Int32");
             }
             private bool ExactFields(Type type, string signature) =>
                 string.Join("|", Fields(type, _version).Select(f => f.Name + ":" + f.FieldType.Name)) == signature;
@@ -486,19 +911,26 @@ namespace BaseballDynasty
                     throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
             }
             private object Register(object value) { _objects.Add(value); return value; }
+            private static object NewCollection(Type type, int count)
+            {
+                if (count >= 32)
+                    try { return Activator.CreateInstance(type,new object[]{count}); }
+                    catch (MissingMethodException) { /* A stripped capacity constructor can use the original path. */ }
+                return Activator.CreateInstance(type);
+            }
             public object Value(Type declared, int depth)
             {
                 if (depth > MaxDepth || ++_visits > _valueLimit) throw new InvalidDataException("불러오기 복잡도 제한을 초과했습니다.");
                 if (declared == typeof(int)) return _reader.ReadInt32();
                 if (declared == typeof(float)) return _reader.ReadSingle();
                 if (declared == typeof(bool)) return _reader.ReadBoolean();
-                if (declared == typeof(string)) return ReadText(_reader);
+                if (declared == typeof(string)) return Text();
                 if (declared == typeof(DateTime)) return DateTime.FromBinary(_reader.ReadInt64());
                 if (declared == typeof(long)) return _reader.ReadInt64();
-                Type nullable = Nullable.GetUnderlyingType(declared);
+                Type nullable = declared.IsValueType ? Nullable.GetUnderlyingType(declared) : null;
                 if (nullable != null) return _reader.ReadBoolean() ? Value(nullable, depth + 1) : null;
                 Type type = Concrete(declared);
-                if (type == typeof(string)) return ReadText(_reader);
+                if (type == typeof(string)) return Text();
                 if (type.IsValueType) return Scalar(type, depth);
                 int id = _reader.ReadInt32();
                 if (id == 0) return null;
@@ -510,6 +942,12 @@ namespace BaseballDynasty
                 }
                 if (_objects.Count >= _objectLimit || id != -(_objects.Count + 1))
                     throw new InvalidDataException("잘못된 객체 번호입니다.");
+                if (!type.IsArray && !type.IsGenericType)
+                {
+                    NeedModel(type);
+                    var instance=Register(FormatterServices.GetUninitializedObject(type));
+                    ObjectFields(type,instance,depth); return instance;
+                }
                 if (type.IsArray)
                 {
                     if (type.GetArrayRank() != 1) throw new InvalidDataException("다차원 배열은 지원하지 않습니다.");
@@ -529,7 +967,7 @@ namespace BaseballDynasty
                 if (Generic(type, typeof(List<>)))
                 {
                     int count = Count(_reader);
-                    var list = (IList)Register(Activator.CreateInstance(type));
+                    var list = (IList)Register(NewCollection(type,count));
                     var element = type.GetGenericArguments()[0];
                     for (int i = 0; i < count; i++) list.Add(Value(element, depth + 1));
                     return list;
@@ -537,7 +975,7 @@ namespace BaseballDynasty
                 if (Generic(type, typeof(Dictionary<,>)))
                 {
                     int count = Count(_reader);
-                    var map = (IDictionary)Register(Activator.CreateInstance(type));
+                    var map = (IDictionary)Register(NewCollection(type,count));
                     var arguments = type.GetGenericArguments();
                     for (int i = 0; i < count; i++) map.Add(Value(arguments[0], depth + 1), Value(arguments[1], depth + 1));
                     return map;
@@ -563,6 +1001,16 @@ namespace BaseballDynasty
                 if (_directBattingLine && value is BattingLine b) { ReadBattingLine(b, depth + 1); return; }
                 if (_directPitchingLine && value is PitchingLine p) { ReadPitchingLine(p, depth + 1); return; }
                 if (_directFieldingLine && value is FieldingLine f) { ReadFieldingLine(f, depth + 1); return; }
+                if (_fast.UseGameEnvironment && value is GameEnvironment fast0) { ReadGameEnvironment(fast0, depth + 1); return; }
+                if (_fast.UseMatchBusinessRecord && value is MatchBusinessRecord fast1) { ReadMatchBusinessRecord(fast1, depth + 1); return; }
+                if (_fast.UseSeasonPlayerRecord && value is SeasonPlayerRecord fast2) { ReadSeasonPlayerRecord(fast2, depth + 1); return; }
+                if (_fast.UseClubSeasonSplit && value is ClubSeasonSplit fast3) { ReadClubSeasonSplit(fast3, depth + 1); return; }
+                if (_fast.UseBallGame && value is BallGame fast4) { ReadBallGame(fast4, depth + 1); return; }
+                if (_fast.UsePlayerAppearance && value is PlayerAppearance fast5) { ReadPlayerAppearance(fast5, depth + 1); return; }
+                if (_fast.UseCareerPayYear && value is CareerPayYear fast6) { ReadCareerPayYear(fast6, depth + 1); return; }
+                if (_fast.UsePlayerTitleRecord && value is PlayerTitleRecord fast7) { ReadPlayerTitleRecord(fast7, depth + 1); return; }
+                if (_fast.UseNewsArticle && value is NewsArticle fast8) { ReadNewsArticle(fast8, depth + 1); return; }
+                if (_fast.UsePlayerData && value is PlayerData fast9) { ReadPlayerData(fast9, depth + 1); return; }
                 foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
                 if (value is PlayerData appearancePlayer) AppearanceRules.Ensure(appearancePlayer);
                 if (_version < 49 && value is LeagueSimulation oldMatchSupport) oldMatchSupport.MatchSupport = new MatchSupportData();
@@ -601,6 +1049,264 @@ namespace BaseballDynasty
                     else if (value is SeasonPlayerRecord record) record.ClubSplits = new Dictionary<int, ClubSeasonSplit>();
                 }
             }
+            private void ReadGameEnvironment(GameEnvironment value, int depth)
+            {
+                CountDirectFields(19, depth);
+                value.City = Text();
+                value.Dome = _reader.ReadBoolean();
+                value.EffectiveDoubles = _reader.ReadSingle();
+                value.EffectiveHR = _reader.ReadSingle();
+                value.EffectiveHits = _reader.ReadSingle();
+                value.EffectiveRuns = _reader.ReadSingle();
+                value.EffectiveTriples = _reader.ReadSingle();
+                value.FatigueFactor = _reader.ReadSingle();
+                value.ParkDoubles = _reader.ReadSingle();
+                value.ParkHR = _reader.ReadSingle();
+                value.ParkHits = _reader.ReadSingle();
+                value.ParkName = Text();
+                value.ParkRuns = _reader.ReadSingle();
+                value.ParkTriples = _reader.ReadSingle();
+                value.RainChance = _reader.ReadSingle();
+                value.Region = (WeatherRegion)Value(typeof(WeatherRegion), depth);
+                value.TemperatureC = _reader.ReadSingle();
+                value.WalkFactor = _reader.ReadSingle();
+                value.Weather = (GameWeather)Value(typeof(GameWeather), depth);
+                value.WindMps = _reader.ReadSingle();
+                value.WindOutMps = _reader.ReadSingle();
+            }
+
+            private void ReadMatchBusinessRecord(MatchBusinessRecord value, int depth)
+            {
+                CountDirectFields(13, depth);
+                value.Attendance = _reader.ReadInt32();
+                value.AverageTicketWon = _reader.ReadInt32();
+                value.AwayExpenseEok = _reader.ReadSingle();
+                value.Capacity = _reader.ReadInt32();
+                value.MatchdayExpenseEok = _reader.ReadSingle();
+                value.MerchandiseRevenueEok = _reader.ReadSingle();
+                value.SponsorBonusEok = _reader.ReadSingle();
+                value.TicketRevenueEok = _reader.ReadSingle();
+                value.VenueFoodEok = _reader.ReadSingle();
+                value.VenuePremiumEok = _reader.ReadSingle();
+                value.VenueServiceExpenseEok = _reader.ReadSingle();
+                value.VenueShopEok = _reader.ReadSingle();
+                value.VenueSkyboxEok = _reader.ReadSingle();
+            }
+
+            private void ReadSeasonPlayerRecord(SeasonPlayerRecord value, int depth)
+            {
+                CountDirectFields(6, depth);
+                var fields = Fields(typeof(SeasonPlayerRecord), _version);
+                fields[0].SetValue(value, (BattingLine)Value(typeof(BattingLine), depth));
+                value.BattingGames = _reader.ReadInt32();
+                value.ClubSplits = (Dictionary<int,ClubSeasonSplit>)Value(typeof(Dictionary<int,ClubSeasonSplit>), depth);
+                value.DhPA = _reader.ReadInt32();
+                value.FieldingByPosition = (Dictionary<string,FieldingLine>)Value(typeof(Dictionary<string,FieldingLine>), depth);
+                value.FirstAge = _reader.ReadInt32();
+                value.FirstServiceSeasons = _reader.ReadInt32();
+                value.LastClubId = _reader.ReadInt32();
+                fields[8].SetValue(value, (PitchingLine)Value(typeof(PitchingLine), depth));
+                value.PitchingGames = _reader.ReadInt32();
+                value.Player = (PlayerData)Value(typeof(PlayerData), depth);
+                fields[11].SetValue(value, (Dictionary<string,int>)Value(typeof(Dictionary<string,int>), depth));
+            }
+
+            private void ReadClubSeasonSplit(ClubSeasonSplit value, int depth)
+            {
+                CountDirectFields(5, depth);
+                var fields = Fields(typeof(ClubSeasonSplit), _version);
+                fields[0].SetValue(value, (BattingLine)Value(typeof(BattingLine), depth));
+                value.BattingGames = _reader.ReadInt32();
+                value.ClubId = _reader.ReadInt32();
+                value.LastGameDate = DateTime.FromBinary(_reader.ReadInt64());
+                value.LastJerseyNumber = _reader.ReadInt32();
+                fields[5].SetValue(value, (PitchingLine)Value(typeof(PitchingLine), depth));
+                value.PitchingGames = _reader.ReadInt32();
+            }
+
+            private void ReadBallGame(BallGame value, int depth)
+            {
+                CountDirectFields(8, depth);
+                var fields = Fields(typeof(BallGame), _version);
+                value.Away = (LeagueClub)Value(typeof(LeagueClub), depth);
+                value._awayBatters = (List<BattingLine>)Value(typeof(List<BattingLine>), depth);
+                value._awayInnings = (List<int>)Value(typeof(List<int>), depth);
+                value._awayPitchers = (List<PitchingLine>)Value(typeof(List<PitchingLine>), depth);
+                value.AwayRuns = _reader.ReadInt32();
+                value.Business = (MatchBusinessRecord)Value(typeof(MatchBusinessRecord), depth);
+                value.Date = DateTime.FromBinary(_reader.ReadInt64());
+                value.Environment = (GameEnvironment)Value(typeof(GameEnvironment), depth);
+                value.Forfeit = _reader.ReadBoolean();
+                value.Home = (LeagueClub)Value(typeof(LeagueClub), depth);
+                value._homeBatters = (List<BattingLine>)Value(typeof(List<BattingLine>), depth);
+                value._homeInnings = (List<int>)Value(typeof(List<int>), depth);
+                value._homePitchers = (List<PitchingLine>)Value(typeof(List<PitchingLine>), depth);
+                value.HomeRuns = _reader.ReadInt32();
+                fields[14].SetValue(value, (List<InjuryEpisode>)Value(typeof(List<InjuryEpisode>), depth));
+                value.IsFutures = _reader.ReadBoolean();
+                value.Played = _reader.ReadBoolean();
+                value.PopularitySettled = _reader.ReadBoolean();
+                value.PostseasonStage = _reader.ReadInt32();
+                value._tacticalReport = (ManagerGameReport)Value(typeof(ManagerGameReport), depth);
+                value._archiveBytes = (byte[])Value(typeof(byte[]), depth);
+                value._archiveReferences = (HistoricalGameReferences)Value(typeof(HistoricalGameReferences), depth);
+            }
+
+            private void ReadPlayerAppearance(PlayerAppearance value, int depth)
+            {
+                CountDirectFields(12, depth);
+                value.Beard = _reader.ReadInt32();
+                value.Brows = _reader.ReadInt32();
+                value.Build = _reader.ReadInt32();
+                value.EyeColor = _reader.ReadInt32();
+                value.Eyes = _reader.ReadInt32();
+                value.Face = _reader.ReadInt32();
+                value.Hair = _reader.ReadInt32();
+                value.HairColor = _reader.ReadInt32();
+                value.Mouth = _reader.ReadInt32();
+                value.Nose = _reader.ReadInt32();
+                value.Seed = _reader.ReadInt32();
+                value.Skin = _reader.ReadInt32();
+            }
+
+            private void ReadCareerPayYear(CareerPayYear value, int depth)
+            {
+                CountDirectFields(4, depth);
+                value.AnnualSalaryEok = _reader.ReadSingle();
+                value.PaidMonthMask = _reader.ReadInt32();
+                value.PaidSalaryEok = _reader.ReadSingle();
+                value.Year = _reader.ReadInt32();
+            }
+
+            private void ReadPlayerTitleRecord(PlayerTitleRecord value, int depth)
+            {
+                CountDirectFields(6, depth);
+                value.ClubId = _reader.ReadInt32();
+                value.Date = DateTime.FromBinary(_reader.ReadInt64());
+                value.Id = Text();
+                value.Name = Text();
+                value.Priority = _reader.ReadInt32();
+                value.Reason = Text();
+            }
+
+            private void ReadNewsArticle(NewsArticle value, int depth)
+            {
+                CountDirectFields(10, depth);
+                value.Body = Text();
+                value.Category = (NewsCategory)Value(typeof(NewsCategory), depth);
+                value.ClubId = _reader.ReadInt32();
+                value.Date = DateTime.FromBinary(_reader.ReadInt64());
+                value.DecisionId = _reader.ReadInt32();
+                value.Game = (BallGame)Value(typeof(BallGame), depth);
+                value.Headline = Text();
+                value.Id = _reader.ReadInt32();
+                value.Internal = _reader.ReadBoolean();
+                value.JoiningAppearance = (AppearanceSnapshot)Value(typeof(AppearanceSnapshot), depth);
+                value.JoiningUniform = (UniformSnapshot)Value(typeof(UniformSnapshot), depth);
+                value.OwnRelated = _reader.ReadBoolean();
+                value.Player = (PlayerData)Value(typeof(PlayerData), depth);
+                value.Read = _reader.ReadBoolean();
+                value.Source = Text();
+            }
+
+            private void ReadPlayerData(PlayerData value, int depth)
+            {
+                CountDirectFields(70, depth);
+                var fields = Fields(typeof(PlayerData), _version);
+                value.Adaptability = _reader.ReadInt32();
+                value.Age = _reader.ReadInt32();
+                value.Ambition = (PlayerAmbitionState)Value(typeof(PlayerAmbitionState), depth);
+                value.AnnualSigningBonusEok = _reader.ReadSingle();
+                value.Appearance = (PlayerAppearance)Value(typeof(PlayerAppearance), depth);
+                value.Athleticism = _reader.ReadInt32();
+                value.BatSide = Text();
+                value.CapRegistrationSeasons = (Dictionary<int,List<int>>)Value(typeof(Dictionary<int,List<int>>), depth);
+                value.CareerFADeals = (List<CareerFADeal>)Value(typeof(List<CareerFADeal>), depth);
+                value.CareerPayYears = (List<CareerPayYear>)Value(typeof(List<CareerPayYear>), depth);
+                value.ClubIdentity = (PlayerClubIdentity)Value(typeof(PlayerClubIdentity), depth);
+                value.Clutch = _reader.ReadInt32();
+                value.Consistency = _reader.ReadInt32();
+                value.Contact = _reader.ReadInt32();
+                value.ContractDetails = (PlayerContractDetails)Value(typeof(PlayerContractDetails), depth);
+                value.ContractYears = _reader.ReadInt32();
+                value.Control = _reader.ReadInt32();
+                value.Discipline = _reader.ReadInt32();
+                value.DraftEntrySeason = _reader.ReadInt32();
+                value.DraftOverall = _reader.ReadInt32();
+                value.DraftRound = _reader.ReadInt32();
+                value.DraftSigningBonusEok = _reader.ReadSingle();
+                value.Durability = _reader.ReadInt32();
+                value.FAAnnualOptionEok = _reader.ReadSingle();
+                value.FACompensationReserved = _reader.ReadBoolean();
+                value.FAContractsSigned = _reader.ReadInt32();
+                value.FAProtectionExemptSeason = _reader.ReadInt32();
+                fields[27].SetValue(value, (List<float>)Value(typeof(List<float>), depth));
+                value.FieldingTrainingPosition = Text();
+                value.FieldingTrainingProgress = (Dictionary<string,float>)Value(typeof(Dictionary<string,float>), depth);
+                value.FirstFAGrade = Text();
+                value.ForeignAsianRenewalLimitUsd = _reader.ReadInt32();
+                value.ForeignContractTotalUsd = _reader.ReadInt32();
+                value.ForeignRenewals = _reader.ReadInt32();
+                value.Growth = _reader.ReadInt32();
+                value.IsAsianQuota = _reader.ReadBoolean();
+                value.IsCollegeGraduate = _reader.ReadBoolean();
+                value.IsForeignPlayer = _reader.ReadBoolean();
+                value.JerseyNumber = _reader.ReadInt32();
+                value.LastRosterMovement = Text();
+                value.LastSeasonRegistrationDays = _reader.ReadInt32();
+                value.LatestTrainingReport = Text();
+                value.LegacyDraftClassYear = _reader.ReadInt32();
+                value.LegacyFather = (PlayerData)Value(typeof(PlayerData), depth);
+                value.LegacyFatherAchievement = Text();
+                value.LegacySon = (PlayerData)Value(typeof(PlayerData), depth);
+                value.Life = (PlayerLifeData)Value(typeof(PlayerLifeData), depth);
+                value.Mental = _reader.ReadInt32();
+                value.MilitaryDeferrals = _reader.ReadInt32();
+                value.MilitaryNoticeDate = DateTime.FromBinary(_reader.ReadInt64());
+                value.MilitaryReturn = DateTime.FromBinary(_reader.ReadInt64());
+                value.MilitarySangmu = _reader.ReadBoolean();
+                value.MilitaryStart = DateTime.FromBinary(_reader.ReadInt64());
+                value.MilitaryState = (MilitaryDuty)Value(typeof(MilitaryDuty), depth);
+                value.Name = Text();
+                value.NationalFAPoints = _reader.ReadInt32();
+                value.Nationality = Text();
+                value.OverTenWar = _reader.ReadBoolean();
+                fields[58].SetValue(value, (List<string>)Value(typeof(List<string>), depth));
+                value.Popularity = (PlayerPopularityData)Value(typeof(PlayerPopularityData), depth);
+                fields[60].SetValue(value, (List<string>)Value(typeof(List<string>), depth));
+                value.PostingNegotiation = _reader.ReadBoolean();
+                value.PostingServiceSeasons = _reader.ReadInt32();
+                value.PotentialOverall = _reader.ReadInt32();
+                value.Power = _reader.ReadInt32();
+                value.PrimaryPosition = Text();
+                value.PriorSeasonSalaryEok = _reader.ReadSingle();
+                value.Professionalism = _reader.ReadInt32();
+                value.Psychology = (PlayerPsychology)Value(typeof(PlayerPsychology), depth);
+                value.Recovery = _reader.ReadInt32();
+                value.RegistrationDays = _reader.ReadInt32();
+                value.RegistrationSeason = _reader.ReadInt32();
+                value.RenewalPendingSeason = _reader.ReadInt32();
+                value.Retired = _reader.ReadBoolean();
+                value.SalaryEffectiveSeason = _reader.ReadInt32();
+                value.SalaryEok = _reader.ReadSingle();
+                value.ServiceCarryDays = _reader.ReadInt32();
+                value.ServiceSeasons = _reader.ReadInt32();
+                fields[78].SetValue(value, (float[])Value(typeof(float[]), depth));
+                value.SpecialSkillGrades = _reader.ReadUInt64();
+                value.SpecialSkills = (PlayerSpecialSkill)Value(typeof(PlayerSpecialSkill), depth);
+                value.Stamina = _reader.ReadInt32();
+                value.Stuff = _reader.ReadInt32();
+                value.Teamwork = _reader.ReadInt32();
+                value.ThrowHand = Text();
+                value.Titles = (List<PlayerTitleRecord>)Value(typeof(List<PlayerTitleRecord>), depth);
+                value.TradeBlockedUntil = DateTime.FromBinary(_reader.ReadInt64());
+                value.TrainingFatigue = _reader.ReadSingle();
+                value.TrainingFocus = _reader.ReadInt32();
+                value.Type = (PlayerType)Value(typeof(PlayerType), depth);
+                value.Velocity = _reader.ReadInt32();
+                AppearanceRules.Ensure(value);
+            }
+
             private void ReadBattingLine(BattingLine line, int depth)
             {
                 CountDirectFields(22, depth);
@@ -610,7 +1316,7 @@ namespace BaseballDynasty
                 line.Defense = (FieldingLine)Value(typeof(FieldingLine), depth);
                 line.Doubles = _reader.ReadInt32();
                 line.EntryInning = _reader.ReadInt32();
-                line.EntryRole = ReadText(_reader);
+                line.EntryRole = Text();
                 line.FieldingOuts = _reader.ReadInt32();
                 line.GIDP = _reader.ReadInt32();
                 line.H = _reader.ReadInt32();
@@ -621,7 +1327,7 @@ namespace BaseballDynasty
                 line.PA = _reader.ReadInt32();
                 line.ParkRunDelta = _reader.ReadSingle();
                 line.Player = (PlayerData)Value(typeof(PlayerData), depth);
-                line.Position = ReadText(_reader);
+                line.Position = Text();
                 line.R = _reader.ReadInt32();
                 line.RBI = _reader.ReadInt32();
                 line.SB = _reader.ReadInt32();

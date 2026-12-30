@@ -28,6 +28,15 @@ namespace BaseballDynasty
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
         private const int DigestSize = 32;
+        private const int FileBufferSize = 256 * 1024;
+        // Diagnostics distinguish graph/codec time from verification and physical
+        // file commit. They never participate in saved game state.
+        internal sealed class StorageTiming
+        {
+            public double PrepareMs, GraphMs, HashMs, RepairMs, CommitMs, MigrationMs;
+        }
+        internal static StorageTiming LastSaveTiming { get; private set; }
+        internal static StorageTiming LastLoadTiming { get; private set; }
         private static readonly UTF8Encoding Encoding = new UTF8Encoding(false, true);
         // A file already written successfully by this process (validated model +
         // checked encoder), or fully decoded by ReadSlot, need not be decoded
@@ -124,7 +133,7 @@ namespace BaseballDynasty
                 throw new InvalidDataException("일정 정산이 끝난 다음 저장할 수 있습니다.");
         }
 
-        // 바이너리 + GZip. 저장 중의 참조 그래프는 메모리에서 구성하고 완성된 데이터만 디스크에 기록한다.
+        // 바이너리 + GZip. 슬롯은 임시 파일에 스트리밍하며 완성/검증 후에만 교체한다.
         public static byte[] Encode(GameSession session) => EncodeVersion(session, FormatVersion);
 #if UNITY_EDITOR
         // 에디터 마이그레이션 점검용: v0.19 필드 구조의 테스트 페이로드만 생성한다.
@@ -186,39 +195,118 @@ namespace BaseballDynasty
         public static byte[] EncodeV56ForTest(GameSession session) => EncodeVersion(session, 56);
         public static byte[] EncodeV57ForTest(GameSession session) => EncodeVersion(session, 57);
         public static byte[] EncodeReflectionForTest(GameSession session) => EncodeVersion(session, FormatVersion, directFields: false);
+        public static bool FastLayoutsMatchForTest() => SessionGraph.FastLayoutsMatchForTest(FormatVersion);
+        public static GameSession DecodeReflectionForTest(byte[] payload)
+        {
+            if (payload == null || payload.Length <= 0 || payload.Length > MaxPayload) throw new InvalidDataException("저장 데이터 크기가 잘못되었습니다.");
+            using var memory = new MemoryStream(payload, false);
+            return DecodePayload(memory, FormatVersion, directFields: false);
+        }
 #endif
-        private static byte[] EncodeVersion(GameSession session, int version, bool fast = false, bool directFields = true)
+        private static void PrepareEncode(GameSession session, int version)
         {
             ValidateSession(session);
             if (version >= 53) CareerPayHistory.CaptureSession(session, session.Calendar.CurrentDate);
             if (version >= 55) HistoricalGameArchive.ArchiveClosed(session);
-            using var memory = new MemoryStream();
-            // Buffer the graph's numerous small primitive writes before compression.
-            using (var zip = new GZipStream(memory, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true))
-            using (var buffer = new BufferedStream(zip, 64 * 1024))
-            using (var writer = new BinaryWriter(buffer, Encoding, true))
+        }
+
+        // Hash the compressed bytes while the temporary file is being written.
+        // This stream never owns the destination, and never exposes a partially
+        // written save. The length and SHA are patched only after GZip closes.
+        private sealed class HashingWriteStream : Stream
+        {
+            private readonly Stream _target;
+            private readonly SHA256 _sha = SHA256.Create();
+            private long _hashTicks;
+            public long BytesWritten { get; private set; }
+            public double HashMs => _hashTicks * 1000d / System.Diagnostics.Stopwatch.Frequency;
+            public HashingWriteStream(Stream target) { _target = target; }
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => BytesWritten;
+            public override long Position { get => BytesWritten; set => throw new NotSupportedException(); }
+            public override void Write(byte[] buffer,int offset,int count)
             {
-                writer.Write(version);
-                SessionGraph.Write(writer, session, version, directFields);
-                writer.Write(EndMarker);
+                if(count==0)return;
+                long start=System.Diagnostics.Stopwatch.GetTimestamp();
+                // HashAlgorithm permits the same input/output buffer and offset.
+                _sha.TransformBlock(buffer,offset,count,buffer,offset);
+                _hashTicks+=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+                _target.Write(buffer,offset,count);
+                BytesWritten+=count;
             }
-            // Fast autosaves may be larger; preserve the original size limit and retry with optimal compression.
-            if (memory.Length > MaxPayload && fast) return EncodeVersion(session, version, directFields: directFields);
+            public byte[] Finish()
+            {
+                long start=System.Diagnostics.Stopwatch.GetTimestamp();
+                _sha.TransformFinalBlock(Array.Empty<byte>(),0,0);
+                var digest=_sha.Hash;
+                _hashTicks+=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+                return digest;
+            }
+            public override void Flush() => _target.Flush();
+            public override int Read(byte[] buffer,int offset,int count) => throw new NotSupportedException();
+            public override long Seek(long offset,SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            protected override void Dispose(bool disposing)
+            {
+                if(disposing)_sha.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
+        private static (long Length,byte[] Digest,double HashMs) WriteSlotPayload(Stream stream,GameSession session,bool fast)
+        {
+            using var output=new HashingWriteStream(stream);
+            WriteCompressedPayload(output,session,FormatVersion,fast);
+            byte[] digest=output.Finish();
+            return (output.BytesWritten,digest,output.HashMs);
+        }
+
+        private static void WriteCompressedPayload(Stream destination, GameSession session, int version,
+            bool fast, bool directFields = true)
+        {
+            // The compressor writes directly to its destination. It must not close
+            // the container stream: the slot header is finalized after compression.
+            using var zip = new GZipStream(destination, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true);
+            using var buffer = new BufferedStream(zip, 64 * 1024);
+            using var writer = new BinaryWriter(buffer, Encoding, true);
+            writer.Write(version);
+            SessionGraph.Write(writer, session, version, directFields);
+            writer.Write(EndMarker);
+        }
+
+        private static byte[] EncodeVersion(GameSession session, int version, bool fast = false, bool directFields = true)
+        {
+            PrepareEncode(session, version);
+            using var memory = new MemoryStream();
+            WriteCompressedPayload(memory, session, version, fast, directFields);
+            if (memory.Length > MaxPayload && fast)
+            {
+                memory.SetLength(0); memory.Position = 0;
+                WriteCompressedPayload(memory, session, version, false, directFields);
+            }
             if (memory.Length <= 0 || memory.Length > MaxPayload) throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
             return memory.ToArray();
         }
+
         public static GameSession Decode(byte[] payload, int expectedVersion = 0)
         {
             if (payload == null || payload.Length <= 0 || payload.Length > MaxPayload) throw new InvalidDataException("저장 데이터 크기가 잘못되었습니다.");
             using var memory = new MemoryStream(payload, false);
-            using var zip = new GZipStream(memory, CompressionMode.Decompress);
-            // Buffer reads too, including the final end-of-stream check.
+            return DecodePayload(memory, expectedVersion);
+        }
+
+        private static GameSession DecodePayload(Stream compressed, int expectedVersion, StorageTiming timing = null, bool directFields = true)
+        {
+            var clock = timing == null ? null : System.Diagnostics.Stopwatch.StartNew();
+            using var zip = new GZipStream(compressed, CompressionMode.Decompress, true);
             using var buffer = new BufferedStream(zip, 64 * 1024);
             using var reader = new BinaryReader(buffer, Encoding, true);
             int version = reader.ReadInt32();
             if (!Supported(version) || (expectedVersion != 0 && expectedVersion != version))
                 throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
-            var session = SessionGraph.Read(reader, version);
+            var session = SessionGraph.Read(reader, version, directFields);
             if (session?.Finance != null)
             {
                 session.Finance.DifficultySession = session;
@@ -229,6 +317,7 @@ namespace BaseballDynasty
                 }
             }
             if (reader.ReadInt32() != EndMarker || buffer.ReadByte() != -1) throw new InvalidDataException("저장 파일의 끝부분이 손상되었습니다.");
+            if (clock != null) { timing.GraphMs = clock.Elapsed.TotalMilliseconds; clock.Restart(); }
             if (version < 56)
             {
                 // Legacy facilities begin in good condition; don't impose decades of
@@ -313,6 +402,7 @@ namespace BaseballDynasty
             // For v55, validate the compact archive shape without expanding old games.
             HistoricalGameArchive.ValidateLoaded(session);
             HistoricalGameArchive.ArchiveClosed(session);
+            if (clock != null) timing.MigrationMs = clock.Elapsed.TotalMilliseconds;
             return session;
         }
 
@@ -374,10 +464,11 @@ namespace BaseballDynasty
         {
             try
             {
-                byte[] payload = ReadCheckedPayload(path, slot, false, out var info, out var digest);
-                if (MatchesKnownSave(path, info, digest, payload.Length)) return true;
-                DecodeCheckedPayload(payload, info);
-                RememberSave(path, info, digest, payload.Length);
+                using var stream = OpenRead(path);
+                VerifyPayload(stream, slot, false, out var info, out var digest, out int length);
+                if (MatchesKnownSave(path, info, digest, length)) return true;
+                DecodeCheckedPayload(stream, info);
+                RememberSave(path, info, digest, length);
                 return true;
             }
             catch (Exception) { KnownSaves.Remove(path); return false; }
@@ -425,30 +516,60 @@ namespace BaseballDynasty
         {
             reason = "";
             string temp = null;
+            var timing = LastSaveTiming = new StorageTiming();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 string destination = SlotPath(slot, false, directory);
-                byte[] payload = EncodeVersion(session, FormatVersion, fast: slot == 0);
-                byte[] digest;
-                using (var sha = SHA256.Create()) digest = sha.ComputeHash(payload);
+                PrepareEncode(session, FormatVersion);
+                timing.PrepareMs = clock.Elapsed.TotalMilliseconds;
                 Directory.CreateDirectory(directory);
                 temp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
                 SaveSlotInfo writtenHeader;
-                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                byte[] digest;
+                int length;
+                clock.Restart();
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, FileBufferSize))
                 using (var writer = new BinaryWriter(stream, Encoding, true))
                 {
                     writtenHeader = WriteHeader(writer, session);
-                    writer.Write(payload.Length); writer.Write(digest); writer.Write(payload);
+                    long lengthPosition = stream.Position;
+                    writer.Write(0);
+                    writer.Write(new byte[DigestSize]);
+                    writer.Flush();
+                    long payloadPosition = stream.Position;
+
+                    // Fast compression for both auto and manual slots. Retry only if
+                    // the compressed payload would exceed the existing size bound.
+                    var payload = WriteSlotPayload(stream,session,true);
+                    timing.HashMs = payload.HashMs;
+                    if (payload.Length > MaxPayload)
+                    {
+                        stream.SetLength(payloadPosition); stream.Position = payloadPosition;
+                        payload = WriteSlotPayload(stream,session,false);
+                        timing.HashMs += payload.HashMs;
+                    }
+                    if (payload.Length <= 0 || payload.Length > MaxPayload || stream.Position-payloadPosition!=payload.Length)
+                        throw new InvalidDataException("저장 파일의 크기 제한을 초과했습니다.");
+                    length = (int)payload.Length; digest = payload.Digest;
+                    timing.GraphMs = Math.Max(0d,clock.Elapsed.TotalMilliseconds-timing.HashMs);
+
+                    clock.Restart();
+                    stream.Position = lengthPosition;
+                    writer.Write(length); writer.Write(digest);
                     writer.Flush(); stream.Flush(true);
+                    timing.CommitMs = clock.Elapsed.TotalMilliseconds;
                 }
+                clock.Restart();
                 // 손상된 현재 파일로 정상 백업을 덮어쓰지 않는다.
                 string backup = SlotPath(slot, true, directory);
                 if (File.Exists(destination) && !PayloadIntact(destination, slot))
                     backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
+                timing.RepairMs = clock.Elapsed.TotalMilliseconds;
+                clock.Restart();
                 CommitFile(temp, destination, backup);
-                RememberSave(destination, writtenHeader, digest, payload.Length);
-                // The backup was replaced (or a damaged file quarantined). Any
-                // previously cached identity for the backup path is now stale.
+                timing.CommitMs += clock.Elapsed.TotalMilliseconds;
+                RememberSave(destination, writtenHeader, digest, length);
                 KnownSaves.Remove(backup);
                 return true;
             }
@@ -459,36 +580,48 @@ namespace BaseballDynasty
                     try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { /* 기존 저장은 건드리지 않는다. */ }
             }
         }
-        private static byte[] ReadCheckedPayload(string path, int slot, bool backup, out SaveSlotInfo info, out byte[] digest)
+
+        private static FileStream OpenRead(string path) =>
+            new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileBufferSize);
+
+        // Keep the same open file for verification and decoding. Stream through
+        // the compressed bytes instead of allocating a payload-sized byte array.
+        private static void VerifyPayload(Stream stream, int slot, bool backup, out SaveSlotInfo info, out byte[] digest, out int length)
         {
             info = new SaveSlotInfo { Slot = slot, Backup = backup };
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var reader = new BinaryReader(stream, Encoding, true);
             ReadHeader(reader, info);
-            int size = reader.ReadInt32();
-            if (size <= 0 || size > MaxPayload || stream.Length - stream.Position != DigestSize + (long)size)
+            length = reader.ReadInt32();
+            if (length <= 0 || length > MaxPayload || stream.Length - stream.Position != DigestSize + (long)length)
                 throw new InvalidDataException("저장 파일 길이가 손상되었습니다.");
             digest = reader.ReadBytes(DigestSize);
-            byte[] payload = reader.ReadBytes(size);
-            if (digest.Length != DigestSize || payload.Length != size) throw new EndOfStreamException();
+            if (digest.Length != DigestSize) throw new EndOfStreamException();
+            long payloadPosition = stream.Position;
             using (var sha = SHA256.Create())
-                if (!sha.ComputeHash(payload).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
-            return payload;
+                if (!sha.ComputeHash(stream).SequenceEqual(digest)) throw new InvalidDataException("저장 파일의 무결성 검사에 실패했습니다.");
+            stream.Position = payloadPosition;
         }
-        private static GameSession DecodeCheckedPayload(byte[] payload, SaveSlotInfo info)
+
+        private static GameSession DecodeCheckedPayload(Stream stream, SaveSlotInfo info, StorageTiming timing = null)
         {
-            var loaded = Decode(payload, info.Version);
+            var loaded = DecodePayload(stream, info.Version, timing);
             if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
                 loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
                 throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
             return loaded;
         }
-        private static GameSession ReadSlot(string path, int slot, bool backup)
+
+        private static GameSession ReadSlot(string path, int slot, bool backup, StorageTiming timing)
         {
-            byte[] payload = ReadCheckedPayload(path, slot, backup, out var info, out var digest);
-            var loaded = DecodeCheckedPayload(payload, info);
-            RememberSave(path, info, digest, payload.Length);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            using var stream = OpenRead(path);
+            VerifyPayload(stream, slot, backup, out var info, out var digest, out int length);
+            timing.HashMs = clock.Elapsed.TotalMilliseconds;
+            var loaded = DecodeCheckedPayload(stream, info, timing);
+            RememberSave(path, info, digest, length);
+            clock.Restart();
             StartingClubCatalog.RefreshDefaultBranding(loaded);
+            timing.MigrationMs += clock.Elapsed.TotalMilliseconds;
             return loaded;
         }
 
@@ -498,9 +631,10 @@ namespace BaseballDynasty
         private static bool TryLoadAt(string directory, int slot, bool backup, out GameSession session, out string reason)
         {
             session = null; reason = "";
+            var timing = LastLoadTiming = new StorageTiming();
             try
             {
-                session = ReadSlot(SlotPath(slot, backup, directory), slot, backup);
+                session = ReadSlot(SlotPath(slot, backup, directory), slot, backup, timing);
                 return true;
             }
             catch (Exception error) { reason = error.Message; return false; }

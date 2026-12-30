@@ -145,12 +145,12 @@ namespace BaseballDynasty
         public readonly List<InjuryEpisode> Injuries = new();
         // v55 retains the original field names in the legacy wire layout via
         // SessionGraph.SavedFieldName. Only closed, immutable seasons are packed.
-        private ManagerGameReport _tacticalReport;
-        private List<int> _awayInnings = new(), _homeInnings = new();
-        private List<BattingLine> _awayBatters = new(), _homeBatters = new();
-        private List<PitchingLine> _awayPitchers = new(), _homePitchers = new();
-        private HistoricalGameReferences _archiveReferences;
-        private byte[] _archiveBytes;
+        internal ManagerGameReport _tacticalReport;
+        internal List<int> _awayInnings = new(), _homeInnings = new();
+        internal List<BattingLine> _awayBatters = new(), _homeBatters = new();
+        internal List<PitchingLine> _awayPitchers = new(), _homePitchers = new();
+        internal HistoricalGameReferences _archiveReferences;
+        internal byte[] _archiveBytes;
         public bool IsArchived => _archiveBytes != null;
         internal int ArchiveByteCount => _archiveBytes?.Length ?? 0;
         internal bool ArchiveShapeValid => IsArchived

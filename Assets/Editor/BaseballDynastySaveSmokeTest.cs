@@ -11,6 +11,7 @@ public static class BaseballDynastySaveSmokeTest
     [MenuItem("Baseball Dynasty/Tests/Save Round Trip")]
     public static void Run()
     {
+        Check(GameSaveStore.FastLayoutsMatchForTest(), "현재 스키마의 직접 직렬화 경로");
         var original = new GameSession { ClubName = "테스트 구단", OwnerName = "테스트", Difficulty = "어려움" };
         var initial = RoundTrip(original);
         Check(initial.ClubName == original.ClubName && initial.OwnerName == original.OwnerName &&
@@ -102,7 +103,11 @@ public static class BaseballDynastySaveSmokeTest
         };
         report.Add(0, 9, false, 2, -1, "끝내기", "보존할 전술 메모", pitcher, hitter);
         var game = new BallGame { Date = new DateTime(oldYear, 4, 10), Home = s.League.Clubs[0], Away = s.League.Clubs[1],
-            HomeRuns = 4, AwayRuns = 3, TacticalReport = report };
+            HomeRuns = 4, AwayRuns = 3, TacticalReport = report,
+            Business = new MatchBusinessRecord { Attendance=20123,Capacity=25000,AverageTicketWon=15400,TicketRevenueEok=3.11f,
+                MerchandiseRevenueEok=.42f,VenueSkyboxEok=.28f,VenuePremiumEok=.7f,VenueShopEok=.21f,VenueServiceExpenseEok=.13f },
+            Environment = new GameEnvironment { City="서울",ParkName="검증구장",Region=WeatherRegion.Capital,Weather=GameWeather.Cloudy,
+                Dome=true,TemperatureC=19.7f,WindMps=2.3f,ParkRuns=.94f,EffectiveRuns=.89f,WalkFactor=1.02f } };
         game.HomeInnings.AddRange(new[] { 0, 1, 0, 0, 2, 0, 0, 1, -1 });
         game.AwayInnings.AddRange(new[] { 1, 0, 0, 1, 0, 0, 1, 0, 0 });
         game.HomeBatters.Add(bat); game.AwayPitchers.Add(arm);
@@ -111,7 +116,9 @@ public static class BaseballDynastySaveSmokeTest
             HomeRuns = 1, AwayRuns = 0 };
         futureGame.HomeBatters.Add(new BattingLine { Player = hitter, Position = hitter.PrimaryPosition, H = 1, PA = 1, AB = 1 });
         farm.Schedule.Add(futureGame); farm.ApplyResult(futureGame);
-        var article = s.Newsroom.Publish(game.Date, NewsCategory.League, "통산 기록 보존", "역사 경기", 0, game: game, player: hitter);
+        hitter.LegacySon=pitcher; pitcher.LegacyFather=hitter; // preserve cycles too
+        hitter.OverTenWar=true;
+        var article = s.Newsroom.Publish(game.Date, NewsCategory.League, "통산 기록 보존", "역사 경기"+new string('가',3000), 0, game: game, player: hitter);
         // Old wire schema, followed by automatic archive conversion at load.
         var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV54ForTest(s));
         var legacyGame = legacy.League.Seasons[0].Schedule[0];
@@ -120,6 +127,12 @@ public static class BaseballDynastySaveSmokeTest
         // New schema should preserve historical detail and the original BallGame
         // identity (including news links), while leaving live games unarchived.
         var payload = GameSaveStore.Encode(s);
+        var reflectionPayload = GameSaveStore.EncodeReflectionForTest(s);
+        Check(Inflate(payload).SequenceEqual(Inflate(reflectionPayload)), "직접 직렬화와 리플렉션의 정확한 wire 일치");
+        var slowReader = GameSaveStore.DecodeReflectionForTest(payload);
+        var fastReader = GameSaveStore.Decode(reflectionPayload);
+        Check(Inflate(GameSaveStore.EncodeReflectionForTest(slowReader)).SequenceEqual(Inflate(GameSaveStore.EncodeReflectionForTest(fastReader))),
+            "직접/기존 불러오기 경로의 전체 상태 일치");
         Check(game.IsArchived && futureGame.IsArchived && !s.League.Current.Schedule[0].IsArchived, "완료 시즌만 경량화");
         Check(game.HomeBatters[0].Player == hitter && old.Record(hitter).Batting.H == 3, "보관 후 기존 참조 및 시즌 성적 보존");
         var restored = GameSaveStore.Decode(payload);
@@ -131,11 +144,25 @@ public static class BaseballDynastySaveSmokeTest
             ReferenceEquals(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Player, archive.HomeBatters[0].Player),
             "과거 뉴스, 경기, 선수 및 시즌 기록의 동일 객체 참조");
         Check(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Batting.H == 3, "시즌 합계 유지");
+        Check(archive.HomeBatters[0].Player.OverTenWar&&ReferenceEquals(archive.HomeBatters[0].Player.LegacySon,archive.AwayPitchers[0].Player)&&
+            ReferenceEquals(archive.AwayPitchers[0].Player.LegacyFather,archive.HomeBatters[0].Player),"선수 칭호와 가족 순환 참조 유지");
+        Check(restored.Newsroom.Articles.Single(a=>a.Id==article.Id).Body==article.Body,"긴 유니코드 기사 유지");
+        CompareDetailFields(game.Business,archive.Business);
+        CompareDetailFields(game.Environment,archive.Environment);
         // Even after repeated accesses/save, archive remains canonical.
         var again = GameSaveStore.Decode(GameSaveStore.Encode(restored)).League.Seasons[0].Schedule[0];
         CompareArchivedDetails(game, again);
         var legacyAgain = GameSaveStore.Decode(GameSaveStore.EncodeV54ForTest(restored)).League.Seasons[0].Schedule[0];
         CompareArchivedDetails(game, legacyAgain);
+    }
+
+    private static byte[] Inflate(byte[] compressed)
+    {
+        using var input=new System.IO.MemoryStream(compressed,false);
+        using var zip=new System.IO.Compression.GZipStream(input,System.IO.Compression.CompressionMode.Decompress);
+        using var output=new System.IO.MemoryStream();
+        zip.CopyTo(output);
+        return output.ToArray();
     }
 
     private static void CompareArchivedDetails(BallGame a, BallGame b)

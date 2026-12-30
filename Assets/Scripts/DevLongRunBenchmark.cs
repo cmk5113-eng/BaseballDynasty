@@ -43,6 +43,8 @@ namespace BaseballDynasty
         public int Year;
         public readonly DevBenchmarkTiming Timing = new DevBenchmarkTiming();
         public double SavePrepMs, SaveMs, LoadMs;
+        public double SaveModelPrepMs, SaveGraphMs, SaveHashMs, SaveBackupCheckMs, SaveCommitMs;
+        public double LoadHashMs, LoadGraphMs, LoadMigrationMs;
         public long SaveBytes = -1, ManagedBytes = -1, AllocatedBytes = -1;
         public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
         public int SaveObjects = -1, SaveValues = -1, ArchivedGames = -1;
@@ -135,7 +137,7 @@ namespace BaseballDynasty
                 _months = Writer("months.csv");
                 _months.WriteLine("year,month,status," + TimingHeader);
                 _years = Writer("years.csv");
-                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes");
+                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes,save_model_prep_ms,save_graph_codec_ms,save_hash_ms,save_backup_check_ms,save_commit_ms,load_hash_ms,load_graph_codec_ms,load_migration_ms");
                 var clock = Stopwatch.StartNew();
                 _simulation = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
                 Date = _simulation.Calendar.CurrentDate;
@@ -261,6 +263,12 @@ namespace BaseballDynasty
             clock.Restart();
             bool success = GameSaveStore.TrySaveForTest(_checkpoint, 0, _simulation, out string reason);
             _year.SaveMs = clock.Elapsed.TotalMilliseconds;
+            var io = GameSaveStore.LastSaveTiming;
+            if (io != null)
+            {
+                _year.SaveModelPrepMs = io.PrepareMs; _year.SaveGraphMs = io.GraphMs;
+                _year.SaveHashMs = io.HashMs; _year.SaveBackupCheckMs = io.RepairMs; _year.SaveCommitMs = io.CommitMs;
+            }
             if (!success) throw new IOException("Isolated autosave failed: " + reason);
             _year.SaveBytes = new FileInfo(Path.Combine(_checkpoint, "auto.bdsv")).Length;
             var stats = SessionGraph.LastWriteStats;
@@ -281,6 +289,9 @@ namespace BaseballDynasty
             var clock = Stopwatch.StartNew();
             bool success = GameSaveStore.TryLoadForTest(_checkpoint, 0, false, out var restored, out string reason);
             _year.LoadMs = clock.Elapsed.TotalMilliseconds;
+            var io = GameSaveStore.LastLoadTiming;
+            if (io != null)
+            { _year.LoadHashMs = io.HashMs; _year.LoadGraphMs = io.GraphMs; _year.LoadMigrationMs = io.MigrationMs; }
             if (!success || restored == null) throw new IOException("Isolated load failed: " + reason);
             if (restored.Calendar.CurrentDate != Date || restored.League.Seasons.Count != _simulation.League.Seasons.Count)
                 throw new InvalidDataException("Isolated checkpoint restored a different timeline.");
@@ -323,7 +334,9 @@ namespace BaseballDynasty
                 _year.ManagedBytes.ToString(Inv), _year.AllocatedBytes.ToString(Inv), _year.RegularGames.ToString(Inv),
                 _year.FuturesGames.ToString(Inv), _year.Forfeits.ToString(Inv), _year.Articles.ToString(Inv),
                 _year.SaveObjects.ToString(Inv), _year.SaveValues.ToString(Inv), _year.ArchivedGames.ToString(Inv),
-                _year.ArchiveBytes.ToString(Inv), _year.SaveBlobBytes.ToString(Inv)));
+                _year.ArchiveBytes.ToString(Inv), _year.SaveBlobBytes.ToString(Inv),
+                N(_year.SaveModelPrepMs), N(_year.SaveGraphMs), N(_year.SaveHashMs), N(_year.SaveBackupCheckMs), N(_year.SaveCommitMs),
+                N(_year.LoadHashMs), N(_year.LoadGraphMs), N(_year.LoadMigrationMs)));
         }
         private void Flush()
         {
