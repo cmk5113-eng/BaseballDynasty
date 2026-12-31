@@ -123,8 +123,9 @@ namespace BaseballDynasty
         {
             float index = LeagueEconomy.CostIndex(year);
             float flexibility = Clamp((club.CashEok - 55f * index) * .10f, -22f * index, 35f * index);
-            float target = annualMargin * .86f + flexibility +
-                (club.Strategy == "우승 도전" ? 12f : club.Strategy == "리빌딩" ? -10f : 2f);
+            bool winNow = club.Strategy == "우승 도전";
+            float target = annualMargin * (winNow && club.CashEok >= 55f * index ? .94f : .86f) + flexibility +
+                (winNow ? 18f : club.Strategy == "리빌딩" ? -10f : 2f) * index;
             // Keep a buffer for upcoming operating losses; never cancel existing contracts.
             float projectedCash = club.CashEok + Math.Min(0f, recentMonthlyNet) * 3f;
             if (projectedCash < 30f) target -= Clamp(30f - projectedCash, 0f, 30f);
@@ -220,6 +221,9 @@ namespace BaseballDynasty
 
         // Maximum willingness relative to an independent performance-based benchmark,
         // never the agent's asking price. An AI with no role for the player can pass.
+        public static bool IsPriorityPosition(TradeClub club, PlayerData player) =>
+            club != null && Role(player) == (club.PriorityPosition == "CP" ? "RP" : club.PriorityPosition);
+
         public static float FAInterest(TradeClub club, FACandidate candidate) =>
             FAInterest(club, candidate, candidate.Asking.Years);
 
@@ -231,21 +235,26 @@ namespace BaseballDynasty
                 (x.ContractYears > 0 || x.RenewalPendingSeason > 0) && Role(x) == role)
                 .Select(x => Estimate(x, club)).OrderByDescending(x => x).ToList();
             bool shortage = depth.Count < MinRole(role);
-            bool need = role == club.PriorityPosition || shortage;
+            bool priority = IsPriorityPosition(club, p);
+            bool need = priority || shortage;
             bool original = club == candidate.Origin;
             int slots = StarterSlots(role);
             float incumbent = depth.Count == 0 ? 50f : depth[Math.Min(slots, depth.Count) - 1];
             float upgrade = Estimate(p, club) - incumbent;
             if (!need && upgrade < (original ? -8f : -3f)) return 0f;
             if (shortage && upgrade < -12f && !original) return 0f;
-            float interest = original ? .98f : need ? .95f : .75f;
-            interest += Clamp(upgrade * .012f, -.18f, .15f);
-            if (club.Strategy == "우승 도전") interest += .05f;
-            if (club.Strategy == "리빌딩") interest += p.Age <= 28 ? .04f : p.Age >= 33 ? -.17f : -.05f;
+            bool winNow = club.Strategy == "우승 도전";
+            bool rebuild = club.Strategy == "리빌딩";
+            float interest = .82f + (original ? .14f : 0f) + (priority ? .18f : 0f);
+            interest += Clamp(upgrade * .012f, -.18f, .22f);
+            if (shortage) interest += .10f;
+            if (winNow) interest += .13f + (priority ? .12f : 0f);
+            else if (rebuild) interest += p.Age <= 28 ? .05f : p.Age >= 33 ? -.18f : -.05f;
+            else interest += .03f;
             if (club.CashEok < 45f) interest -= .10f;
-            if (club.Strategy == "리빌딩" && p.Age >= 32 && years >= 3) interest -= .08f;
-            if (shortage) interest += .06f;
-            return Clamp(interest + (club.Negotiation - 70) * .001f, .45f, 1.15f);
+            if (rebuild && p.Age >= 32 && years >= 3) interest -= .10f;
+            float ceiling = winNow ? 1.55f : rebuild ? 1.18f : 1.36f;
+            return Clamp(interest + (club.Negotiation - 70) * .001f, .45f, ceiling);
         }
 
         // Called only after the player's current contract and prior-season obligations have expired.

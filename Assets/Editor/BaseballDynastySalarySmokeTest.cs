@@ -377,7 +377,7 @@ public static class BaseballDynastySalarySmokeTest
         market.RestoreReturnedCandidate(candidate);
         int count = market.Candidates.Count;
         var bid = market.BestRivalBid(date, candidate);
-        Check(bid != null && bid.Club == club && bid.Offer.SalaryEok < 20f, "Only the funded, interested club submits a bid");
+        Check(bid != null && bid.Club == club && bid.Offer.SalaryEok <= SalaryNegotiationData.FAAnnualSalary(p,market.WindowYear,3,s.League)*1.55f + .001f, "Only the funded, interested club submits a bid");
         float initialBid = bid.Offer.SalaryEok;
         candidate.Asking.SalaryEok = 50f;
         Check(market.BestRivalBid(date, candidate).Offer.SalaryEok == initialBid,
@@ -426,6 +426,72 @@ public static class BaseballDynastySalarySmokeTest
         Check(market.OwnSuperiorBids == 2 && Math.Abs(market.OwnFAContractTotalEok(market.WindowYear) - 300d) < .001d,
             "Winning upper bid and signed base-term contract counted once");
         Debug.Log("Independent FA bids, falling unsigned demand, counteroffers and pure price discovery passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Multi Club FA Auction")]
+    public static void RunMultiClubFAAuction()
+    {
+        var s = new GameSession();
+        var market = s.FreeAgents;
+        var date = new DateTime(market.WindowYear, 1, 1);
+        var rivals = s.Trades.Clubs.Take(3).ToArray();
+        foreach (var club in s.Trades.Clubs) club.PayrollBudgetEok = 0f;
+        foreach (var club in rivals)
+        {
+            club.Roster.FirstTeam.Clear(); club.Roster.SecondTeam.Clear();
+            club.PriorityPosition = "1B"; club.Strategy = "우승 도전";
+            club.CashEok = 200f; club.PayrollBudgetEok = 150f;
+        }
+        var p = new PlayerData { Name = "복수 FA 경쟁 테스트", Type = PlayerType.Batter, PrimaryPosition = "1B",
+            Age = 28, SalaryEok = 4f, ContractYears = 0, Contact = 95, Power = 95, Discipline = 95, Athleticism = 95,
+            LastSeasonRegistrationDays = RosterManagement.RegistrationDaysPerSeason,
+            Ambition = new PlayerAmbitionState { Kind = PlayerAmbitionKind.Money } };
+        var c = new FACandidate { Player = p, Grade = "C", Origin = null, PreviousSalaryEok = p.SalaryEok,
+            Asking = new FAOffer { Years = 3, SalaryEok = 50f }, Preference = "보장액 우선",
+            PreviousContractEnd = FAMarket.OpeningDate(market.WindowYear - 1) };
+        market.Candidates.Clear();
+        market.RestoreReturnedCandidate(c);
+        float winNow = RivalOperations.FAInterest(rivals[0],c,3);
+        rivals[0].Strategy = "리빌딩";
+        float rebuild = RivalOperations.FAInterest(rivals[0],c,3);
+        rivals[0].Strategy = "우승 도전"; rivals[0].PriorityPosition = "SS";
+        float nonPriority = RivalOperations.FAInterest(rivals[0],c,3);
+        rivals[0].PriorityPosition = "1B";
+        Check(winNow > rebuild && winNow > nonPriority, "Win-now and priority position independently increase bidding ceiling");
+        market.RefreshMarketQuotes(date,s.League);
+        var bids = market.RivalBids(date,c);
+        Check(bids.Count == 3 && bids.Select(b => b.Club).Distinct().Count() == 3 &&
+            bids.All(b => rivals.Contains(b.Club)), "Three funded competitors; six excluded");
+        Check(c.CounterRounds == 0 && c.CounterBids.Count == 0, "Opening bid review is non-binding");
+        var bid = bids.First();
+        var offer = new FAOffer { Years = bid.Offer.Years, SalaryEok = bid.Offer.SalaryEok,
+            BonusEok = bid.Offer.BonusEok + .10f, OptionEok = bid.Offer.OptionEok, Terms = bid.Offer.Terms };
+        float cash = s.Finance.CashEok;
+        string result = market.Sign(date,s.ClubName,c,offer,Array.Empty<PlayerData>(),100,s.Difficulty);
+        Check(result != null && result.Contains("재입찰") && c.CounterRounds == 1 &&
+            c.CounterBids.Select(b => b.Club).Distinct().Count() >= 2 &&
+            c.CounterBids.Count == c.CounterBids.Select(b => b.Club).Distinct().Count(),
+            "Multiple independent clubs can overbid in the same player submission");
+        Check(market.Candidates.Contains(c) && p.ContractYears == 0 && rivals.All(r => r.CashEok == 200f) &&
+            s.Finance.CashEok == cash, "No funds or player reserved before final signing");
+        var copy = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var restored = copy.FreeAgents.Candidates.Single(x => x.Player.Name == p.Name);
+        Check(restored.CounterRounds == 1 && restored.CounterBids.Count == c.CounterBids.Count &&
+            restored.CounterBids.All(b => copy.Trades.Clubs.Contains(b.Club)), "Multi-club standing bids survive save/load");
+        // Standing bids survive the owner passing and are eligible for the closing auction.
+        copy.FreeAgents.Advance(FAMarket.DeadlineDate(copy.FreeAgents.WindowYear),copy.ClubName,league:copy.League);
+        Check(!copy.FreeAgents.Candidates.Contains(restored) &&
+            copy.Trades.Clubs.Count(r => RosterManagement.Players(r.Roster).Contains(restored.Player)) == 1,
+            "Restored standing bids can settle into one contract");
+        // Fresh, untouched negotiation: AI must also raise against AI without an owner bid.
+        c.CounterRounds = 0; c.CounterBids.Clear();
+        market.Advance(FAMarket.DeadlineDate(market.WindowYear),s.ClubName,league:s.League);
+        Check(!market.Candidates.Contains(c) && rivals.Count(r => RosterManagement.Players(r.Roster).Contains(p)) == 1 &&
+            p.ContractYears == 3 && market.History.Any(h => h.Player == p &&
+                h.Detail.Contains("경쟁 3개 구단") && !h.Detail.Contains("재입찰 0건")) &&
+            p.SalaryEok > bid.Offer.SalaryEok,
+            "AI-only date generates real raises, awards exactly one contract and records competition");
+        Debug.Log("Multi-club FA auction and strategy preferences passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
@@ -567,6 +633,7 @@ public static class BaseballDynastySalarySmokeTest
         RunRookieSalaryBreakout();
         RunLowPaidRosterSalaryCatchUp();
         RunFAMarketPriceDiscovery();
+        RunMultiClubFAAuction();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
         RunRosterRenewalVisibility();

@@ -799,11 +799,11 @@ namespace BaseballDynasty
             if (c.Preference == "장기 계약") score *= 1f + 0.035f * (offer.Years - 1);
             if (c.Preference == "보장액 우선") score += offer.BonusEok * 0.12f;
             if (c.Preference == "원소속 선호" && buyer == c.Origin) score *= 1.12f;
-            if (c.Preference == "즉시전력 대우" && buyer != null && buyer.PriorityPosition == c.Player.PrimaryPosition) score *= 1.10f;
+            if (c.Preference == "즉시전력 대우" && RivalOperations.IsPriorityPosition(buyer, c.Player)) score *= 1.10f;
             int id = buyer == null ? 0 : league?.Clubs.FirstOrDefault(x=>x.Rival==buyer)?.Id ?? -1;
             var ranked = league?.LastCompleted?.Ranked();
             bool contender = ranked != null && ranked.Take(4).Any(x=>x.Club.Id==id);
-            bool need = buyer != null ? buyer.PriorityPosition == c.Player.PrimaryPosition :
+            bool need = buyer != null ? RivalOperations.IsPriorityPosition(buyer, c.Player) :
                 Roster(buyer).FirstTeam.Count(p=>p.PrimaryPosition==c.Player.PrimaryPosition) <= 1;
             return score * ContractRules.PreferenceFactor(c.Player,offer,buyer==c.Origin,contender,need);
         }
@@ -819,42 +819,61 @@ namespace BaseballDynasty
         private float ReferenceAnnual(FACandidate c, LeagueSimulation league, Dictionary<LeagueSeason, LeagueAnalytics> batch = null)
             => SalaryNegotiationData.FAAnnualSalary(c.Player, WindowYear, c.Asking.Years, league, batch);
 
-        // Nine independent, non-binding offers. Each club first appraises the player's
-        // role and talent, then tries its opening quote (or full ceiling) and steps down if it cannot afford
-        // the salary/bonus/options or compensation. Never reserve cash or sign here.
-        private List<FABid> VirtualRivalBids(FACandidate c, float reference, bool ceiling = false)
+        private sealed class RivalBidPlan
         {
-            var bids = new List<FABid>();
+            public FABid Opening, Ceiling;
+            public List<PlayerData> Protection;
+            public BidCapacity Capacity;
+        }
+
+        // Each club has its own independent, affordable ceiling. Recompute when
+        // market conditions change; never reserve cash or roster slots for offers.
+        private List<RivalBidPlan> RivalPlans(FACandidate c, float reference, bool includeCeiling)
+        {
+            var plans = new List<RivalBidPlan>();
             int years = c.Asking.Years;
+            float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
             foreach (var club in _trade.Clubs)
             {
                 float interest = RivalOperations.FAInterest(club, c, years);
                 if (interest <= 0f) continue;
                 var pool = ProtectionPool(club);
                 var protection = pool.Take(ProtectionLimit(c)).ToList();
-                var capacity = PrepareBidCapacity(c,club,protection,pool);
+                var capacity = PrepareBidCapacity(c, club, protection, pool);
                 if (capacity.Problem != null) continue;
-                var compensation = capacity.Compensation;
-                float cash = capacity.Cash - compensation.CashEok - 10f;
-                float payroll = club.PayrollBudgetEok - capacity.Payroll + CommittedPayroll(compensation.Player);
-                float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
+                float cash = capacity.Cash - capacity.Compensation.CashEok - 10f;
+                float payroll = club.PayrollBudgetEok - capacity.Payroll + CommittedPayroll(capacity.Compensation.Player);
                 if (cash < 0f || payroll < minimum) continue;
-                float maxAnnual = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f)) * (ceiling ? 1f : .90f);
-                // Price probes only. A club never bids above its independently estimated willingness.
-                for (int attempt = 0; attempt < 8 && maxAnnual >= minimum; attempt++)
+                float maximum = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f));
+                if (maximum < minimum) continue;
+
+                FABid Probe(float annual)
                 {
-                    float annual = (float)Math.Floor(maxAnnual * 10d + .0001d) / 10f;
-                    var offer = MarketOffer(c.Player, years, annual);
-                    if (Validate(c, club, offer, protection, capacity) == null)
+                    for (int attempt = 0; attempt < 8; attempt++)
                     {
-                        bids.Add(new FABid { Club = club, Offer = offer });
-                        break;
+                        float rounded = Math.Max(minimum, (float)Math.Floor(annual * 10d + .0001d) / 10f);
+                        var offer = MarketOffer(c.Player, years, rounded);
+                        if (Validate(c, club, offer, protection, capacity) == null)
+                            return new FABid { Club = club, Offer = offer };
+                        if (rounded <= minimum) break;
+                        annual = Math.Max(minimum, annual * .85f);
                     }
-                    maxAnnual *= .85f;
+                    return null;
                 }
+
+                var opening = Probe(Math.Max(minimum, maximum * .88f));
+                if (opening == null) continue;
+                var ceiling = includeCeiling ? Probe(maximum) : null;
+                if (ceiling != null && ceiling.Offer.SalaryEok < opening.Offer.SalaryEok)
+                    ceiling = opening;
+                plans.Add(new RivalBidPlan { Opening = opening, Ceiling = ceiling ?? opening,
+                    Capacity = capacity, Protection = protection });
             }
-            return bids;
+            return plans;
         }
+
+        private List<FABid> VirtualRivalBids(FACandidate c, float reference) =>
+            RivalPlans(c, reference, false).Select(p => p.Opening).ToList();
 
         // Opening demand follows the highest feasible virtual bid, with a small
         // bargaining margin. If the market passes entirely, the player starts lower
@@ -891,58 +910,104 @@ namespace BaseballDynasty
             }
         }
 
-        public FABid BestRivalBid(DateTime date, FACandidate c) =>
-            BestRivalBid(date, c, _finance.DifficultySession?.League, null);
+        public FABid BestRivalBid(DateTime date, FACandidate c) => RivalBids(date, c).FirstOrDefault();
 
-        private FABid BestRivalBid(DateTime date, FACandidate c, LeagueSimulation league,
-            Dictionary<LeagueSeason, LeagueAnalytics> batch)
+        private IEnumerable<FABid> FeasibleCounterBids(FACandidate c) =>
+            (c.CounterBids ?? new List<FABid>()).Where(b => b != null && b.Club != null &&
+                _trade.Clubs.Contains(b.Club) &&
+                Validate(c, b.Club, b.Offer, RecommendedProtection(c, b.Club)) == null);
+
+        private List<FABid> RankedBids(FACandidate c, IEnumerable<FABid> bids) =>
+            bids.GroupBy(b => b.Club).Select(g => g.OrderByDescending(b => Score(c, b.Club, b.Offer)).First())
+                .OrderByDescending(b => Score(c, b.Club, b.Offer)).ToList();
+
+        // One leading offer per club. Actual counters win ties with projections.
+        // Opening the UI never advances an auction or changes saved state.
+        public List<FABid> RivalBids(DateTime date, FACandidate c)
         {
-            if (!IsOpen(date) || !Candidates.Contains(c)) return null;
-            // A real counteroffer remains on the table until it becomes infeasible.
-            // Merely looking at the negotiation screen never submits one.
-            return VirtualRivalBids(c, ReferenceAnnual(c, league, batch))
-                .Concat((c.CounterBids ?? new List<FABid>()).Where(b =>
-                    Validate(c, b.Club, b.Offer, RecommendedProtection(c, b.Club)) == null))
-                .OrderByDescending(b => Score(c, b.Club, b.Offer)).FirstOrDefault();
+            if (!IsOpen(date) || !Candidates.Contains(c)) return new List<FABid>();
+            return RankedBids(c, FeasibleCounterBids(c).Concat(
+                VirtualRivalBids(c, ReferenceAnnual(c, _finance.DifficultySession?.League))));
         }
 
-        public const int MaxCounterRounds = 2;
+        public const int MaxCounterRounds = 3;
+        private const float MinimumRaise = 1.015f;
 
-        private FABid TryCounterOffer(FACandidate c, FAOffer playerOffer)
+        // Find the smallest feasible winning raise, not the club's full budget.
+        private FABid RaiseBid(FACandidate c, RivalBidPlan plan, float leadingScore)
         {
-            if (c.CounterRounds >= MaxCounterRounds) return null;
-            float reference = ReferenceAnnual(c, _finance.DifficultySession?.League);
-            float initialBest = VirtualRivalBids(c, reference).Select(b => Score(c, b.Club, b.Offer)).DefaultIfEmpty(0f).Max();
-            float target = Math.Max(Score(c, null, playerOffer), initialBest) * 1.015f;
-            // Initial indications leave a margin for a genuine, funded counter.
-            // The ceiling remains independent of the player's bid.
-            var ceilings = VirtualRivalBids(c, reference, true)
-                .Where(b => Score(c, b.Club, b.Offer) > target)
-                .OrderByDescending(b => Score(c, b.Club, b.Offer));
-            foreach (var maximum in ceilings)
+            var maximum = plan.Ceiling;
+            float target = leadingScore * MinimumRaise;
+            if (Score(c, maximum.Club, maximum.Offer) <= target) return null;
+            if (Score(c, plan.Opening.Club, plan.Opening.Offer) > target) return plan.Opening;
+            float lo = plan.Opening.Offer.SalaryEok, hi = maximum.Offer.SalaryEok;
+            var winner = maximum.Offer;
+            for (int i = 0; i < 12 && hi - lo > .05f; i++)
             {
-                var pool = ProtectionPool(maximum.Club);
-                var protection = pool.Take(ProtectionLimit(c)).ToList();
-                var capacity = PrepareBidCapacity(c,maximum.Club,protection,pool);
-                if (capacity.Problem != null) continue;
-                // Find a modest winning bid rather than immediately paying the maximum.
-                float lo = LeagueEconomy.MinimumDomesticSalary(WindowYear), hi = maximum.Offer.SalaryEok;
-                var winner = maximum.Offer;
-                for (int i = 0; i < 12 && hi - lo > .05f; i++)
-                {
-                    float mid = (lo + hi) * .5f;
-                    var offer = MarketOffer(c.Player, maximum.Offer.Years, mid);
-                    if (Score(c, maximum.Club, offer) > target && Validate(c, maximum.Club, offer, protection, capacity) == null)
-                    { winner = offer; hi = mid; }
-                    else lo = mid;
-                }
-                var counter = new FABid { Club = maximum.Club, Offer = winner };
-                c.CounterBids ??= new List<FABid>();
-                c.CounterBids.Add(counter);
-                c.CounterRounds++;
-                return counter;
+                float mid = (lo + hi) * .5f;
+                var offer = MarketOffer(c.Player, maximum.Offer.Years, mid);
+                if (Score(c, maximum.Club, offer) > target &&
+                    Validate(c, maximum.Club, offer, plan.Protection, plan.Capacity) == null)
+                { winner = offer; hi = mid; }
+                else lo = mid;
             }
-            return null;
+            return new FABid { Club = maximum.Club, Offer = winner };
+        }
+
+        // Lower ceilings bid first, then stronger clubs may overbid them. Each
+        // club can raise at most once per sweep; a leading club never bids itself up.
+        private List<FABid> CounterSweep(FACandidate c, List<RivalBidPlan> plans, float score, TradeClub leader)
+        {
+            var raised = new List<FABid>();
+            foreach (var plan in plans.OrderBy(p => Score(c, p.Ceiling.Club, p.Ceiling.Offer)))
+            {
+                if (plan.Opening.Club == leader) continue;
+                var bid = RaiseBid(c, plan, score);
+                if (bid == null) continue;
+                raised.Add(bid);
+                leader = bid.Club;
+                score = Score(c, bid.Club, bid.Offer);
+            }
+            return raised;
+        }
+
+        private List<FABid> TryCounterOffers(FACandidate c, FAOffer playerOffer)
+        {
+            if (c.CounterRounds >= MaxCounterRounds) return new List<FABid>();
+            var plans = RivalPlans(c, ReferenceAnnual(c, _finance.DifficultySession?.League), true);
+            // Review already requires beating every feasible actual offer. A
+            // virtual leader can still turn its opening into a real bid here.
+            var raised = CounterSweep(c, plans, Score(c, null, playerOffer), null);
+            if (raised.Count == 0) return raised;
+            c.CounterBids ??= new List<FABid>();
+            foreach (var bid in raised)
+            {
+                c.CounterBids.RemoveAll(b => b != null && b.Club == bid.Club);
+                c.CounterBids.Add(bid);
+            }
+            c.CounterRounds++;
+            return raised;
+        }
+
+        // AI-only signing dates use the same auction even when the player never
+        // negotiates. Start from all opening/standing bids and allow bounded sweeps.
+        private FABid ResolveRivalAuction(FACandidate c, LeagueSimulation league,
+            Dictionary<LeagueSeason, LeagueAnalytics> batch, out int competitors, out int raises)
+        {
+            var plans = RivalPlans(c, ReferenceAnnual(c, league, batch), true);
+            var bids = RankedBids(c, FeasibleCounterBids(c).Concat(plans.Select(p => p.Opening)));
+            competitors = bids.Count;
+            raises = 0;
+            var leader = bids.FirstOrDefault();
+            if (leader == null || competitors < 2) return leader;
+            for (int round = 0; round < MaxCounterRounds; round++)
+            {
+                var raised = CounterSweep(c, plans, Score(c, leader.Club, leader.Offer), leader.Club);
+                if (raised.Count == 0) break;
+                raises += raised.Count;
+                leader = raised.Last();
+            }
+            return leader;
         }
 
         public string Review(DateTime date, FACandidate c, FAOffer offer, IReadOnlyCollection<PlayerData> protection, int negotiation, string difficulty)
@@ -966,8 +1031,7 @@ namespace BaseballDynasty
             float floor = Score(c, null, c.Asking) * Math.Max(.60f, Math.Min(.98f, rate));
             if (score < floor) return PlayerAgent.Label(c.Player) + ": 제안을 거절했습니다. 희망 보장액과 실현 가능한 성과급, 계약 기간을 함께 고려해 조정해 보세요.";
             // Negotiation discounts may soften an initial projection, never a submitted rival bid.
-            float realBest = (c.CounterBids ?? new List<FABid>()).Where(b =>
-                Validate(c, b.Club, b.Offer, RecommendedProtection(c, b.Club)) == null)
+            float realBest = FeasibleCounterBids(c)
                 .Select(b => Score(c, b.Club, b.Offer)).DefaultIfEmpty(0f).Max();
             if (realBest > 0f && score <= realBest)
                 return "AI 구단의 확정 경쟁 제안보다 선수에게 유리한 조건을 제시해야 합니다.";
@@ -983,12 +1047,13 @@ namespace BaseballDynasty
         {
             string problem = Review(date, c, offer, protection, negotiation, difficulty, out bool superiorBid);
             if (problem != null) return problem;
-            var counter = TryCounterOffer(c, offer);
-            if (counter != null)
+            var counters = TryCounterOffers(c, offer);
+            if (counters.Count > 0)
             {
                 if (superiorBid) _ownSuperiorBids++;
-                return counter.Club.Name + " 재입찰 (" + c.CounterRounds + "/" + MaxCounterRounds + ") · " +
-                    OfferText(counter.Offer) + "\n계약은 아직 체결되지 않았습니다. 조건을 올리거나 다른 선수를 협상하세요.";
+                var leader = counters.Last();
+                return counters.Count + "개 구단 재입찰 (" + c.CounterRounds + "/" + MaxCounterRounds + ") · 최고 " + leader.Club.Name + " " +
+                    OfferText(leader.Offer) + "\n" + string.Join(" · ", counters.Select(b => b.Club.Name)) + "\n계약은 아직 체결되지 않았습니다. 조건을 올리거나 다른 선수를 협상하세요.";
             }
             Complete(date, ownName, c, null, offer, protection);
             if (superiorBid) _ownSuperiorBids++;
@@ -1276,10 +1341,11 @@ namespace BaseballDynasty
                 foreach (var c in Candidates.OrderByDescending(p => p.Asking.Guaranteed).ToList())
                 {
                     if (limit <= 0) break;
-                    var bid = BestRivalBid(date, c, marketLeague, marketAnalytics);
+                    var bid = ResolveRivalAuction(c, marketLeague, marketAnalytics, out int competitors, out int raises);
                     if (bid == null) continue;
                     if (date.Month == 2 && Score(c, bid.Club, bid.Offer) < Score(c, c.Origin, c.Asking) * 0.90f) continue;
                     Complete(date, ownName, c, bid.Club, bid.Offer, RecommendedProtection(c, bid.Club));
+                    if (competitors > 1) History[History.Count - 1].Detail += " · 경쟁 " + competitors + "개 구단 / 재입찰 " + raises + "건";
                     if (operations != null && league != null)
                         operations.RecordFA(date, league.Clubs.FirstOrDefault(team => team.Rival == bid.Club)?.Id ?? -1, c, bid.Offer);
                     limit--;

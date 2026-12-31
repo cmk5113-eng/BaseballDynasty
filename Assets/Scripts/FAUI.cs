@@ -155,13 +155,23 @@ namespace BaseballDynasty
                 22, _muted, 0.045f, 0.84f, 0.95f, 0.90f);
             TradeLabel(dialog.transform, "야망: " + ContractRules.AmbitionLabel(c.Player) + " · " + c.Preference + " / 희망 " + c.Asking.Years + "년 · 최대 " + FormatMoney(c.Asking.Maximum), 22, _white, 0.045f, 0.77f, 0.95f, 0.84f, true);
 
-            var bid = market.BestRivalBid(_session.Calendar.CurrentDate, c);
+            var bids = market.RivalBids(_session.Calendar.CurrentDate, c);
+            var bid = bids.FirstOrDefault();
             string bidText = !open ? "FA 계약 기간 종료 · 12월 1일 재개" : bid == null ? "현재 경쟁 구단의 예상 제안 없음" :
-                bid.Club.Name + ((c.CounterBids?.Contains(bid) ?? false) ? " 실제 재입찰: " : " 최초 예상 제안: ") +
-                bid.Offer.Years + "년 / 연봉 " + FormatMoney(bid.Offer.SalaryEok) + " / 보장 " + FormatMoney(bid.Offer.Guaranteed);
-            if (open) bidText += " · AI 재입찰 " + c.CounterRounds + "/" + FAMarket.MaxCounterRounds;
-            TradeLabel(dialog.transform, bidText + "\n특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
-                21, _muted, 0.045f, 0.66f, 0.95f, 0.76f);
+                "경쟁 " + bids.Count + "개 구단 · 최고 " + bid.Club.Name + ((c.CounterBids?.Contains(bid) ?? false) ? " (재입찰)" : " (예상)") +
+                " / 보장 " + FormatMoney(bid.Offer.Guaranteed);
+            if (open) bidText += " · 재입찰 " + c.CounterRounds + "/" + FAMarket.MaxCounterRounds;
+            var rivalLabel = TradeLabel(dialog.transform, bidText, 21, _white, .045f, .715f, bids.Count > 0 ? .755f : .95f, .76f, true);
+            rivalLabel.resizeTextForBestFit = true; rivalLabel.resizeTextMinSize = 16; rivalLabel.resizeTextMaxSize = 21;
+            if (bids.Count > 0)
+                RuntimeUI.Button(dialog.transform, "경쟁 제안 " + bids.Count + "건", _panel2, _white,
+                    new Vector2(.77f,.715f), new Vector2(.955f,.765f), Vector2.zero, Vector2.zero, () =>
+                    {
+                        var input = new[] { _faYears.text, _faSalary.text, _faBonus.text, _faOption.text };
+                        ShowFARivalBids(c, bids, input);
+                    });
+            TradeLabel(dialog.transform, "특수능력: " + c.Player.SpecialSkillText + "\n" + PlayerAgent.Label(c.Player) + " / 단장: " + (gm == null ? "공석" : gm.Name + " / 협상 " + gm.GetGrade(gm.Negotiation)),
+                20, _muted, .045f, .66f, .95f, .715f);
             TradeLabel(dialog.transform, open ? "계약 조건 제안  (단위: 억 원)" : "희망 계약 조건  (열람 전용 · 억 원)", 24, _white, 0.045f, 0.58f, 0.95f, 0.65f, true);
 
             _faYears = FAField(dialog.transform, "계약 기간 (년)", _faDraft.Years.ToString(CultureInfo.InvariantCulture), 0.045f, 0.18f);
@@ -197,6 +207,40 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "닫기", _panel2, _white,
                 new Vector2(0.79f, 0.045f), new Vector2(0.955f, 0.12f), Vector2.zero, Vector2.zero, CloseModal);
             UpdateFAPreview();
+        }
+
+        private void ShowFARivalBids(FACandidate candidate, List<FABid> bids, string[] draftInput)
+        {
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget = true;
+            _modalLayer.GetComponent<Image>().color = new Color(0, 0, 0, 0.72f);
+            var dialog = RuntimeUI.Panel(_modalLayer.transform, "FARivalBids", _panel,
+                new Vector2(.13f,.07f), new Vector2(.87f,.93f), Vector2.zero, Vector2.zero);
+            TradeLabel(dialog.transform, DisplayPlayerName(candidate.Player) + " · 경쟁 제안 " + bids.Count + "건",
+                34, _white, .045f,.90f,.95f,.98f,true);
+            TradeLabel(dialog.transform, "선수 선호 조건을 반영한 순위 · 예상 제안은 확정 계약이 아닙니다.",
+                21, _muted, .045f,.83f,.95f,.90f);
+            var content = RuntimeUI.ScrollArea(dialog.transform, "RivalBidRows", new Vector2(.045f,.15f),
+                new Vector2(.955f,.82f), Vector2.zero, Vector2.zero, Mathf.Max(500f,bids.Count*110f));
+            for (int i = 0; i < bids.Count; i++)
+            {
+                var bid = bids[i];
+                float y = -i * 110f;
+                var row = RuntimeUI.Panel(content,"RivalBidRow",_panel2,new Vector2(0,1),new Vector2(1,1),
+                    new Vector2(0,y-104f),new Vector2(0,y));
+                bool actual = candidate.CounterBids?.Contains(bid) ?? false;
+                TradeLabel(row.transform, (i == 0 ? "최고 제안 · " : "") + bid.Club.Name +
+                    (actual ? " · 실제 재입찰" : " · 예상 제안"), 24,_white,.025f,.68f,.98f,.99f,true);
+                TradeLabel(row.transform, bid.Club.Strategy + " / 우선 보강 " + bid.Club.PriorityPosition +
+                    (RivalOperations.IsPriorityPosition(bid.Club,candidate.Player) ? " (일치)" : ""),
+                    20,_muted,.025f,.37f,.98f,.68f);
+                TradeLabel(row.transform, bid.Offer.Years + "년 · 연봉 " + FormatMoney(bid.Offer.SalaryEok) +
+                    " / 보장 " + FormatMoney(bid.Offer.Guaranteed) + " / 최대 " + FormatMoney(bid.Offer.Maximum),
+                    21,_white,.025f,.02f,.98f,.37f);
+            }
+            RuntimeUI.Button(dialog.transform,"협상으로 돌아가기",_session.ClubColor,_white,
+                new Vector2(.67f,.035f),new Vector2(.955f,.12f),Vector2.zero,Vector2.zero,
+                () => ShowFANegotiation(draftInput));
         }
 
         private static string DecimalText(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
