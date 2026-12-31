@@ -130,14 +130,14 @@ namespace BaseballDynasty
                 if (BalanceOnly)
                 {
                     _summary.WriteLine("balance_only=true / annual disk checkpoints=skipped / save, load and archive metrics not measured.");
-                    _summary.WriteLine("Balance files: balance_league.csv / balance_players.csv / balance_salary.csv / balance_clubs.csv / balance_rosters.csv / balance_forfeits.csv / balance_fa.csv.");
+                    _summary.WriteLine("Balance files: balance_league.csv / balance_players.csv / balance_salary.csv / balance_clubs.csv / balance_rosters.csv / balance_forfeits.csv / balance_fa.csv / ai_finance.csv.");
                     _summary.WriteLine("Rates: last annual contractual rate recorded by contract/payroll ledger; actual salary paid is separate (includes floor distributions; signing bonuses/performance options are not included). Player IDs are unique within this run; salary rates are nominal Eok, base-year rates divide by salary index.");
                     _summary.WriteLine("Salary cohorts: major regular = >=65% of role workload (500 PA / 150 SP IP / 50 RP IP); farm regular = below that major threshold and >=50% farm workload (350 PA / 100 SP IP / 40 RP IP). Other = remaining paid players. Base-year medians divide nominal salary by the annual salary index; minimum rate share is a 0-1 fraction of paid domestic players.");
                     _summary.WriteLine("League: competitive games exclude administrative forfeits; qualification uses official scheduled games per team. Club standings include administrative scores. WAR and player stats use regular-season records; no recorded first-team WAR counts as zero.");
                     _summary.WriteLine("Roster snapshot: start of month after boundary decisions; eligibility excludes retired/military/suspended/future-draft/unsigned/injury. Forfeit rows are per failed side with actual lineup slots, starter and available arms; a player is counted in the first blocking category only.");
                     _summary.WriteLine("Club payroll/revenue/net use completed monthly ledger entries; cap bands and settlements are actual (blank if missing); cash and roster are point-in-time values. FA deals are signed contracts, not offers. Incomplete years retain monthly/forfeit rows only.");
                 }
-                if (!BalanceOnly) _summary.WriteLine("Speed diagnostics: forfeits.csv / rosters.csv; save_bytes=primary slot; archive_file_bytes=referenced immutable chunks; archive_folder_bytes=all chunks on disk.");
+                if (!BalanceOnly) _summary.WriteLine("Speed diagnostics: forfeits.csv / rosters.csv / ai_finance.csv; save_bytes=primary slot; archive_file_bytes=referenced immutable chunks; archive_folder_bytes=all chunks on disk.");
                 _summary.WriteLine("Memory: managed_bytes=pre-GC year-end sample; managed_retained_bytes=after DEV-only collection; save/load memory fields are before/after snapshots, not peak. GC time is excluded from simulation/save/load timing. Packed season record bytes exclude reference tables and indices.");
                 _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=inline bulk blobs before outer gzip (excludes external chunks).");
                 _summary.Flush();
@@ -254,7 +254,7 @@ namespace BaseballDynasty
                 }
                 else _stage = Stage.Save;
             }
-            if (_balance != null && Date < _end && (Date.Month != from.Month || Date.Year != from.Year))
+            if (_balance != null && (Date.Month != from.Month || Date.Year != from.Year))
                 _balance.SnapshotRoster(_simulation, Date);
         }
 
@@ -552,4 +552,5 @@ namespace BaseballDynasty
     }
 }
 #endif
+
 

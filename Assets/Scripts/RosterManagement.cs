@@ -403,7 +403,8 @@ namespace BaseballDynasty
                 foreach (var p in Players(club.Roster).Where(p => p.RenewalPendingSeason > 0).ToList())
                 {
                     if (p.IsForeignPlayer) TryRenewRivalForeign(club, p, RenewalLeague, date, batch);
-                    else CloseExpiredContract(p, false, p.RenewalPendingSeason, RenewalLeague, club.Negotiation, batch);
+                    else CloseExpiredContract(p, false, p.RenewalPendingSeason, RenewalLeague, club.Negotiation, batch,
+                        RivalOperations.InRecovery(club, p.RenewalPendingSeason));
                 }
                 Review(club.Roster, club, date, false);
             }
@@ -426,7 +427,7 @@ namespace BaseballDynasty
             return p.IsForeignPlayer && p.IsAsianQuota ? Math.Min(rounded, ForeignPlayerMarket.AsianRenewalMaxEok(p)) : rounded;
         }
 
-        public static void CloseExpiredContract(PlayerData p, bool user, int season, LeagueSimulation league = null, int negotiation = 50, Dictionary<LeagueSeason, LeagueAnalytics> batch = null)
+        public static void CloseExpiredContract(PlayerData p, bool user, int season, LeagueSimulation league = null, int negotiation = 50, Dictionary<LeagueSeason, LeagueAnalytics> batch = null, bool recovery = false)
         {
             if (user || p.IsForeignPlayer)
             {
@@ -441,7 +442,10 @@ namespace BaseballDynasty
             {
                 p.ContractYears = 1;
                 p.RenewalPendingSeason = season;
-                float next = new SalaryNegotiationData().Quote(p, league, negotiation, batch).CounterEok;
+                var quote = new SalaryNegotiationData().Quote(p, league, negotiation, batch);
+                // A refinancing club uses the player's already-defined acceptable minimum,
+                // never a retroactive cut or a forced salary below the negotiation floor.
+                float next = recovery ? quote.MinimumEok : quote.CounterEok;
                 p.PriorSeasonSalaryEok = p.SalaryEok; p.SalaryEffectiveSeason = season;
                 p.SalaryEok = next; p.RenewalPendingSeason = 0; p.AnnualSigningBonusEok = 0f;
                 p.ContractDetails = null; p.FAAnnualOptionEok = 0f;
@@ -530,7 +534,8 @@ namespace BaseballDynasty
         {
             if (!p.IsForeignPlayer || p.RenewalPendingSeason <= 0) return false;
             var quote = new SalaryNegotiationData().Quote(p, league, club.Negotiation, batch);
-            if (!FAMarket.IsOpen(date) || club.CashEok - quote.AskingBonusEok < 10f ||
+            if (!FAMarket.IsOpen(date) || RivalOperations.InRecovery(club, date.Year) ||
+                club.CashEok - quote.AskingBonusEok < 10f * LeagueEconomy.CostIndex(date.Year) ||
                 (p.IsAsianQuota && !ForeignPlayerMarket.CanRenewAsian(club.Roster, p, p.RenewalPendingSeason, quote.AskingTotalEok)))
             {
                 club.Roster.FirstTeam.Remove(p); club.Roster.SecondTeam.Remove(p);
@@ -721,5 +726,6 @@ namespace BaseballDynasty
         }
     }
 }
+
 
 

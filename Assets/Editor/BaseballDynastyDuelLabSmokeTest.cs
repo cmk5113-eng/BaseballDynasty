@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Globalization;
+using System.Text;
 using System.Linq;
 using System.Reflection;
 using BaseballDynasty;
@@ -12,6 +14,66 @@ public static class BaseballDynastyDuelLabSmokeTest
     private static void Check(bool condition,string message)
     {
         if(!condition)throw new InvalidOperationException(message);
+    }
+
+    // Coach/fielding/handedness fixed. Each scenario tests a single change
+    // against the 70-rated neutral opponent, both team labels and two seeds.
+    [MenuItem("Baseball Dynasty/Tests/DEV Ability Balance Matrix")]
+    public static void RunAbilityMatrix()
+    {
+        string root = Path.Combine(Application.persistentDataPath, "Diagnostics", "AbilityMatrix",
+            DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(root);
+        string[] names = { "neutral", "contact", "power", "discipline", "athleticism", "stuff", "control",
+            "velocity", "stamina", "all-hitting", "all-pitching", "stamina-fatigue", "hitting-vs-pitching" };
+        const int gamesPerLeg = 250;
+        int completed = 0, total = names.Length * 4;
+        try
+        {
+            using var writer = new StreamWriter(Path.Combine(root, "matrix.csv"), false, new UTF8Encoding(true));
+            writer.WriteLine("scenario,seed,boosted_team,games,wins,losses,ties,runs,runs_allowed,avg,ops,era,whip,bb,k,hr");
+            for (int scenario = 0; scenario < names.Length; scenario++)
+            for (int seed = 0; seed < 2; seed++)
+            for (int mirror = 0; mirror < 2; mirror++)
+            {
+                var config = new DevDuelConfig { Games = gamesPerLeg, Seed = 20270325 + seed * 103,
+                    CarryFatigue = scenario == 11, UseForm = false };
+                var boosted = mirror == 0 ? config.A : config.B;
+                var other = mirror == 0 ? config.B : config.A;
+                if (scenario >= 1 && scenario <= 8 || scenario == 11)
+                {
+                    int index = scenario == 11 ? 7 : scenario - 1;
+                    var values = new[] { 70, 70, 70, 70 };
+                    values[index % 4] = 90;
+                    boosted.SetGroup(index >= 4, values[0], values[1], values[2], values[3]);
+                }
+                if (scenario == 9 || scenario == 12) boosted.SetGroup(false, 90, 90, 90, 90);
+                if (scenario == 10) boosted.SetGroup(true, 90, 90, 90, 90);
+                if (scenario == 12) other.SetGroup(true, 90, 90, 90, 90);
+                string path = Path.Combine(root, names[scenario] + "-" + seed + "-" + mirror);
+                using var lab = new DevDuelLab(config, path);
+                while (!lab.Finished)
+                {
+                    if (!Application.isBatchMode && lab.Played % 25 == 0 && EditorUtility.DisplayCancelableProgressBar(
+                        "DEV 투타 능력치 검증", names[scenario], (completed + lab.Played / (float)gamesPerLeg) / total))
+                        throw new OperationCanceledException("Ability matrix cancelled; completed reports remain at " + root);
+                    lab.Step();
+                }
+                Check(lab.Status == "COMPLETE" && lab.FixedRosterIntact(), "Ability matrix completion and fixed ratings");
+                var t = mirror == 0 ? lab.A : lab.B;
+                writer.WriteLine(string.Join(",", new object[] { names[scenario], config.Seed, mirror == 0 ? "A" : "B",
+                    t.Games, t.Wins, t.Losses, t.Ties, t.Runs, t.RunsAllowed,
+                    t.Batting.AVG.ToString("F4", CultureInfo.InvariantCulture),
+                    t.Batting.OPS.ToString("F4", CultureInfo.InvariantCulture),
+                    t.Pitching.ERA.ToString("F4", CultureInfo.InvariantCulture),
+                    (t.Pitching.Outs == 0 ? 0d : 3d * (t.Pitching.H + t.Pitching.BB) / t.Pitching.Outs).ToString("F4", CultureInfo.InvariantCulture),
+                    t.Batting.BB, t.Batting.K, t.Batting.HR }));
+                writer.Flush();
+                completed++;
+            }
+            Debug.Log("DEV Ability Matrix complete: " + (completed * gamesPerLeg) + " games, " + root);
+        }
+        finally { EditorUtility.ClearProgressBar(); }
     }
 
     [MenuItem("Baseball Dynasty/Tests/DEV 2-Club Duel Lab")]
@@ -89,3 +151,4 @@ public static class BaseballDynastyDuelLabSmokeTest
     }
 }
 #endif
+

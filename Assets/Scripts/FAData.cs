@@ -854,7 +854,7 @@ namespace BaseballDynasty
             float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
             foreach (var club in _trade.Clubs)
             {
-                if (club.CashEok < 10f || club.PayrollBudgetEok < minimum) continue;
+                if (RivalOperations.InRecovery(club, WindowYear) || club.CashEok < 10f || club.PayrollBudgetEok < minimum) continue;
                 var assessment = RivalOperations.AssessFA(club, c, years);
                 if (assessment.Interest <= 0f) continue;
                 var pool = ProtectionPool(club);
@@ -1338,7 +1338,8 @@ namespace BaseballDynasty
                         if (Eligible(p)) newlyEligible.Add((p, club));
                         else if (operations == null || league == null || !operations.TryNonRenewal(p, club, clubId, league, date, tryouts))
                         {
-                            RosterManagement.CloseExpiredContract(p, club == null, WindowYear, league, club?.Negotiation ?? 50, renewalAnalytics);
+                            RosterManagement.CloseExpiredContract(p, club == null, WindowYear, league, club?.Negotiation ?? 50, renewalAnalytics,
+                                club != null && RivalOperations.InRecovery(club, WindowYear));
                             if (club == null && roster.FirstTeam.Remove(p) && !roster.SecondTeam.Contains(p))
                                 roster.SecondTeam.Add(p);
                         }
@@ -1397,5 +1398,6 @@ namespace BaseballDynasty
         }
     }
 }
+
 
 

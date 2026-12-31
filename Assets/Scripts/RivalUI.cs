@@ -84,22 +84,47 @@ namespace BaseballDynasty
 
         private void DrawRivalFinances(Transform parent)
         {
-            TradeLabel(parent, "월별 모형 수익(경기·중계·스폰서·상품) 및 비용 · 계약금/보상금은 별도 즉시 반영", 20, _muted, .035f, .70f, .965f, .755f);
-            var list = _session.Rivals.Reports.Where(r => _rivalFocus < 0 || r.ClubId == _rivalFocus)
-                .OrderByDescending(r => r.Year).ThenByDescending(r => r.Month).ThenBy(r => r.ClubId).Take(108).ToList();
-            string[] headers = { "월", "구단", "수입", "선수 연봉", "운영비", "영업손익", "정산 후 현금" };
+            TradeLabel(parent, "영업손익과 회생 부채 별도 관리 · 행 선택 시 수익·지출 상세보기", 20, _muted, .035f, .70f, .965f, .755f);
+            var list = _session.Rivals.Reports.AsEnumerable().Reverse()
+                .Where(r => _rivalFocus < 0 || r.ClubId == _rivalFocus).Take(108).ToList();
+            string[] headers = { "월", "구단", "수입", "선수 연봉", "운영비", "영업손익", "현금/부채" };
             float[] borders = { 0, .13f, .33f, .46f, .59f, .72f, .85f, 1f };
             var content = CareerTable(parent, headers, borders, list.Count);
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
-                var row = LeagueRow(content, i, false);
+                var row = LeagueRow(content, i, false, () => DrawRivalFinanceDetail(r));
                 LeagueColumns(row.transform, new[] { r.Year + "." + r.Month.ToString("00"), _session.League.Clubs[r.ClubId].Rival.Name,
                     r.RevenueEok.ToString("0.0"), r.PayrollEok.ToString("0.0"), r.OtherExpenseEok.ToString("0.0"),
-                    r.NetEok.ToString("+0.0;-0.0;0.0"), r.CashAfterEok.ToString("0.0") }, borders, false, r.NetEok < 0 ? new Color(1f, .66f, .43f) : _white);
+                    r.NetEok.ToString("+0.0;-0.0;0.0"), r.CashAfterEok.ToString("0.0") + " / " + r.DetailDebtAfterEok.ToString("0.0") }, borders, false, r.NetEok < 0 ? new Color(1f, .66f, .43f) : _white);
             }
             if (list.Count == 0) TradeLabel(content, "아직 월별 재정 정산이 없습니다. 일정을 진행하세요.", 24, _muted, .02f, .83f, .98f, .99f);
             TradeLabel(parent, "단위: 억 원 · 최근 최대 108건", 18, _muted, .04f, .025f, .70f, .09f);
+        }
+
+        private void DrawRivalFinanceDetail(RivalMonthReport report)
+        {
+            // The existing centre is a modal; show a single textual breakdown without
+            // opening nested modals or mutating the finance ledger.
+            var club = _session.League.Clubs[report.ClubId];
+            var dialog = RosterDialog("RivalFinanceDetail", .075f, .055f);
+            var body = dialog.transform;
+            TradeLabel(body, club.Rival.Name + " · 월간 손익", 38, _white, .035f, .91f, .96f, .985f, true);
+            bool legacy = Math.Abs(report.DetailTicketEok + report.DetailMerchandiseEok + report.DetailVenueEok +
+                report.DetailSponsorEok + report.DetailMediaEok - report.RevenueEok) > .05f;
+            string detail = report.Year + "년 " + report.Month + "월 (억 원)\n" +
+                (legacy ? "구버전 기록: 세부 항목은 저장되지 않았습니다. 합계만 유효합니다.\n" : "\n") +
+                "입장료 " + report.DetailTicketEok.ToString("0.00") + " / 상품 " + report.DetailMerchandiseEok.ToString("0.00") +
+                "\n구장사업 " + report.DetailVenueEok.ToString("0.00") + " / 스폰서 " + report.DetailSponsorEok.ToString("0.00") +
+                "\n중계권 " + report.DetailMediaEok.ToString("0.00") + " / 총수익 " + report.RevenueEok.ToString("0.00") +
+                "\n\n선수 급여 " + report.PayrollEok.ToString("0.00") + " / 시설 유지 " + report.DetailFacilityEok.ToString("0.00") +
+                "\n마케팅 " + report.DetailMarketingEok.ToString("0.00") + " / 기타 " + report.DetailOtherEok.ToString("0.00") +
+                "\n영업손익 " + report.NetEok.ToString("+0.00;-0.00;0.00") +
+                "\n\n회생 지원 " + report.DetailRecoveryFundingEok.ToString("0.00") + " / 부채 상환 " + report.DetailDebtRepaymentEok.ToString("0.00") +
+                "\n정산 후 부채 " + report.DetailDebtAfterEok.ToString("0.00") + " / 현재 부채 " + club.Rival.RecoveryDebtEok.ToString("0.00");
+            TradeLabel(body, detail, 25, _white, .05f, .15f, .95f, .83f);
+            RuntimeUI.Button(body, "목록으로", _panel2, _white, new Vector2(.79f,.025f), new Vector2(.965f,.095f),
+                Vector2.zero, Vector2.zero, ShowRivalCenter);
         }
 
         private void DrawRivalMoves(Transform parent)
@@ -120,3 +145,4 @@ namespace BaseballDynasty
         }
     }
 }
+

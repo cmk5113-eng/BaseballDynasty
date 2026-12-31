@@ -12,6 +12,8 @@ namespace BaseballDynasty
         public int Negotiation;
         public float PayrollBudgetEok;
         public float CashEok = 320f;
+        // Recoverable emergency capital, not operating income.
+        public float RecoveryDebtEok;
         public RosterData Roster;
     }
 
@@ -314,4 +316,5 @@ namespace BaseballDynasty
         private static TradeDecision Reject(string message) => new TradeDecision { Accepted = false, Message = message };
     }
 }
+
 

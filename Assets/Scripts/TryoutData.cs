@@ -185,6 +185,33 @@ namespace BaseballDynasty
             return estimate;
         }
 
+        // Independent-league emergency replacements are ordinary low-talent,
+        // one-year players, not a hidden pool of free stars.
+        public PlayerData CreateEmergencyPlayer(string role, int clubId, DateTime date, ISet<string> reserved)
+        {
+            int seed = unchecked(20270311 + (++_generation * 97) + clubId * 7919 + date.Year * 31 + date.DayOfYear);
+            var random = new Random(seed);
+            var names = new GameRandom(unchecked(seed * 397 + 11273));
+            bool pitcher = role == "SP" || role == "RP";
+            var p = new PlayerData {
+                Name = KoreanNamePool.NextUnique(names, reserved), Age = random.Next(22, 32),
+                Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, PrimaryPosition = role, Nationality = "한국",
+                MilitaryState = MilitaryDuty.Completed, PotentialOverall = 60,
+                ThrowHand = random.NextDouble() < .75 ? "우" : "좌", BatSide = random.NextDouble() < .6 ? "우" : "좌",
+                Contact = random.Next(43, 59), Power = random.Next(40, 59), Discipline = random.Next(43, 59),
+                Athleticism = random.Next(45, 61), Stuff = random.Next(43, 60), Control = random.Next(43, 60),
+                Velocity = random.Next(43, 60), Stamina = role == "SP" ? random.Next(50, 66) : random.Next(40, 55),
+                Mental = 55, Durability = 65, Recovery = 60, Professionalism = 65, Growth = 48,
+                Consistency = 55, Clutch = 55, Teamwork = 65, Adaptability = 60,
+                ContractYears = 1, SalaryEok = LeagueEconomy.MinimumDomesticSalary(date.Year)
+            };
+            reserved.Add(p.Name);
+            p.PositionSkills.Add(role + " A");
+            if (pitcher) { p.PitchSkills.Add("포심 C"); p.PitchSkills.Add("슬라이더 C"); }
+            AppearanceRules.Ensure(p, seed);
+            return p;
+        }
+
         private void Generate(int seed, int year = LeagueEconomy.BaseYear,ISet<string> unavailableNames=null)
         {
             var rng = new Random(seed);
@@ -273,4 +300,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

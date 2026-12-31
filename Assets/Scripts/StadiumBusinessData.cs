@@ -231,7 +231,7 @@ namespace BaseballDynasty
 
         // One rival investment decision every three years, and only with reserve cash
         // and adequate attendance. At most one investment is selected by the annual AI decision.
-        public StadiumAmenityProject InvestRival(LeagueClub team,DateTime date,BusinessMonth previous)
+        public StadiumAmenityProject InvestRival(LeagueClub team,DateTime date,BusinessMonth previous,float capitalLimit=float.PositiveInfinity,float annualMaintenanceLimit=float.PositiveInfinity)
         {
             if(team?.Rival==null||team.Id<=0||previous==null||previous.HomeGames<50)return null;
             var existing=Portfolio(team.Id);
@@ -257,7 +257,10 @@ namespace BaseballDynasty
             foreach(var kind in ordered.OrderBy(k=>LevelAt(k,date,team.Id)))
             {
                 var q=Quote(kind,date,team.Id);
-                if(q==null||team.Rival.CashEok-q.CostEok<reserve)continue;
+                if(q==null||team.Rival.CashEok-q.CostEok<reserve||q.CostEok>capitalLimit)continue;
+                var d=Definition(kind);
+                float addedAnnual=(d.Monthly[q.TargetLevel-1]-(q.FromLevel==0?0f:d.Monthly[q.FromLevel-1]))*LeagueEconomy.CostIndex(date.Year)*12f;
+                if(addedAnnual>annualMaintenanceLimit)continue;
                 team.Rival.CashEok-=q.CostEok;portfolio.Projects.Add(q);_supportCache?.Clear();return q;
             }
             return null;
@@ -425,3 +428,4 @@ namespace BaseballDynasty
         }
     }
 }
+

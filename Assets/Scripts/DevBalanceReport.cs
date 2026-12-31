@@ -19,7 +19,8 @@ namespace BaseballDynasty
         private LeagueSimulation _league;
         private readonly bool _forfeitsOnly;
         private readonly List<StreamWriter> _writers = new();
-        private StreamWriter _leagueRows, _playerRows, _salaryRows, _clubRows, _rosterRows, _forfeits, _faRows;
+        private StreamWriter _leagueRows, _playerRows, _salaryRows, _clubRows, _rosterRows, _forfeits, _faRows, _rivalFinance;
+        private readonly Dictionary<int, int> _lastRivalFinanceMonth = new();
         private readonly Dictionary<PlayerData, int> _ids = new();
         private readonly Dictionary<PlayerData, int> _observedAge = new();
         private Dictionary<PlayerData, float> _previousWar = new();
@@ -54,6 +55,8 @@ namespace BaseballDynasty
                 _forfeits = Open(folder, forfeitsOnly ? "forfeits.csv" : "balance_forfeits.csv",
                     "date,scope,club_id,club_name,opponent_id,both_failed,lineup_slots,starter_present,engine_available_arms,raw_hitters,raw_pitchers,eligible_hitters,eligible_pitchers," +
                     string.Join(",", BlockNames.Select(n => "hit_" + n).Concat(BlockNames.Select(n => "pitch_" + n))));
+                _rivalFinance = Open(folder, "ai_finance.csv",
+                    "year,month,club_id,club_name,ticket_eok,merchandise_eok,venue_eok,sponsor_eok,media_eok,revenue_eok,payroll_eok,facilities_eok,marketing_eok,other_eok,expense_eok,operating_net_eok,settlement_bridge_eok,debt_repayment_eok,cash_after_settlement_eok,debt_after_settlement_eok,cash_at_snapshot_eok,debt_at_snapshot_eok,annual_payroll_budget_eok,ticket_price_won");
                 if (!forfeitsOnly) _faRows = Open(folder, "balance_fa.csv",
                     "signed_date,contract_season,player_id,name,club_name,years,annual_salary_eok,guaranteed_eok,maximum_eok,maximum_options_eok");
                 Active.Add(_league, this);
@@ -173,6 +176,20 @@ namespace BaseballDynasty
         {
             _clubName = s.ClubName;
             var band = s.Finance.GetDomesticCapBand(date.Year);
+            foreach (var team in s.League.Clubs.Skip(1))
+            {
+                var report = s.Rivals.Latest(team.Id);
+                if (report == null) continue;
+                int key = report.Year * 12 + report.Month;
+                if (_lastRivalFinanceMonth.TryGetValue(team.Id, out int last) && key <= last) continue;
+                _lastRivalFinanceMonth[team.Id] = key;
+                Row(_rivalFinance, report.Year, report.Month, team.Id, team.Name(s.ClubName),
+                    report.DetailTicketEok, report.DetailMerchandiseEok, report.DetailVenueEok, report.DetailSponsorEok,
+                    report.DetailMediaEok, report.RevenueEok, report.PayrollEok, report.DetailFacilityEok, report.DetailMarketingEok,
+                    report.DetailOtherEok, report.PayrollEok + report.OtherExpenseEok, report.NetEok, report.DetailRecoveryFundingEok,
+                    report.DetailDebtRepaymentEok, report.CashAfterEok, report.DetailDebtAfterEok, team.Rival.CashEok,
+                    team.Rival.RecoveryDebtEok, team.Rival.PayrollBudgetEok, s.Business.Clubs[team.Id].TicketPriceWon);
+            }
             foreach (var club in s.League.Clubs)
             {
                 var r = club.Roster;
@@ -391,4 +408,5 @@ namespace BaseballDynasty
     }
 }
 #endif
+
 

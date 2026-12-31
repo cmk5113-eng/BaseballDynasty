@@ -103,6 +103,8 @@ namespace BaseballDynasty
             string militarySummary = MilitaryRules.Advance(s, previousDate, true);
             string compensationSummary = s.FreeAgents.ResolveDue(planned.Date);
             if (!string.IsNullOrEmpty(militarySummary) || !string.IsNullOrEmpty(compensationSummary)) s.RosterManagement.ReviewAll(previousDate);
+            if (previousDate.Month >= 3 && previousDate.Month <= 10)
+                s.Rivals.EnsureMinimumRosters(s, previousDate);
             long beforeNewsSync = clock.ElapsedMilliseconds;
             s.Newsroom.Synchronize(s, previousDate);
             timing.NewsPreSyncMs = clock.ElapsedMilliseconds - beforeNewsSync;
@@ -197,4 +199,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

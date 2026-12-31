@@ -22,8 +22,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 60;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == 58 || version == 59 || version == FormatVersion;
+        public const int FormatVersion = 61;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == 58 || version == 59 || version == 60 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -200,6 +200,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV57ForTest(GameSession session) => EncodeVersion(session, 57);
         public static byte[] EncodeV58ForTest(GameSession session) => EncodeVersion(session, 58);
         public static byte[] EncodeV59ForTest(GameSession session) => EncodeVersion(session, 59);
+        public static byte[] EncodeV60ForTest(GameSession session) => EncodeVersion(session, 60);
         public static (int Inline, int Disk) HistoricalArchiveStateForTest(GameSession session)
         {
             var games = session.League.Seasons.Concat(session.League.Futures.Seasons)
@@ -682,3 +683,4 @@ namespace BaseballDynasty
 #endif
     }
 }
+

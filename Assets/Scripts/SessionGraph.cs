@@ -52,6 +52,9 @@ namespace BaseballDynasty
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
             if (type == typeof(BallGame) && field.Name == "_archiveSlice") return false;
+            if (version < 61 && ((type == typeof(ClubBusiness) || type == typeof(BusinessMonth)) && field.Name.StartsWith("Rival", StringComparison.Ordinal) ||
+                type == typeof(TradeClub) && field.Name == nameof(TradeClub.RecoveryDebtEok) ||
+                type == typeof(RivalMonthReport) && field.Name.StartsWith("Detail", StringComparison.Ordinal))) return false;
             if (version < 60 && type == typeof(LeagueSeason) &&
                 (field.Name == "_playerArchive" || field.Name == "_sangmuArchive")) return false;
             if (type == typeof(StadiumBusinessData) && field.Name == "_supportCache") return false;
@@ -1481,3 +1484,4 @@ namespace BaseballDynasty
         }
     }
 }
+

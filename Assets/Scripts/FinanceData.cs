@@ -192,9 +192,18 @@ namespace BaseballDynasty
             var teams = rosters.ToList();
             bool settled = teams.Count > 0 && teams.All(r => r.DomesticCapSettledSeason == year - 1);
             // Gross top-40 pay is the league reference, before each team's franchise exemption.
-            float average = teams.Count == 0 ? 0f : teams.Average(r => settled ?
-                r.DomesticCapSettledEok + r.FranchiseCapSettledExemptionEok :
-                GetDomesticCapSummary(r, year).GrossEok);
+            var values = teams.Select(r => settled ? r.DomesticCapSettledEok + r.FranchiseCapSettledExemptionEok :
+                GetDomesticCapSummary(r, year).GrossEok).OrderBy(x => x).ToList();
+            float average = values.Count == 0 ? 0f : values.Average();
+            if (DomesticCapBands.TryGetValue(year - 1, out var previous) && previous.AverageEok > 0f && values.Count >= 4)
+            {
+                // A collapsed roster is not a market wage reference. Preserve league-relative
+                // payrolls, but prevent a cascade of upper-cap violations from a sudden collapse.
+                float floor = previous.AverageEok * .65f;
+                var functioning = values.Where(x => x >= floor).ToList();
+                if (functioning.Count >= 4 && values.Any(x => x < previous.AverageEok * .50f)) average = functioning.Average();
+                average = Math.Max(previous.AverageEok * .95f, Math.Min(previous.AverageEok * 1.15f, average));
+            }
             DomesticCapBands[year] = average > 0f ? DomesticCapBand.FromAverage(year, average, !settled) : GetDomesticCapBand(year);
         }
 
@@ -782,4 +791,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

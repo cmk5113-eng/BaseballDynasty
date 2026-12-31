@@ -390,7 +390,7 @@ namespace BaseballDynasty
 
         // Annual AI capital allocation. Prioritize a role suited to the club strategy,
         // reserve operating cash, and never build merely because funds are available.
-        public FacilityProject InvestRival(LeagueClub club, DateTime date, float occupancy)
+        public FacilityProject InvestRival(LeagueClub club, DateTime date, float occupancy, float capitalLimit = float.PositiveInfinity, float annualMaintenanceLimit = float.PositiveInfinity)
         {
             if (club == null || club.Id <= 0 || club.Rival == null) return null;
             var plan = Management.Rivals.Find(p => p.ClubId == club.Id);
@@ -414,7 +414,8 @@ namespace BaseballDynasty
                 var d = Definition(k);
                 var q = repair ? RenovationQuote(k, date, club.Id) : new FacilityQuote { Kind = k, TargetLevel = level + 1,
                     BuildDays = d.Days[level - 1], CostEok = d.Costs[level - 1] * index };
-                if (club.Rival.CashEok - q.CostEok < reserve) continue;
+                float addedAnnual = repair ? 0f : (d.Maintenance[level] - d.Maintenance[level - 1]) * index * 12f;
+                if (club.Rival.CashEok - q.CostEok < reserve || q.CostEok > capitalLimit || addedAnnual > annualMaintenanceLimit) continue;
                 var p = new FacilityProject { Kind = k, FromLevel = level, TargetLevel = q.TargetLevel,
                     Start = date.Date, Finish = date.Date.AddDays(q.BuildDays), CostEok = q.CostEok };
                 club.Rival.CashEok -= q.CostEok; plan.Projects.Add(p); StadiumBusiness.InvalidateSupportCache();return p;
@@ -431,3 +432,4 @@ namespace BaseballDynasty
         }
     }
 }
+

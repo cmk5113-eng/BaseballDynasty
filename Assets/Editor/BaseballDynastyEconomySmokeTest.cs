@@ -65,6 +65,14 @@ public static class BaseballDynastyEconomySmokeTest
             Math.Abs(paid.CareerPayYears[0].PaidSalaryEok - 10f) < .001f && paid.SalaryEok == 1f, "Floor payout without salary rewrite");
         charges = bandFinance.SettleDomesticCapCharges(under, 2028, new DateTime(2028,12,1), 12f);
         Check(charges.Distribution == 0f && charges.Fine == 0f, "Floor charges are idempotent");
+        var crisisCap = new FinanceData();
+        crisisCap.DomesticCapBands[2125] = DomesticCapBand.FromAverage(2125, 400f);
+        var crisisRosters = new RosterData[10];
+        for (int i = 0; i < crisisRosters.Length; i++)
+            crisisRosters[i] = new RosterData { DomesticCapSettledSeason = 2125, DomesticCapSettledEok = i < 6 ? 0f : 400f };
+        crisisCap.InitializeDomesticCapBand(2126, crisisRosters);
+        Check(crisisCap.GetDomesticCapBand(2126).AverageEok >= 380f && crisisCap.GetDomesticCapBand(2126).UpperEok >= 456f,
+            "Collapsed rosters cannot cause a cap cliff");
         var s = new GameSession();
         Check(LeagueEconomy.CostIndex(2027) == 1f && LeagueEconomy.SalaryIndex(2027) == 1f, "base indices");
         Check(Math.Abs(LeagueEconomy.CostIndex(2028) - 1.025f) < .0001f, "annual cost");
@@ -110,4 +118,5 @@ public static class BaseballDynastyEconomySmokeTest
     { if (!ok) throw new InvalidOperationException("Economy test: " + label); }
 }
 #endif
+
 

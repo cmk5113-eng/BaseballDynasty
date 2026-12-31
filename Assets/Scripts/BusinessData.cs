@@ -62,6 +62,12 @@ namespace BaseballDynasty
     {
         public int ClubId, Capacity, TicketPriceWon;
         public float Fans, Popularity, Loyalty;
+        // AI-only operating decisions; saves prior to v61 lazily initialize them.
+        public float RivalMarketingBudgetEok;
+        public FanStrategy RivalFanPolicy;
+        public List<SponsorContract> RivalSponsors;
+        public MediaRightsContract RivalMedia;
+        public ActiveCampaign RivalCampaign;
         public FanCommunity Community = new();
         public void ChangeFans(float delta)
         {
@@ -85,6 +91,7 @@ namespace BaseballDynasty
         public int Year, Month, ClubId, HomeGames, AwayGames, Attendance, SeatsOffered, Sellouts;
         public float TicketRevenueEok, MerchandiseRevenueEok, SponsorFixedEok, SponsorBonusEok;
         public float MarketingExpenseEok, CampaignExpenseEok, MatchdayExpenseEok, TravelExpenseEok;
+        public float RivalMediaRevenueEok;
         public float VenuePremiumEok, VenueSkyboxEok, VenueShopEok, VenueFoodEok, VenueAdsEok, VenueMuseumEok, VenueServiceExpenseEok;
         public float VenueThemeParkEok, VenueMallEok, VenueHotelEok, VenueResortEok;
         public float VenueRevenueEok => VenuePremiumEok+VenueSkyboxEok+VenueShopEok+VenueFoodEok+VenueAdsEok+VenueMuseumEok+VenueThemeParkEok+VenueMallEok+VenueHotelEok+VenueResortEok;
@@ -113,7 +120,7 @@ namespace BaseballDynasty
             HomeGames += other.HomeGames; AwayGames += other.AwayGames;
             Attendance += other.Attendance; SeatsOffered += other.SeatsOffered; Sellouts += other.Sellouts;
             TicketRevenueEok += other.TicketRevenueEok; MerchandiseRevenueEok += other.MerchandiseRevenueEok;
-            SponsorFixedEok += other.SponsorFixedEok; SponsorBonusEok += other.SponsorBonusEok;
+            SponsorFixedEok += other.SponsorFixedEok; SponsorBonusEok += other.SponsorBonusEok; RivalMediaRevenueEok += other.RivalMediaRevenueEok;
             MarketingExpenseEok += other.MarketingExpenseEok; CampaignExpenseEok += other.CampaignExpenseEok;
             MatchdayExpenseEok += other.MatchdayExpenseEok; TravelExpenseEok += other.TravelExpenseEok;
             VenuePremiumEok += other.VenuePremiumEok;
@@ -463,6 +470,74 @@ namespace BaseballDynasty
             * TeamCulture.FranchiseMerchandise(_league.Clubs[club.ClubId].Roster, Cursor)
             * PlayerSkillRules.BoxOfficeMerchandise(_league.Clubs[club.ClubId].Roster, Cursor);
 
+        private float MarketingBudget(ClubBusiness club) => club.ClubId == 0 ? MonthlyMarketingBudget :
+            club.RivalMarketingBudgetEok > 0f ? club.RivalMarketingBudgetEok : 1.8f;
+        private FanStrategy PolicyFor(ClubBusiness club) => club.ClubId == 0 ? FanPolicy : club.RivalFanPolicy;
+        private ActiveCampaign CampaignFor(ClubBusiness club, DateTime date) => club.ClubId == 0 ? CampaignAt(date) :
+            club.RivalCampaign?.Active(date) == true ? club.RivalCampaign : null;
+        private IEnumerable<SponsorContract> SponsorsFor(ClubBusiness club, DateTime date) => club.ClubId == 0 ?
+            ActiveSponsors(date) : ((IEnumerable<SponsorContract>)club.RivalSponsors ?? Enumerable.Empty<SponsorContract>()).Where(s => s.Active(date));
+
+        // Real estate, merchandise and tickets use the same receipts as the owner.
+        // Sponsor rates are fixed for the signed term and are based on audience, not cash needs.
+        private void EnsureRivalCommercialContracts(ClubBusiness club, DateTime day)
+        {
+            var rival = _league.Clubs[club.ClubId].Rival;
+            club.RivalSponsors ??= new List<SponsorContract>();
+            club.RivalSponsors.RemoveAll(c => c.End <= day);
+            float index = LeagueEconomy.RevenueIndex(day.Year);
+            float brand = Clamp(.75f + club.Popularity * .005f + club.Loyalty * .003f +
+                (club.FanCount - 128000) / 800000f + (rival.Negotiation - 50) * .003f, .65f, 1.65f);
+            for (int i = 0; i < 3; i++)
+            {
+                var slot = (SponsorSlot)i;
+                if (club.RivalSponsors.Any(c => c.Terms.Slot == slot)) continue;
+                bool performance = rival.RecoveryDebtEok <= 0f && club.Popularity >= 65f && club.RecentForm >= .55f;
+                float baseline = i == 0 ? 3.4f : i == 1 ? 1.8f : .85f;
+                club.RivalSponsors.Add(new SponsorContract {
+                    Terms = new SponsorOffer { Slot = slot, Brand = new[] {"한울금융","파인스포츠","지역상공회"}[i],
+                        Strategy = performance ? "성과형" : "안정형", Months = 12,
+                        MonthlyGuaranteeEok = Round(baseline * index * brand * (performance ? .85f : 1f)),
+                        AttendanceThreshold = (int)(club.Capacity * .70f),
+                        AttendanceBonusEok = performance ? Round(baseline * index * brand * .035f) : 0f },
+                    Start = day, End = day.AddMonths(12)
+                });
+            }
+            if (club.RivalMedia == null || club.RivalMedia.EndYear < day.Year)
+                club.RivalMedia = new MediaRightsContract { StartYear = day.Year, EndYear = day.Year,
+                    Partner = "리그 공동 중계 및 지역 미디어",
+                    MonthlyEok = Round((6.5f + .50f + club.Popularity * .012f + club.FanCount / 1000000f) * index) };
+        }
+
+        public void PlanRivalBusiness(LeagueClub team, DateTime date, bool tight, float annualOperatingSurplus)
+        {
+            var club = Clubs[team.Id];
+            if (club.ClubId == 0) return;
+            var previous = ActualMonth(date.AddMonths(-1).Year, date.AddMonths(-1).Month, team.Id);
+            var lastSeason = date.Month == 1 || previous.HomeGames == 0 ? YearTotals(date.Year - 1, team.Id) : previous;
+            float reference = 13000f * LeagueEconomy.RevenueIndex(date.Year);
+            // Index ticket prices to inflation with demand-based discounts/premiums.
+            float ratio = lastSeason.HomeGames == 0 ? 1f : Clamp(.87f + lastSeason.Occupancy * .28f, .88f, 1.15f);
+            club.TicketPriceWon = Math.Max(1000, (int)Math.Round(reference * ratio / 100f) * 100);
+            float costIndex = LeagueEconomy.CostIndex(date.Year);
+            // Marketing strength is in base-year money; cash expense is indexed when incurred.
+            club.RivalMarketingBudgetEok = tight ? .9f : Clamp(1.8f + Math.Max(0f, annualOperatingSurplus / costIndex) * .018f, 1.8f, 5.5f);
+            club.RivalFanPolicy = tight ? FanStrategy.Core : club.Loyalty >= 65f ? FanStrategy.Digital :
+                club.FanCount < 160000 ? FanStrategy.Family : FanStrategy.Core;
+            EnsureRivalCommercialContracts(club, date);
+            // At most one paid, month-long campaign at a time; regular-season and opening events only.
+            if (!tight && date.Month >= 3 && date.Month <= 9 && (date.Month + team.Id) % 3 == 0 &&
+                CampaignFor(club, date) == null && annualOperatingSurplus > 18f * costIndex)
+            {
+                var terms = Campaigns[(date.Month + team.Id) % Campaigns.Length];
+                if (team.Rival.CashEok > 90f * costIndex + terms.CostEok * costIndex)
+                {
+                    club.RivalCampaign = new ActiveCampaign { Terms = terms, Start = date, End = date.AddMonths(1) };
+                    Month(date.Year, date.Month, club.ClubId).CampaignExpenseEok += terms.CostEok * costIndex;
+                }
+            }
+        }
+
         public void AdvanceTo(DateTime until)
         {
             until = until.Date;
@@ -481,19 +556,20 @@ namespace BaseballDynasty
                         club.Community.OwnerTrust=Clamp(club.Community.OwnerTrust + (venue.Relocation ? -18f : 3f),10,100);
                         club.Community.LastMilestone = day.Year + (venue.Relocation ? "년 연고지 이전" : "년 신구장 개장");
                     }
-                    float budget = club.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
-                    var campaign = club.ClubId == 0 ? CampaignAt(day) : null;
-                    entry.MarketingExpenseEok += budget / days;
+                    if (club.ClubId != 0 && (club.RivalSponsors == null || day.Day == 1 || club.RivalSponsors.Any(c => c.End <= day)))
+                        EnsureRivalCommercialContracts(club, day);
+                    float budget = MarketingBudget(club);
+                    var campaign = CampaignFor(club, day);
+                    entry.MarketingExpenseEok += budget * (club.ClubId == 0 ? 1f : LeagueEconomy.CostIndex(day.Year)) / days;
                     entry.MerchandiseRevenueEok += BaseMerchandise(club) * LeagueEconomy.RevenueIndex(day.Year) / days;
                     entry.TravelExpenseEok += 0.22f * LeagueEconomy.CostIndex(day.Year) / days;
-                    if (club.ClubId == 0)
+                    foreach (var contract in SponsorsFor(club, day))
                     {
-                        foreach (var contract in ActiveSponsors(day))
-                        {
-                            float payment = contract.Terms.MonthlyGuaranteeEok / days;
-                            entry.SponsorFixedEok += payment; contract.FixedReceivedEok += payment;
-                        }
+                        float payment = contract.Terms.MonthlyGuaranteeEok / days;
+                        entry.SponsorFixedEok += payment; contract.FixedReceivedEok += payment;
                     }
+                    if (club.ClubId != 0 && club.RivalMedia != null)
+                        entry.RivalMediaRevenueEok += club.RivalMedia.MonthlyEok / days;
                     // Every club must continuously retain its audience, even at the cap.
                     // Apply all gains and natural churn together, once per cursor day.
                     float museum=0f,communityLoyalty=0f,communityFans=0f;
@@ -541,18 +617,19 @@ namespace BaseballDynasty
             float trustTarget = 53f + (club.CoreShare - .3f) * 12f + Clamp(effect * 8f, -8f, 8f);
             club.Community.OwnerTrust = Clamp(club.Community.OwnerTrust + (trustTarget-club.Community.OwnerTrust)*.001f,10f,100f);
             float fanGain=communityFans+effect*130f+(campaign?55f:0f);
-            if(club.ClubId==0)
+            if (club.ClubId == 0 || club.RivalMarketingBudgetEok > 0f)
             {
+                var policy = PolicyFor(club);
                 float strength=(float)Math.Sqrt(Math.Max(0f,budget)/1.8f);
-                if(FanPolicy==FanStrategy.Core)loyaltyGain+=.012f*strength;
-                if(FanPolicy==FanStrategy.Family)fanGain+=65f*strength;
-                if(FanPolicy==FanStrategy.Digital){popularityGain+=.055f*strength;fanGain+=85f*strength;}
+                if(policy==FanStrategy.Core)loyaltyGain+=.012f*strength;
+                if(policy==FanStrategy.Family)fanGain+=65f*strength;
+                if(policy==FanStrategy.Digital){popularityGain+=.055f*strength;fanGain+=85f*strength;}
             }
             club.Popularity=Clamp(club.Popularity+popularityGain-popularityLoss,10f,100f);
             loyaltyGain *= Clamp((110f-club.Loyalty)/65f,.15f,1.25f);
             club.Loyalty=Clamp(club.Loyalty+loyaltyGain-loyaltyLoss,10f,100f);
             club.ChangeFans(fanGain-fanLoss);
-            club.Community.Convert(club.Loyalty, club.ClubId == 0 ? FanPolicy : FanStrategy.Balanced);
+            club.Community.Convert(club.Loyalty, PolicyFor(club));
         }
 
         private MatchBusinessRecord EstimateMatch(BallGame game, float noise)
@@ -560,8 +637,8 @@ namespace BaseballDynasty
             var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
             int capacity = home.ClubId == 0 ? _finance.Facilities?.StadiumCapacityAt(game.Date) ?? home.Capacity :
                 _finance.Facilities?.RivalStadiumCapacity(home.ClubId, home.Capacity, game.Date) ?? home.Capacity;
-            var campaign = home.ClubId == 0 ? CampaignAt(game.Date) : null;
-            float budget = home.ClubId == 0 ? MonthlyMarketingBudget : 1.8f;
+            var campaign = CampaignFor(home, game.Date);
+            float budget = MarketingBudget(home);
             int price = (int)Math.Round(home.TicketPriceWon * (campaign?.Terms.TicketMultiplier ?? 1f));
             bool weekend = game.Date.DayOfWeek == DayOfWeek.Saturday || game.Date.DayOfWeek == DayOfWeek.Sunday;
             float postseason = game.PostseasonStage == 3 ? 0.38f : game.PostseasonStage != -1 ? 0.24f : 0f;
@@ -569,12 +646,10 @@ namespace BaseballDynasty
                 + (home.RecentForm - 0.5f) * (0.26f - home.Loyalty * .0016f) + (away.Popularity - 50f) * 0.0015f
                 + (weekend ? 0.125f : 0f) + postseason + (game.Date.Month == 3 ? 0.07f : 0f)
                 + ((float)Math.Sqrt(budget) - 1.2f) * 0.045f + (campaign?.Terms.DemandBonus ?? 0f) + noise;
-            if (home.ClubId == 0)
-            {
-                if (FanPolicy == FanStrategy.Core) demand += .025f;
-                if (FanPolicy == FanStrategy.Family && weekend) demand += .055f;
-                if (FanPolicy == FanStrategy.Digital) demand += .015f;
-            }
+            var policy = PolicyFor(home);
+            if (policy == FanStrategy.Core) demand += .025f;
+            if (policy == FanStrategy.Family && weekend) demand += .055f;
+            if (policy == FanStrategy.Digital) demand += .015f;
             demand += RivalryData.DemandBonus(_league,home.ClubId,away.ClubId,game.Date);
             demand += PlayerPopularity.AttendanceBonus(game.Home.Roster) + .4f * PlayerPopularity.AttendanceBonus(game.Away.Roster);
             demand += PlayerSkillRules.BoxOfficeAttendance(game.Home.Roster, game.Date) + .4f * PlayerSkillRules.BoxOfficeAttendance(game.Away.Roster, game.Date);
@@ -590,7 +665,7 @@ namespace BaseballDynasty
             int fans = game.Forfeit ? 0 : AttendanceFromDemand(capacity, demand);
             float merch = fans * (1450f + home.Loyalty * 11f) * (1f + stadium * .02f) * (1f + (home.CoreShare - .30f) * .12f) * (campaign?.Terms.MerchandiseMultiplier ?? 1f) / WonPerEok;
             merch *= PlayerPopularity.MerchandiseMultiplier(game.Home.Roster) * TeamCulture.FranchiseMerchandise(game.Home.Roster, game.Date) * PlayerSkillRules.BoxOfficeMerchandise(game.Home.Roster, game.Date);
-            if (home.ClubId == 0 && FanPolicy == FanStrategy.Core) merch *= 1.08f;
+            if (policy == FanStrategy.Core) merch *= 1.08f;
             var extra=StadiumBusinessData.MatchReceipts(e,home,fans,capacity,game.Date.Year);
             return new MatchBusinessRecord {
                 VenuePremiumEok=extra.Premium, VenueSkyboxEok=extra.Skybox, VenueShopEok=extra.Shop, VenueFoodEok=extra.Food, VenueServiceExpenseEok=extra.Service,
@@ -618,8 +693,8 @@ namespace BaseballDynasty
             AdvanceTo(game.Date);
             var home = Clubs[game.Home.Id]; var away = Clubs[game.Away.Id];
             var record = EstimateMatch(game, (float)(_rng.NextDouble() * 0.10 - 0.05));
-            if (home.ClubId == 0)
-                foreach (var contract in ActiveSponsors(game.Date))
+            if (!game.Forfeit)
+                foreach (var contract in SponsorsFor(home, game.Date))
                     if (contract.Terms.AttendanceBonusEok > 0 && record.Attendance >= contract.Terms.AttendanceThreshold)
                     {
                         record.SponsorBonusEok += contract.Terms.AttendanceBonusEok;
@@ -712,4 +787,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

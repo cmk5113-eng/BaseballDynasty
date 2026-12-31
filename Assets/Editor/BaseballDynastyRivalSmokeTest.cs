@@ -72,7 +72,54 @@ public static class BaseballDynastyRivalSmokeTest
         Check(legacy.Rivals != null && legacy.Rivals.Reports.Count == 0 &&
             legacy.Rivals.LastSettledThrough == RivalOperations.MonthStart(legacy.Calendar.CurrentDate), "v2 저장본 변환");
         VerifyDraftRenewal();
+        VerifyRecoveryAndBusiness();
         Debug.Log("Rival operations, market, duplicate prevention and migration smoke tests passed.");
+    }
+
+    private static void VerifyRecoveryAndBusiness()
+    {
+        var s = new GameSession();
+        var team = s.League.Clubs[1];
+        var rival = team.Rival;
+        var from = new DateTime(2027, 1, 1);
+        float ownerCash = s.Finance.CashEok;
+        int openingPrice = s.Business.Clubs[1].TicketPriceWon;
+        s.Business.PlanRivalBusiness(team, new DateTime(2126, 1, 1), false, 1200f);
+        Check(s.Business.Clubs[1].TicketPriceWon > openingPrice * 5 && s.Business.Clubs[1].RivalSponsors.Count == 3 &&
+            s.Business.Clubs[1].RivalMedia.MonthlyEok > 0f, "AI 물가 연동 입장료·스폰서·중계권");
+        var business = new GameSession();
+        business.Business.PlanRivalBusiness(business.League.Clubs[1], from, false, 120f);
+        business.Business.AdvanceTo(from.AddMonths(1));
+        var actual = business.Business.ActualMonth(2027, 1, 1);
+        Check(actual.SponsorshipRevenueEok > 0f && actual.RivalMediaRevenueEok > 0f &&
+            actual.MarketingExpenseEok > 0f, "AI 사업 월별 실제 정산");
+        business.Rivals.SettleBetween(business, from, from.AddMonths(1));
+        var report = business.Rivals.Latest(1);
+        Check(Mathf.Abs(report.DetailSponsorEok - actual.SponsorshipRevenueEok) < .01f &&
+            Mathf.Abs(report.DetailMediaEok - actual.RivalMediaRevenueEok) < .01f, "중계권 및 스폰서 이중 수익 금지");
+
+        // Deliberately destroy an unrelated AI roster and cash position in an isolated session.
+        var recovery = new GameSession();
+        team = recovery.League.Clubs[1]; rival = team.Rival;
+        rival.Roster.FirstTeam.Clear(); rival.Roster.SecondTeam.Clear(); rival.CashEok = -500f;
+        recovery.Rivals.SettleBetween(recovery, from, from.AddMonths(1));
+        Check(rival.CashEok >= 9.99f && rival.RecoveryDebtEok > 490f, "회생 부채로 적자 이전");
+        recovery.Rivals.EnsureMinimumRosters(recovery, from.AddMonths(1));
+        var roster = RosterManagement.Players(rival.Roster).ToList();
+        Check(roster.Count(p => p.ContractYears > 0 && !p.IsPitcher) >= 22 &&
+            roster.Count(p => p.ContractYears > 0 && p.IsPitcher) >= 14 &&
+            RosterManagement.DomesticCount(rival.Roster) <= RosterManagement.DomesticLimit,
+            "선수 부족을 합법적 저연봉 계약으로 보강");
+        Check(roster.All(p => p.ContractYears == 1 && p.SalaryEok >= LeagueEconomy.MinimumDomesticSalary(2027)) &&
+            roster.Distinct().Count() == roster.Count && recovery.Finance.CashEok == ownerCash, "계약·소유권 보존");
+        float debt = rival.RecoveryDebtEok;
+        var roundTrip = GameSaveStore.Decode(GameSaveStore.Encode(recovery), GameSaveStore.FormatVersion);
+        Check(Mathf.Abs(roundTrip.League.Clubs[1].Rival.RecoveryDebtEok - debt) < .01f &&
+            RosterManagement.Players(roundTrip.League.Clubs[1].Roster).Count() == roster.Count, "회생 부채와 선수 저장");
+        var legacy = GameSaveStore.Decode(GameSaveStore.EncodeV60ForTest(new GameSession()), 60);
+        Check(legacy.League.Clubs[1].Rival.RecoveryDebtEok == 0f, "v60 기존 저장본 호환");
+        legacy.Business.PlanRivalBusiness(legacy.League.Clubs[1], from, false, 100f);
+        Check(legacy.Business.Clubs[1].RivalSponsors.Count == 3, "기존 사업 상태 초기화");
     }
 
     private static void VerifyDraftRenewal()
@@ -115,4 +162,5 @@ public static class BaseballDynastyRivalSmokeTest
     }
 }
 #endif
+
 
