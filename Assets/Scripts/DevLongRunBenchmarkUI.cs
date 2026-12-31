@@ -44,12 +44,12 @@ namespace BaseballDynasty
                 .04f, .39f, .495f, .49f, () => { _devBenchmarkGameSteps = true; ShowDevLongRunSetup(); }, 23);
             ProgressButton(root, "월간·주요 일정 단위 (비교용)", !_devBenchmarkGameSteps ? _accent : _panel2,
                 .505f, .39f, .96f, .49f, () => { _devBenchmarkGameSteps = false; ShowDevLongRunSetup(); }, 23);
-            TradeLabel(root, "밸런스 검증 · 플레이어 구단 운영", 23, _white, .04f, .29f, .96f, .38f, true);
+            TradeLabel(root, "구단 운영 방식 · 속도/밸런스 공통", 23, _white, .04f, .29f, .96f, .38f, true);
             ProgressButton(root, "10구단 자동 운영", _devBenchmarkAutoOwner ? _accent : _panel2,
                 .04f, .19f, .495f, .29f, () => { _devBenchmarkAutoOwner = true; ShowDevLongRunSetup(); }, 22);
             ProgressButton(root, "기존 무영입 비교", !_devBenchmarkAutoOwner ? _accent : _panel2,
                 .505f, .19f, .96f, .29f, () => { _devBenchmarkAutoOwner = false; ShowDevLongRunSetup(); }, 22);
-            TradeLabel(root, "속도 검증은 기존 방식 유지 · 밸런스 검증은 저장/복원 생략", 18, _muted, .04f, .14f, .96f, .18f);
+            TradeLabel(root, "속도 검증은 연말 저장/복원 · 밸런스 검증은 저장 생략", 18, _muted, .04f, .14f, .96f, .18f);
             ProgressButton(root, "닫기", _panel2, .04f, .04f, .22f, .14f, CloseModal);
             ProgressButton(root, "속도 검증", _panel2, .25f, .04f, .59f, .14f, () => StartDevLongBenchmark(false));
             ProgressButton(root, "밸런스 검증", _accent, .62f, .04f, .96f, .14f, () => StartDevLongBenchmark(true));
@@ -173,7 +173,7 @@ namespace BaseballDynasty
             var body = RuntimeUI.ScrollArea(root, "DevBenchmarkResults", new Vector2(.04f, .34f), new Vector2(.96f, .77f),
                 Vector2.zero, Vector2.zero, Mathf.Max(220f, summary.Split('\n').Length * 65f));
             RuntimeUI.Label(body, summary, 23, _white, TextAnchor.UpperLeft, FontStyle.Normal, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            TradeLabel(root, (bench.BalanceOnly ? "밸런스 보고서: balance_*.csv / summary.txt\n" : "보고서: years.csv / months.csv / turns.csv / summary.txt\n") + bench.DirectoryName,
+            TradeLabel(root, (bench.BalanceOnly ? "밸런스 보고서: balance_*.csv / summary.txt\n" : "보고서: years.csv / months.csv / turns.csv / forfeits.csv / rosters.csv / summary.txt\n") + bench.DirectoryName,
                 19, _muted, .04f, .16f, .96f, .33f);
             ProgressButton(root, "경로 복사", _panel2, .04f, .04f, .29f, .14f, () => GUIUtility.systemCopyBuffer = bench.DirectoryName);
             ProgressButton(root, "다시 검증", _panel2, .36f, .04f, .62f, .14f, ShowDevLongRunSetup);

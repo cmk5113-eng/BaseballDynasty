@@ -216,7 +216,8 @@ namespace BaseballDynasty
                 Debug.Log("[Save] slot " + slot + " preparation " + prepareMs + " ms, total store " +
                     (clock.ElapsedMilliseconds - prepareMs) + " ms, graph/codec " + (io?.GraphMs??0).ToString("0") +
                     " ms, hash " + (io?.HashMs??0).ToString("0") + " ms, backup validation " + (io?.RepairMs??0).ToString("0") +
-                    " ms, disk commit " + (io?.CommitMs??0).ToString("0") + " ms, success=" + success);
+                    " ms, archive " + (io?.ArchiveMs??0).ToString("0") + " ms / new chunks " +
+                    (io?.NewArchiveChunks??0) + ", disk commit " + (io?.CommitMs??0).ToString("0") + " ms, success=" + success);
 #endif
                 if (success && slot == 0)
                 {
@@ -263,7 +264,7 @@ namespace BaseballDynasty
                     0.025f, 0.56f, 0.58f, 0.96f, true);
                 string detail = data.Valid ? data.OwnerName + " / " + data.Difficulty + " / " + data.GameDate.ToString("yyyy.MM.dd") +
                     " / 현금 " + FormatMoney(data.CashEok) + "\n저장 " + data.SavedUtc.ToLocalTime().ToString("yyyy.MM.dd HH:mm") :
-                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일반진행 7일·주요 일정, 빠른진행 완료 시 자동 저장" : "새 수동 저장 가능");
+                    data.Exists ? "파일 형식 또는 길이를 확인하지 못했습니다." : (slot == 0 ? "일반진행 7일·주요 일정, 빠른진행 완료 시 자동 저장" : "단일 파일 수동 저장 가능");
                 if (data.Valid && DynastyEnding.IsComplete(data.GameDate)) detail += "  ·  100년 완료";
                 if (data.Valid && data.Version < GameSaveStore.FormatVersion) detail += "  ·  이전 버전(복원 시 변환)";
                 if (backup.Valid) detail += "  ·  백업 " + backup.GameDate.ToString("yyyy.MM.dd");
@@ -293,7 +294,7 @@ namespace BaseballDynasty
                     new Vector2(.245f, .035f), new Vector2(.40f, .105f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
                 exit.GetComponentInChildren<Text>().fontSize = 20;
             }
-            TradeLabel(dialog.transform, "이전 저장본은 백업으로 유지됩니다. 불러올 때 본문 무결성을 검사합니다.", 17, _muted,
+            TradeLabel(dialog.transform, "자동저장은 Saves 폴더 전체 백업 · 수동저장은 단일 파일로 이동 가능", 17, _muted,
                 fromTitle || _session == null ? 0.045f : 0.42f, 0.035f, 0.77f, 0.105f);
             RuntimeUI.Button(dialog.transform, fromTitle ? "닫기" : "홈", _panel2, _white,
                 new Vector2(0.79f, 0.035f), new Vector2(0.955f, 0.105f), Vector2.zero, Vector2.zero, fromTitle ? (Action)CloseModal : () => ShowHome());

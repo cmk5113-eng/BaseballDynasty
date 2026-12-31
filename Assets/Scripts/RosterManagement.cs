@@ -319,6 +319,13 @@ namespace BaseballDynasty
             // A minimum 1군 group takes priority if fewer players are available.
             int targetPitchers = Math.Min(normalPitchers, Math.Max(9, eligiblePitchers - 8));
             int targetHitters = Math.Min(limit - normalPitchers, Math.Max(10, eligibleHitters - 11));
+            // At 18 healthy hitters, 9+9 can field both teams; the former 10+8
+            // guaranteed a farm forfeit despite an adequate combined roster.
+            if (eligibleHitters >= 18) targetHitters = Math.Min(targetHitters, eligibleHitters - 9);
+            // Preserve a farm starter when six or more healthy arms exist while
+            // retaining at least five for the first team. No injured/suspended
+            // player or same-day duplicate is made eligible by this change.
+            if (eligiblePitchers >= 6) targetPitchers = Math.Min(targetPitchers, eligiblePitchers - 1);
             void Take(Func<PlayerData, bool> predicate, int n)
             {
                 foreach (var p in sorted)
@@ -327,8 +334,8 @@ namespace BaseballDynasty
                     if (!chosen.Contains(p) && predicate(p)) { chosen.Add(p); n--; }
                 }
             }
-            Take(p => p.IsPitcher && p.PrimaryPosition == "SP", 5);
-            Take(p => p.IsPitcher && p.PrimaryPosition == "CP", 1);
+            Take(p => p.IsPitcher && p.PrimaryPosition == "SP", Math.Min(5, targetPitchers));
+            Take(p => p.IsPitcher && p.PrimaryPosition == "CP", Math.Min(1, targetPitchers - chosen.Count));
             Take(p => p.IsPitcher, targetPitchers - chosen.Count);
             // Fill scarce defensive roles with any competent player. Prefer stronger
             // natural/learned positions while allowing a trained or compatible backup.

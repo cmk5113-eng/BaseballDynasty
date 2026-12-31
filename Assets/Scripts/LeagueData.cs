@@ -151,16 +151,27 @@ namespace BaseballDynasty
         internal List<PitchingLine> _awayPitchers = new(), _homePitchers = new();
         internal HistoricalGameReferences _archiveReferences;
         internal byte[] _archiveBytes;
-        public bool IsArchived => _archiveBytes != null;
-        internal int ArchiveByteCount => _archiveBytes?.Length ?? 0;
+        // Runtime-only slice: v59 writes its portable chunk ID and offset instead.
+        [NonSerialized] internal HistoricalArchiveSlice _archiveSlice;
+        public bool IsArchived => _archiveBytes != null || _archiveSlice != null;
+        internal int ArchiveByteCount => _archiveBytes?.Length ?? _archiveSlice?.Length ?? 0;
+        internal byte[] ReadArchiveBytes() => _archiveBytes ?? _archiveSlice?.Read();
+        internal void MoveArchiveToDisk(HistoricalArchiveSlice slice)
+        {
+            if (!IsArchived || slice == null || slice.Length != ArchiveByteCount)
+                throw new System.IO.InvalidDataException("경기 보관 위치가 잘못되었습니다.");
+            _archiveSlice = slice;
+            _archiveBytes = null;
+        }
         internal bool ArchiveShapeValid => IsArchived
-            ? Played && _archiveBytes.Length > 0 && _archiveBytes.Length <= 1024 * 1024 &&
+            ? Played && ArchiveByteCount > 0 && ArchiveByteCount <= 1024 * 1024 &&
+                (_archiveSlice == null || (_archiveBytes == null && _archiveSlice.Valid)) &&
                 _archiveReferences?.Players != null && _archiveReferences.Texts != null &&
                 _awayInnings == null && _homeInnings == null && _awayBatters == null && _homeBatters == null &&
                 _awayPitchers == null && _homePitchers == null && _tacticalReport == null
             : _archiveReferences == null && _awayInnings != null && _homeInnings != null &&
                 _awayBatters != null && _homeBatters != null && _awayPitchers != null && _homePitchers != null;
-        private HistoricalGameView Archived => HistoricalGameArchive.View(this, _archiveReferences, _archiveBytes);
+        private HistoricalGameView Archived => HistoricalGameArchive.View(this, _archiveReferences);
         public ManagerGameReport TacticalReport
         {
             get => IsArchived ? Archived.Tactical : _tacticalReport;

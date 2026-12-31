@@ -44,7 +44,9 @@ namespace BaseballDynasty
         public readonly DevBenchmarkTiming Timing = new DevBenchmarkTiming();
         public double SavePrepMs, SaveMs, LoadMs;
         public double SaveModelPrepMs, SaveGraphMs, SaveHashMs, SaveBackupCheckMs, SaveCommitMs;
-        public double LoadHashMs, LoadGraphMs, LoadMigrationMs;
+        public double LoadHashMs, LoadGraphMs, LoadMigrationMs, ArchiveWriteMs;
+        public int NewArchiveChunks = -1;
+        public long NewArchiveBytes = -1, ArchiveFileBytes = -1, ArchiveFolderBytes = -1;
         public long SaveBytes = -1, ManagedBytes = -1, AllocatedBytes = -1;
         public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
         public int SaveObjects = -1, SaveValues = -1, ArchivedGames = -1;
@@ -54,7 +56,7 @@ namespace BaseballDynasty
             "초 / " + (BalanceBrief != null ? BalanceBrief : "뉴스 " + (Timing.Parts.NewsAdvanceMs / 1000d).ToString("0.00") +
             "초 / 저장 " + (SaveMs / 1000d).ToString("0.00") +
             "초 / 불러오기 " + (LoadMs / 1000d).ToString("0.00") +
-            "초 / " + (SaveBytes / 1048576d).ToString("0.00") + " MiB");
+            "초 / " + ((SaveBytes + Math.Max(0, ArchiveFileBytes)) / 1048576d).ToString("0.00") + " MiB(기록 포함)");
     }
 
     // A step is either one real simulation turn or one isolated save/load stage.
@@ -101,7 +103,7 @@ namespace BaseballDynasty
             if (years < 1 || years > DynastyEnding.Years) throw new ArgumentOutOfRangeException(nameof(years));
             RequestedYears = years;
             BalanceOnly = balanceOnly;
-            AutoManageOwner = balanceOnly && autoManageOwner;
+            AutoManageOwner = autoManageOwner;
             _gameSteps = gameSteps;
             _end = new DateTime(DynastyEnding.StartYear + years, 1, 1);
             DirectoryName = Path.Combine(Application.persistentDataPath, "BaseballDynasty", "Diagnostics", BalanceOnly ? "Balance" : "LongRun",
@@ -130,30 +132,28 @@ namespace BaseballDynasty
                     _summary.WriteLine("Roster snapshot: start of month after boundary decisions; eligibility excludes retired/military/suspended/future-draft/unsigned/injury. Forfeit rows are per failed side with actual lineup slots, starter and available arms; a player is counted in the first blocking category only.");
                     _summary.WriteLine("Club payroll/revenue/net use completed monthly ledger entries; cap bands and settlements are actual (blank if missing); cash and roster are point-in-time values. FA deals are signed contracts, not offers. Incomplete years retain monthly/forfeit rows only.");
                 }
-                _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=all bulk blobs before outer gzip.");
+                if (!BalanceOnly) _summary.WriteLine("Speed diagnostics: forfeits.csv / rosters.csv; save_bytes=primary slot; archive_file_bytes=referenced immutable chunks; archive_folder_bytes=all chunks on disk.");
+                _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=inline bulk blobs before outer gzip (excludes external chunks).");
                 _summary.Flush();
                 _turns = Writer("turns.csv");
                 _turns.WriteLine("from,to,phase,select_ms,simulation_ms,decision_ms,prep_ms,league_ms,management_ms,news_post_ms,news_pre_sync_ms,news_advance_ms,other_post_ms");
                 _months = Writer("months.csv");
                 _months.WriteLine("year,month,status," + TimingHeader);
                 _years = Writer("years.csv");
-                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes,save_model_prep_ms,save_graph_codec_ms,save_hash_ms,save_backup_check_ms,save_commit_ms,load_hash_ms,load_graph_codec_ms,load_migration_ms");
+                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes,save_model_prep_ms,save_graph_codec_ms,save_hash_ms,save_backup_check_ms,save_commit_ms,load_hash_ms,load_graph_codec_ms,load_migration_ms,archive_write_ms,new_archive_chunks,new_archive_bytes,archive_file_bytes,archive_folder_bytes");
                 var clock = Stopwatch.StartNew();
                 _simulation = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
                 Date = _simulation.Calendar.CurrentDate;
                 if (Date != new DateTime(DynastyEnding.StartYear, 1, 1)) throw new InvalidOperationException("Unexpected benchmark start date.");
                 _year = new DevBenchmarkYear { Year = Date.Year };
                 _monthStart = Date;
-                if (BalanceOnly)
+                _balance = new DevBalanceReport(DirectoryName, _simulation, forfeitsOnly: !BalanceOnly);
+                if (AutoManageOwner)
                 {
-                    _balance = new DevBalanceReport(DirectoryName, _simulation);
-                    if (AutoManageOwner)
-                    {
-                        _ownerAutomation = new DevOwnerAutomation();
-                        _ownerAutomation.Operate(_simulation, Date, false);
-                    }
-                    _balance.SnapshotRoster(_simulation, Date);
+                    _ownerAutomation = new DevOwnerAutomation();
+                    _ownerAutomation.Operate(_simulation, Date, false);
                 }
+                _balance.SnapshotRoster(_simulation, Date);
                 _summary.WriteLine("initialization_ms=" + N(clock.Elapsed.TotalMilliseconds));
                 Flush();
             }
@@ -268,9 +268,16 @@ namespace BaseballDynasty
             {
                 _year.SaveModelPrepMs = io.PrepareMs; _year.SaveGraphMs = io.GraphMs;
                 _year.SaveHashMs = io.HashMs; _year.SaveBackupCheckMs = io.RepairMs; _year.SaveCommitMs = io.CommitMs;
+                _year.ArchiveWriteMs = io.ArchiveMs; _year.NewArchiveChunks = io.NewArchiveChunks;
+                _year.NewArchiveBytes = io.NewArchiveBytes;
             }
             if (!success) throw new IOException("Isolated autosave failed: " + reason);
             _year.SaveBytes = new FileInfo(Path.Combine(_checkpoint, "auto.bdsv")).Length;
+            _year.ArchiveFileBytes = HistoricalArchiveStore.Chunks(_simulation)
+                .GroupBy(c => c.Key).Sum(group => (long)group.First().CompressedLength);
+            string archiveFolder = HistoricalArchiveChunk.ArchiveDirectory(_checkpoint);
+            _year.ArchiveFolderBytes = Directory.Exists(archiveFolder)
+                ? Directory.EnumerateFiles(archiveFolder, "*.bdarc").Sum(path => new FileInfo(path).Length) : 0;
             var stats = SessionGraph.LastWriteStats;
             _year.SaveObjects = stats.Objects; _year.SaveValues = stats.Values; _year.SaveBlobBytes = stats.BlobBytes;
             _year.ArchivedGames = 0; _year.ArchiveBytes = 0;
@@ -296,6 +303,7 @@ namespace BaseballDynasty
             if (restored.Calendar.CurrentDate != Date || restored.League.Seasons.Count != _simulation.League.Seasons.Count)
                 throw new InvalidDataException("Isolated checkpoint restored a different timeline.");
             _simulation = restored; // keep advancing the restored graph, as a player would
+            _balance.RebindAfterCheckpoint(restored);
         }
 
         private void RecordYear()
@@ -336,7 +344,9 @@ namespace BaseballDynasty
                 _year.SaveObjects.ToString(Inv), _year.SaveValues.ToString(Inv), _year.ArchivedGames.ToString(Inv),
                 _year.ArchiveBytes.ToString(Inv), _year.SaveBlobBytes.ToString(Inv),
                 N(_year.SaveModelPrepMs), N(_year.SaveGraphMs), N(_year.SaveHashMs), N(_year.SaveBackupCheckMs), N(_year.SaveCommitMs),
-                N(_year.LoadHashMs), N(_year.LoadGraphMs), N(_year.LoadMigrationMs)));
+                N(_year.LoadHashMs), N(_year.LoadGraphMs), N(_year.LoadMigrationMs),
+                N(_year.ArchiveWriteMs), _year.NewArchiveChunks.ToString(Inv), _year.NewArchiveBytes.ToString(Inv),
+                _year.ArchiveFileBytes.ToString(Inv), _year.ArchiveFolderBytes.ToString(Inv)));
         }
         private void Flush()
         {
@@ -376,7 +386,7 @@ namespace BaseballDynasty
         }
     }
 
-    // Balance-only policy for the owner club, intentionally exercising the same
+    // DEV-only policy for the owner club, intentionally exercising the same
     // commands as the real owner rather than converting the club to a rival.
     internal sealed class DevOwnerAutomation
     {
@@ -464,7 +474,7 @@ namespace BaseballDynasty
                     int hitGap = Math.Max(0,25-active.Count(p=>!p.IsPitcher)), armGap = Math.Max(0,22-active.Count(p=>p.IsPitcher));
                     if (RosterManagement.DomesticCount(s.Roster) >= 68 ||
                         (hitGap == 0 && armGap == 0 && (date.Month > 7 || RosterManagement.DomesticCount(s.Roster) >= 57))) break;
-                    var choice = s.Tryouts.Candidates.Where(c => !c.Player.Retired && !c.Player.IsForeignPlayer &&
+                    var choice = s.Tryouts.Candidates.Where(c => !c.Player.Retired && !c.Player.IsForeignPlayer && c.Player.DraftEntrySeason <= date.Year &&
                         !MilitaryRules.IsServing(c.Player,date) && !PlayerLifeEvents.IsSuspended(c.Player,date) &&
                         (s.Injuries == null || !s.Injuries.IsUnavailable(c.Player,date)) &&
                         ((hitGap == 0 && armGap == 0) || (c.Player.IsPitcher ? armGap > 0 : hitGap > 0)))

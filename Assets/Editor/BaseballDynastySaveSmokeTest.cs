@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Linq;
+using System.IO;
 using BaseballDynasty;
 using UnityEditor;
 using UnityEngine;
@@ -154,6 +155,53 @@ public static class BaseballDynastySaveSmokeTest
         CompareArchivedDetails(game, again);
         var legacyAgain = GameSaveStore.Decode(GameSaveStore.EncodeV54ForTest(restored)).League.Seasons[0].Schedule[0];
         CompareArchivedDetails(game, legacyAgain);
+
+        // v58 inline archive migration and the actual v59 incremental disk slot.
+        var version58 = GameSaveStore.Decode(GameSaveStore.EncodeV58ForTest(s));
+        CompareArchivedDetails(game, version58.League.Seasons[0].Schedule[0]);
+        Check(GameSaveStore.HistoricalArchiveStateForTest(version58) == (2, 0), "v58 inline archive migration");
+        string folder = Path.Combine(Path.GetTempPath(), "BD-SeasonArchive-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Check(GameSaveStore.TrySaveForTest(folder, 0, version58, out string err), "Split autosave: " + err);
+            string archiveFolder = Path.Combine(folder, "archives-v1");
+            var archiveFiles = Directory.GetFiles(archiveFolder, "*.bdarc").OrderBy(x => x).ToArray();
+            Check(archiveFiles.Length == 2 && GameSaveStore.HistoricalArchiveStateForTest(version58) == (0, 2),
+                "One immutable chunk per closed major/farm season; release packed arrays");
+            Check(GameSaveStore.TryLoadForTest(folder, 0, false, out var disk, out err), "Split load: " + err);
+            Check(GameSaveStore.HistoricalArchiveStateForTest(disk) == (0, 2), "Load only slice references, not packed games");
+            var diskGame = disk.League.Seasons[0].Schedule[0];
+            CompareArchivedDetails(legacyGame, diskGame);
+            Check(ReferenceEquals(disk.Newsroom.Articles.Single(a => a.Id == article.Id).Game, diskGame) &&
+                ReferenceEquals(disk.League.Seasons[0].Record(diskGame.HomeBatters[0].Player).Player, diskGame.HomeBatters[0].Player),
+                "Preserve actual player and news references across lazy loading");
+            CompareArchivedDetails(legacyGame, GameSaveStore.Decode(GameSaveStore.EncodeV58ForTest(disk)).League.Seasons[0].Schedule[0]);
+            foreach (string file in archiveFiles) File.SetLastWriteTimeUtc(file, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var stamps = archiveFiles.Select(File.GetLastWriteTimeUtc).ToArray();
+            Check(GameSaveStore.TrySaveForTest(folder, 0, disk, out err), "Second incremental autosave: " + err);
+            Check(Directory.GetFiles(archiveFolder, "*.bdarc").OrderBy(x => x).SequenceEqual(archiveFiles) &&
+                archiveFiles.Select(File.GetLastWriteTimeUtc).SequenceEqual(stamps), "Unchanged closed seasons are never rewritten");
+            Check(GameSaveStore.TryLoadForTest(folder, 0, true, out var backup, out err), "Split rollback: " + err);
+            CompareArchivedDetails(legacyGame, backup.League.Seasons[0].Schedule[0]);
+
+            // A manual slot remains a portable full backup even after an autosave.
+            Check(GameSaveStore.TrySaveForTest(folder, 1, disk, out err), "Portable manual save: " + err);
+            string missing = archiveFiles[0];
+            byte[] good = File.ReadAllBytes(missing);
+            File.Move(missing, missing + ".hold");
+            Check(!GameSaveStore.TryLoadForTest(folder, 0, false, out _, out _), "Reject a missing archive");
+            Check(GameSaveStore.TryLoadForTest(folder, 1, false, out var portable, out err), "Manual slot independent of archive: " + err);
+            CompareArchivedDetails(legacyGame, portable.League.Seasons[0].Schedule[0]);
+            File.Move(missing + ".hold", missing);
+            var damaged = (byte[])good.Clone(); damaged[damaged.Length / 2] ^= 0x44;
+            File.WriteAllBytes(missing, damaged);
+            Check(!GameSaveStore.TryLoadForTest(folder, 0, false, out _, out _), "Reject corrupt archive of identical size");
+            File.WriteAllBytes(missing, good);
+            Check(GameSaveStore.TryLoadForTest(folder, 0, false, out var repaired, out err), "Restore valid archive: " + err);
+            CompareArchivedDetails(legacyGame, repaired.League.Seasons[0].Schedule[0]);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     private static byte[] Inflate(byte[] compressed)

@@ -51,6 +51,7 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (type == typeof(BallGame) && field.Name == "_archiveSlice") return false;
             if (type == typeof(StadiumBusinessData) && field.Name == "_supportCache") return false;
             if (version < 58 && (type == typeof(BusinessMonth) || type == typeof(MonthlyFinanceReport)) &&
                 (field.Name == "VenueThemeParkEok" || field.Name == "VenueMallEok" || field.Name == "VenueHotelEok" || field.Name == "VenueResortEok")) return false;
@@ -255,14 +256,15 @@ namespace BaseballDynasty
         }
         // Runtime diagnostics only, sampled by the isolated DEV benchmark.
         internal static (int Objects, int Values, long BlobBytes) LastWriteStats { get; private set; }
-        public static void Write(BinaryWriter writer, GameSession session, int version, bool directFields = true)
+        public static void Write(BinaryWriter writer, GameSession session, int version, bool directFields = true, string archiveDirectory = null)
         {
             LastWriteStats = default;
-            var graph = new GraphWriter(writer, version, directFields);
+            var graph = new GraphWriter(writer, version, directFields, archiveDirectory);
             graph.Value(typeof(GameSession), session, 0);
             LastWriteStats = graph.Stats;
         }
-        public static GameSession Read(BinaryReader reader, int version, bool directFields = true) => (GameSession)new GraphReader(reader, version, directFields).Value(typeof(GameSession), 0);
+        public static GameSession Read(BinaryReader reader, int version, bool directFields = true, string archiveDirectory = null) =>
+            (GameSession)new GraphReader(reader, version, directFields, archiveDirectory).Value(typeof(GameSession), 0);
 
 #if UNITY_EDITOR
         internal static bool FastLayoutsMatchForTest(int version)
@@ -408,8 +410,11 @@ namespace BaseballDynasty
             private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
             private readonly FastLayouts _fast;
             public (int Objects, int Values, long BlobBytes) Stats => (_objects.Count, _visits, _blobBytes);
-            public GraphWriter(BinaryWriter writer, int version, bool directFields)
+            private readonly string _archiveFolder;
+            private readonly Dictionary<HistoricalArchiveChunk, int> _archiveChunks = new();
+            public GraphWriter(BinaryWriter writer, int version, bool directFields, string archiveDirectory)
             {
+                _archiveFolder = archiveDirectory == null ? null : HistoricalArchiveChunk.ArchiveDirectory(archiveDirectory);
                 _writer = writer; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
                 _fast = new FastLayouts(version, directFields);
                 // Verify name, type and ordinal serialization order once per save.
@@ -516,7 +521,9 @@ namespace BaseballDynasty
                 if (_fast.UsePlayerTitleRecord && type == typeof(PlayerTitleRecord)) { WritePlayerTitleRecord((PlayerTitleRecord)value, depth + 1); return; }
                 if (_fast.UseNewsArticle && type == typeof(NewsArticle)) { WriteNewsArticle((NewsArticle)value, depth + 1); return; }
                 if (_fast.UsePlayerData && type == typeof(PlayerData)) { WritePlayerData((PlayerData)value, depth + 1); return; }
-                foreach (var field in Fields(type, _version)) Value(field.FieldType, SavedFieldValue(type, field, value, _version), depth + 1);
+                foreach (var field in Fields(type, _version))
+                    if (value is BallGame game && field.Name == "_archiveBytes") WriteGameArchive(game, depth + 1);
+                    else Value(field.FieldType, SavedFieldValue(type, field, value, _version), depth + 1);
             }
 
             private void WriteGameEnvironment(GameEnvironment value, int depth)
@@ -615,8 +622,36 @@ namespace BaseballDynasty
                 _writer.Write(value.PopularitySettled);
                 _writer.Write(value.PostseasonStage);
                 Value(typeof(ManagerGameReport), value._tacticalReport, depth);
-                Value(typeof(byte[]), value._archiveBytes, depth);
+                WriteGameArchive(value, depth);
                 Value(typeof(HistoricalGameReferences), value._archiveReferences, depth);
+            }
+
+            // v59 slot-only external pointer; portable Encode and all older
+            // formats still serialize the full archived bytes inline.
+            private void WriteGameArchive(BallGame game, int depth)
+            {
+                if (_version >= 59)
+                {
+                    var slice = game._archiveSlice;
+                    bool external = slice != null && _archiveFolder != null && string.Equals(slice.Chunk.Folder, _archiveFolder, StringComparison.Ordinal);
+                    _writer.Write(external);
+                    if (external)
+                    {
+                        CountDirectFields(1, depth);
+                        var chunk = slice.Chunk;
+                        if (!_archiveChunks.TryGetValue(chunk, out int id))
+                        {
+                            if (_archiveChunks.Count >= 512) throw new InvalidDataException("시즌 보관 수 제한을 초과했습니다.");
+                            id = _archiveChunks.Count + 1; _archiveChunks.Add(chunk, id);
+                            _writer.Write(-id);
+                            Text(chunk.Key); _writer.Write(chunk.RawLength); _writer.Write(chunk.CompressedLength);
+                        }
+                        else _writer.Write(id);
+                        _writer.Write(slice.Offset); _writer.Write(slice.Length);
+                        return;
+                    }
+                }
+                Value(typeof(byte[]), game.ReadArchiveBytes(), depth);
             }
 
             private void WritePlayerAppearance(PlayerAppearance value, int depth)
@@ -895,8 +930,12 @@ namespace BaseballDynasty
             private readonly int _version, _objectLimit, _valueLimit;
             private readonly bool _directBattingLine, _directPitchingLine, _directFieldingLine;
             private readonly FastLayouts _fast;
-            public GraphReader(BinaryReader reader, int version, bool directFields)
+            private readonly string _archiveDirectory;
+            private readonly List<HistoricalArchiveChunk> _archiveChunks = new();
+            private long _externalRawBytes;
+            public GraphReader(BinaryReader reader, int version, bool directFields, string archiveDirectory)
             {
+                _archiveDirectory = archiveDirectory;
                 _reader = reader; _version = version; _objectLimit = ObjectLimit(version); _valueLimit = ValueLimit(version);
                 _fast = new FastLayouts(version, directFields);
                 _directBattingLine = directFields && ExactFields(typeof(BattingLine), "AB:Int32|BB:Int32|CS:Int32|Defense:FieldingLine|Doubles:Int32|EntryInning:Int32|EntryRole:String|FieldingOuts:Int32|GIDP:Int32|H:Int32|HBP:Int32|HR:Int32|K:Int32|LineupSlot:Int32|PA:Int32|ParkRunDelta:Single|Player:PlayerData|Position:String|R:Int32|RBI:Int32|SB:Int32|SF:Int32|SH:Int32|Triples:Int32");
@@ -1011,7 +1050,9 @@ namespace BaseballDynasty
                 if (_fast.UsePlayerTitleRecord && value is PlayerTitleRecord fast7) { ReadPlayerTitleRecord(fast7, depth + 1); return; }
                 if (_fast.UseNewsArticle && value is NewsArticle fast8) { ReadNewsArticle(fast8, depth + 1); return; }
                 if (_fast.UsePlayerData && value is PlayerData fast9) { ReadPlayerData(fast9, depth + 1); return; }
-                foreach (var field in Fields(type, _version)) field.SetValue(value, Value(field.FieldType, depth + 1));
+                foreach (var field in Fields(type, _version))
+                    if (value is BallGame game && field.Name == "_archiveBytes") ReadGameArchive(game, depth + 1);
+                    else field.SetValue(value, Value(field.FieldType, depth + 1));
                 if (value is PlayerData appearancePlayer) AppearanceRules.Ensure(appearancePlayer);
                 if (_version < 49 && value is LeagueSimulation oldMatchSupport) oldMatchSupport.MatchSupport = new MatchSupportData();
                 if (_version < 48 && value is RosterData oldFranchiseCap) oldFranchiseCap.FranchiseCapClubId = -1;
@@ -1148,8 +1189,37 @@ namespace BaseballDynasty
                 value.PopularitySettled = _reader.ReadBoolean();
                 value.PostseasonStage = _reader.ReadInt32();
                 value._tacticalReport = (ManagerGameReport)Value(typeof(ManagerGameReport), depth);
-                value._archiveBytes = (byte[])Value(typeof(byte[]), depth);
+                ReadGameArchive(value, depth);
                 value._archiveReferences = (HistoricalGameReferences)Value(typeof(HistoricalGameReferences), depth);
+            }
+
+            private void ReadGameArchive(BallGame game, int depth)
+            {
+                if (_version < 59 || !_reader.ReadBoolean())
+                {
+                    game._archiveBytes = (byte[])Value(typeof(byte[]), depth);
+                    return;
+                }
+                CountDirectFields(1, depth);
+                if (_archiveDirectory == null) throw new InvalidDataException("분할 저장은 아카이브 폴더와 함께 불러와야 합니다.");
+                int id = _reader.ReadInt32();
+                HistoricalArchiveChunk chunk;
+                if (id < 0)
+                {
+                    if (_archiveChunks.Count >= 512 || id != -(_archiveChunks.Count + 1))
+                        throw new InvalidDataException("시즌 보관 참조 번호가 잘못되었습니다.");
+                    chunk = new HistoricalArchiveChunk(_archiveDirectory, Text(), _reader.ReadInt32(), _reader.ReadInt32());
+                    if ((_externalRawBytes += chunk.RawLength) > 2L * 1024 * 1024 * 1024)
+                        throw new InvalidDataException("시즌 보관 용량 제한을 초과했습니다.");
+                    chunk.Verify(true);
+                    _archiveChunks.Add(chunk);
+                }
+                else
+                {
+                    if (id <= 0 || id > _archiveChunks.Count) throw new InvalidDataException("시즌 보관 참조가 잘못되었습니다.");
+                    chunk = _archiveChunks[id - 1];
+                }
+                game._archiveSlice = new HistoricalArchiveSlice(chunk, _reader.ReadInt32(), _reader.ReadInt32());
             }
 
             private void ReadPlayerAppearance(PlayerAppearance value, int depth)

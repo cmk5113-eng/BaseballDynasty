@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Linq;
 using System.Runtime.CompilerServices;
 
@@ -51,7 +53,7 @@ namespace BaseballDynasty
             }
         }
 
-        private static IEnumerable<BallGame> Games(LeagueSeason season)
+        internal static IEnumerable<BallGame> Games(LeagueSeason season)
         {
             var games = season.Schedule.AsEnumerable();
             if (season.Postseason != null)
@@ -92,13 +94,15 @@ namespace BaseballDynasty
             season.GameArchiveComplete = true;
         }
 
-        public static HistoricalGameView View(BallGame game, HistoricalGameReferences references, byte[] bytes)
+        public static HistoricalGameView View(BallGame game, HistoricalGameReferences references)
         {
-            if (references?.Players == null || references.Texts == null || bytes == null ||
-                bytes.Length == 0 || bytes.Length > MaxGameBytes)
+            if (references?.Players == null || references.Texts == null)
                 throw new InvalidDataException("보관된 경기 데이터가 손상되었습니다.");
             var cache = Views.GetValue(references, _ => new ViewCache());
             if (cache.Views.TryGetValue(game, out var view)) return view;
+            byte[] bytes = game.ReadArchiveBytes();
+            if (bytes == null || bytes.Length == 0 || bytes.Length > MaxGameBytes)
+                throw new InvalidDataException("보관된 경기 데이터가 손상되었습니다.");
             using var stream = new MemoryStream(bytes, false);
             using var reader = new BinaryReader(stream);
             if (reader.ReadByte() != CodecVersion) throw new InvalidDataException("지원하지 않는 경기 보관 버전입니다.");
@@ -339,5 +343,176 @@ namespace BaseballDynasty
                 return report;
             }
         }
+    }
+    // Content-addressed immutable season chunks. A slot contains only IDs and
+    // byte ranges; the shared player/text tables remain in the ordinary graph.
+    // The complete GZip season is expanded only on an actual box-score request.
+    internal sealed class HistoricalArchiveChunk
+    {
+        internal const int MaxRawBytes = 64 * 1024 * 1024;
+        internal const int MaxCompressedBytes = MaxRawBytes + 1024 * 1024;
+        private const int CacheBytes = 16 * 1024 * 1024;
+        private static readonly LinkedList<(HistoricalArchiveChunk Chunk, byte[] Data)> Cache = new();
+        private static int _cachedBytes;
+        internal readonly string Key, Path, Folder;
+        internal readonly int RawLength, CompressedLength;
+        private DateTime _verifiedWriteUtc;
+        private bool _verified;
+        internal HistoricalArchiveChunk(string directory, string key, int rawLength, int compressedLength)
+        {
+            if (key == null || key.Length != 64 || key.Any(c => !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) ||
+                rawLength <= 0 || rawLength > MaxRawBytes || compressedLength <= 0 || compressedLength > MaxCompressedBytes)
+                throw new InvalidDataException("시즌 아카이브 식별자 또는 크기가 잘못되었습니다.");
+            Key = key; RawLength = rawLength; CompressedLength = compressedLength;
+            Folder = ArchiveDirectory(directory); Path = System.IO.Path.Combine(Folder, key + ".bdarc");
+        }
+        internal static string ArchiveDirectory(string directory) => System.IO.Path.Combine(
+            System.IO.Path.GetFullPath(directory), "archives-v1");
+        internal bool InDirectory(string directory) => string.Equals(Folder, ArchiveDirectory(directory), StringComparison.Ordinal);
+        internal static string Digest(Stream stream)
+        {
+            using var sha = SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+        private void Evict()
+        {
+            for (var node = Cache.First; node != null;)
+            {
+                var next = node.Next;
+                if (ReferenceEquals(node.Value.Chunk, this))
+                { _cachedBytes -= node.Value.Data.Length; Cache.Remove(node); }
+                node = next;
+            }
+        }
+        internal void Verify(bool force)
+        {
+            var info = new FileInfo(Path);
+            if (!info.Exists || info.Length != CompressedLength)
+                throw new InvalidDataException("시즌 아카이브 파일이 없거나 길이가 다릅니다: " + Key);
+            if (!force && _verified && info.LastWriteTimeUtc == _verifiedWriteUtc) return;
+            if (!_verified || info.LastWriteTimeUtc != _verifiedWriteUtc) Evict();
+            _verified = false;
+            using var file = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (file.Length != CompressedLength || Digest(file) != Key)
+            {
+                Evict();
+                throw new InvalidDataException("시즌 아카이브 무결성 검사 실패: " + Key);
+            }
+            _verifiedWriteUtc = info.LastWriteTimeUtc; _verified = true;
+        }
+        internal byte[] Read(int offset, int length)
+        {
+            if (offset < 0 || length <= 0 || length > 1024 * 1024 || offset > RawLength - length)
+                throw new InvalidDataException("시즌 아카이브 경기 범위가 잘못되었습니다.");
+            Verify(false);
+            byte[] raw = null;
+            for (var node = Cache.First; node != null; node = node.Next)
+                if (ReferenceEquals(node.Value.Chunk, this))
+                {
+                    raw = node.Value.Data; Cache.Remove(node); Cache.AddFirst(node); break;
+                }
+            if (raw == null)
+            {
+                using var file = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var zip = new GZipStream(file, CompressionMode.Decompress);
+                raw = new byte[RawLength];
+                int read = 0;
+                while (read < raw.Length)
+                {
+                    int n = zip.Read(raw, read, raw.Length - read);
+                    if (n == 0) throw new EndOfStreamException("시즌 아카이브가 잘렸습니다.");
+                    read += n;
+                }
+                if (zip.ReadByte() != -1) throw new InvalidDataException("시즌 아카이브 크기가 일치하지 않습니다.");
+                if (raw.Length <= CacheBytes)
+                {
+                    while (Cache.Count >= 2 || _cachedBytes + raw.Length > CacheBytes)
+                    {
+                        _cachedBytes -= Cache.Last.Value.Data.Length; Cache.RemoveLast();
+                    }
+                    Cache.AddFirst((this, raw)); _cachedBytes += raw.Length;
+                }
+            }
+            var bytes = new byte[length];
+            Buffer.BlockCopy(raw, offset, bytes, 0, length);
+            return bytes;
+        }
+    }
+
+    internal sealed class HistoricalArchiveSlice
+    {
+        internal readonly HistoricalArchiveChunk Chunk;
+        internal readonly int Offset, Length;
+        internal bool Valid => Chunk != null && Offset >= 0 && Length > 0 && Length <= 1024 * 1024 &&
+            Offset <= Chunk.RawLength - Length;
+        internal HistoricalArchiveSlice(HistoricalArchiveChunk chunk, int offset, int length)
+        {
+            Chunk = chunk; Offset = offset; Length = length;
+            if (!Valid) throw new InvalidDataException("잘못된 시즌 아카이브 경기 범위입니다.");
+        }
+        internal byte[] Read() => Chunk.Read(Offset, Length);
+    }
+
+    internal static class HistoricalArchiveStore
+    {
+        // Only closed seasons are split. Never change a player's graph identity.
+        // Write & verify a whole chunk before releasing any of its in-memory bytes.
+        // Content-addressed files remain immutable and shared by slots and backups.
+        internal static (int NewChunks, long NewBytes) Prepare(GameSession session, string directory)
+        {
+            int newChunks = 0; long newBytes = 0;
+            foreach (var season in session.League.Seasons.Concat(session.League.Futures.Seasons))
+            {
+                if (!season.GameArchiveComplete) continue;
+                var games = HistoricalGameArchive.Games(season).Where(g => g.IsArchived).Distinct().ToList();
+                if (games.Count == 0) continue;
+                var existing = games[0]._archiveSlice?.Chunk;
+                if (existing != null && existing.InDirectory(directory) &&
+                    games.All(g => ReferenceEquals(g._archiveSlice?.Chunk, existing)))
+                {
+                    existing.Verify(true); continue;
+                }
+                string folder = HistoricalArchiveChunk.ArchiveDirectory(directory);
+                Directory.CreateDirectory(folder);
+                string temp = System.IO.Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
+                var ranges = new List<(BallGame Game, int Offset, int Length)>(games.Count);
+                int total = 0;
+                try
+                {
+                    using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        using (var zip = new GZipStream(file, CompressionLevel.Fastest, true))
+                            foreach (var game in games)
+                            {
+                                byte[] bytes = game.ReadArchiveBytes();
+                                if (bytes == null || bytes.Length <= 0 || bytes.Length > 1024 * 1024 ||
+                                    total > HistoricalArchiveChunk.MaxRawBytes - bytes.Length)
+                                    throw new InvalidDataException("시즌 아카이브 용량 제한을 초과했습니다.");
+                                ranges.Add((game, total, bytes.Length));
+                                zip.Write(bytes, 0, bytes.Length); total += bytes.Length;
+                            }
+                        file.Flush(true);
+                    }
+                    string key; int compressed;
+                    using (var file = File.OpenRead(temp))
+                    { compressed = checked((int)file.Length); key = HistoricalArchiveChunk.Digest(file); }
+                    var chunk = new HistoricalArchiveChunk(directory, key, total, compressed);
+                    // An existing path is never overwritten: verify before reuse.
+                    if (!File.Exists(chunk.Path))
+                    {
+                        File.Move(temp, chunk.Path); newChunks++; newBytes += compressed;
+                    }
+                    chunk.Verify(true);
+                    foreach (var range in ranges)
+                        range.Game.MoveArchiveToDisk(new HistoricalArchiveSlice(chunk, range.Offset, range.Length));
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            return (newChunks, newBytes);
+        }
+        internal static HistoricalArchiveChunk[] Chunks(GameSession session) =>
+            session.League.Seasons.Concat(session.League.Futures.Seasons)
+                .Where(s => s.GameArchiveComplete).SelectMany(HistoricalGameArchive.Games)
+                .Select(g => g._archiveSlice?.Chunk).Where(c => c != null).Distinct().ToArray();
     }
 }

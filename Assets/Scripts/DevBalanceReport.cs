@@ -16,7 +16,8 @@ namespace BaseballDynasty
         private static readonly ConditionalWeakTable<LeagueSimulation, DevBalanceReport> Active = new();
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static readonly string[] BlockNames = { "retired", "military", "suspended", "future_draft", "unsigned", "injured", "played_today" };
-        private readonly LeagueSimulation _league;
+        private LeagueSimulation _league;
+        private readonly bool _forfeitsOnly;
         private readonly List<StreamWriter> _writers = new();
         private StreamWriter _leagueRows, _playerRows, _salaryRows, _clubRows, _rosterRows, _forfeits, _faRows;
         private readonly Dictionary<PlayerData, int> _ids = new();
@@ -32,11 +33,13 @@ namespace BaseballDynasty
         private int _nextId;
         private bool _disposed;
 
-        public DevBalanceReport(string folder, GameSession s)
+        public DevBalanceReport(string folder, GameSession s, bool forfeitsOnly = false)
         {
-            _league = s.League;
+            _league = s.League; _forfeitsOnly = forfeitsOnly; _clubName = s.ClubName;
             try
             {
+                if (!forfeitsOnly)
+                {
                 _leagueRows = Open(folder, "balance_league.csv",
                     "year,scope,scheduled_games,played_games,forfeits,competitive_games,competitive_team_games,runs_per_team_game,hr_per_team_game,pa,ab,h,hr,bb,hbp,k,sb,cs,avg,obp,slg,ops,babip,k_pct,bb_pct,pitch_outs,er,era,whip,k9,bb9,hr9,qualified_pa,qualified_outs,qualified_hitters,qualified_pitchers,avg_p10,avg_median,avg_p90,ops_p10,ops_median,ops_p90,ops_max,era_p10,era_median,era_p90,era_min,war_total,bat_war_total,pitch_war_total,max_war");
                 _playerRows = Open(folder, "balance_players.csv",
@@ -45,16 +48,26 @@ namespace BaseballDynasty
                     "year,group,players_with_rate,mean_rate_eok,median_rate_eok,p90_rate_eok,p99_rate_eok,max_rate_eok,total_paid_eok,consecutive_rate_count,median_change_pct,p90_change_pct,raises_over_50_pct,cuts_over_20_pct,salary_war_sample,salary_war_pearson,prior_war_raise_sample,prior_war_raise_pearson,base_year_median_rate_eok,major_regular_count,major_regular_base_year_median_eok,farm_regular_count,farm_regular_base_year_median_eok,other_count,other_base_year_median_eok,domestic_minimum_rate_share");
                 _clubRows = Open(folder, "balance_clubs.csv",
                     "year,report_date,club_id,club_name,regular_w,regular_l,regular_t,standing_runs,standing_runs_allowed,regular_rank,champion,runner_up,regular_failed_sides,futures_failed_sides,postseason_failed_sides,monthly_report_count,paid_payroll_eok,monthly_revenue_eok,monthly_net_eok,cash_at_report_eok,cap_lower_eok,cap_upper_eok,settled_cap_eok,cap_shortfall_eok,cap_excess_eok,cap_penalty_eok,cap_floor_distribution_eok,fans,popularity,loyalty,owner_trust,core_fans,regular_fans,light_fans,home_attendance,home_occupancy,stadium_seats,mean_facility_level,mean_facility_condition,facility_capital_eok,venue_revenue_eok,venue_service_expense_eok,venue_amenity_level_sum,memorial_count,theme_park_revenue_eok,mall_revenue_eok,hotel_revenue_eok,resort_revenue_eok,amenity_installed_count,facility_injury_risk_reduction,facility_rehab_bonus,facility_farm_growth,facility_mentor_speed,facility_discipline_reduction,facility_analytics_prep");
-                _rosterRows = Open(folder, "balance_rosters.csv",
+                }
+                _rosterRows = Open(folder, forfeitsOnly ? "rosters.csv" : "balance_rosters.csv",
                     "date,club_id,club_name,first_total,second_total,first_hitters,first_pitchers,second_hitters,second_pitchers,first_eligible_hitters,first_eligible_pitchers,second_eligible_hitters,second_eligible_pitchers,contracted,unsigned,injured,military,suspended,foreign,mean_age,annual_payroll_eok,cap_base_eok,cap_with_options_eok,cap_lower_eok,cap_upper_eok,cash_eok,ai_payroll_budget_eok,own_operating_budget_eok");
-                _forfeits = Open(folder, "balance_forfeits.csv",
+                _forfeits = Open(folder, forfeitsOnly ? "forfeits.csv" : "balance_forfeits.csv",
                     "date,scope,club_id,club_name,opponent_id,both_failed,lineup_slots,starter_present,engine_available_arms,raw_hitters,raw_pitchers,eligible_hitters,eligible_pitchers," +
                     string.Join(",", BlockNames.Select(n => "hit_" + n).Concat(BlockNames.Select(n => "pitch_" + n))));
-                _faRows = Open(folder, "balance_fa.csv",
+                if (!forfeitsOnly) _faRows = Open(folder, "balance_fa.csv",
                     "signed_date,contract_season,player_id,name,club_name,years,annual_salary_eok,guaranteed_eok,maximum_eok,maximum_options_eok");
                 Active.Add(_league, this);
             }
             catch { Dispose(); throw; }
+        }
+
+        internal void RebindAfterCheckpoint(GameSession restored)
+        {
+            if (!_forfeitsOnly) throw new InvalidOperationException("Full balance report cannot rebind player identities.");
+            Active.Remove(_league);
+            _league = restored.League;
+            _clubName = restored.ClubName;
+            Active.Add(_league, this);
         }
 
         private StreamWriter Open(string folder, string name, string header)
@@ -83,7 +96,7 @@ namespace BaseballDynasty
         }
         private void Observe(PlayerData p)
         {
-            if (p != null && !_observedAge.ContainsKey(p)) { _observedAge.Add(p, p.Age); Id(p); }
+            if (!_forfeitsOnly && p != null && !_observedAge.ContainsKey(p)) { _observedAge.Add(p, p.Age); Id(p); }
         }
         private static double? Div(double n, double d) => d > 0 ? n / d : (double?)null;
         // Linear interpolation; blank samples rather than fabricated zeroes.

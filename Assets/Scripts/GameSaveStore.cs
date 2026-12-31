@@ -22,8 +22,8 @@ namespace BaseballDynasty
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 58;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == FormatVersion;
+        public const int FormatVersion = 59;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == 58 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -33,7 +33,9 @@ namespace BaseballDynasty
         // file commit. They never participate in saved game state.
         internal sealed class StorageTiming
         {
-            public double PrepareMs, GraphMs, HashMs, RepairMs, CommitMs, MigrationMs;
+            public double PrepareMs, GraphMs, HashMs, RepairMs, CommitMs, MigrationMs, ArchiveMs;
+            public int NewArchiveChunks;
+            public long NewArchiveBytes;
         }
         internal static StorageTiming LastSaveTiming { get; private set; }
         internal static StorageTiming LastLoadTiming { get; private set; }
@@ -46,14 +48,16 @@ namespace BaseballDynasty
             public SaveSlotInfo Header;
             public byte[] Digest;
             public int Length;
+            public HistoricalArchiveChunk[] Chunks;
         }
         private static readonly Dictionary<string, KnownSave> KnownSaves = new(StringComparer.Ordinal);
 
-        private static void RememberSave(string path, SaveSlotInfo header, byte[] digest, int length)
+        private static void RememberSave(string path, SaveSlotInfo header, byte[] digest, int length, GameSession session, bool split = true)
         {
             // Bounded cache: only a small fingerprint, never a save graph or a payload.
             if (KnownSaves.Count >= 32 && !KnownSaves.ContainsKey(path)) KnownSaves.Clear();
-            KnownSaves[path] = new KnownSave { Header = header, Digest = digest, Length = length };
+            KnownSaves[path] = new KnownSave { Header = header, Digest = digest, Length = length,
+                Chunks = split ? HistoricalArchiveStore.Chunks(session) : Array.Empty<HistoricalArchiveChunk>() };
         }
 
         private static bool MatchesKnownSave(string path, SaveSlotInfo header, byte[] digest, int length)
@@ -194,6 +198,13 @@ namespace BaseballDynasty
         public static byte[] EncodeV55ForTest(GameSession session) => EncodeVersion(session, 55);
         public static byte[] EncodeV56ForTest(GameSession session) => EncodeVersion(session, 56);
         public static byte[] EncodeV57ForTest(GameSession session) => EncodeVersion(session, 57);
+        public static byte[] EncodeV58ForTest(GameSession session) => EncodeVersion(session, 58);
+        public static (int Inline, int Disk) HistoricalArchiveStateForTest(GameSession session)
+        {
+            var games = session.League.Seasons.Concat(session.League.Futures.Seasons)
+                .SelectMany(HistoricalGameArchive.Games).Where(g => g.IsArchived).Distinct().ToList();
+            return (games.Count(g => g._archiveBytes != null), games.Count(g => g._archiveSlice != null));
+        }
         public static byte[] EncodeReflectionForTest(GameSession session) => EncodeVersion(session, FormatVersion, directFields: false);
         public static bool FastLayoutsMatchForTest() => SessionGraph.FastLayoutsMatchForTest(FormatVersion);
         public static GameSession DecodeReflectionForTest(byte[] payload)
@@ -255,16 +266,16 @@ namespace BaseballDynasty
             }
         }
 
-        private static (long Length,byte[] Digest,double HashMs) WriteSlotPayload(Stream stream,GameSession session,bool fast)
+        private static (long Length,byte[] Digest,double HashMs) WriteSlotPayload(Stream stream,GameSession session,bool fast,string archiveDirectory)
         {
             using var output=new HashingWriteStream(stream);
-            WriteCompressedPayload(output,session,FormatVersion,fast);
+            WriteCompressedPayload(output,session,FormatVersion,fast,archiveDirectory: archiveDirectory);
             byte[] digest=output.Finish();
             return (output.BytesWritten,digest,output.HashMs);
         }
 
         private static void WriteCompressedPayload(Stream destination, GameSession session, int version,
-            bool fast, bool directFields = true)
+            bool fast, bool directFields = true, string archiveDirectory = null)
         {
             // The compressor writes directly to its destination. It must not close
             // the container stream: the slot header is finalized after compression.
@@ -272,7 +283,7 @@ namespace BaseballDynasty
             using var buffer = new BufferedStream(zip, 64 * 1024);
             using var writer = new BinaryWriter(buffer, Encoding, true);
             writer.Write(version);
-            SessionGraph.Write(writer, session, version, directFields);
+            SessionGraph.Write(writer, session, version, directFields, archiveDirectory);
             writer.Write(EndMarker);
         }
 
@@ -297,7 +308,7 @@ namespace BaseballDynasty
             return DecodePayload(memory, expectedVersion);
         }
 
-        private static GameSession DecodePayload(Stream compressed, int expectedVersion, StorageTiming timing = null, bool directFields = true)
+        private static GameSession DecodePayload(Stream compressed, int expectedVersion, StorageTiming timing = null, bool directFields = true, string archiveDirectory = null)
         {
             var clock = timing == null ? null : System.Diagnostics.Stopwatch.StartNew();
             using var zip = new GZipStream(compressed, CompressionMode.Decompress, true);
@@ -306,7 +317,7 @@ namespace BaseballDynasty
             int version = reader.ReadInt32();
             if (!Supported(version) || (expectedVersion != 0 && expectedVersion != version))
                 throw new InvalidDataException("이 버전의 저장 데이터는 지원하지 않습니다.");
-            var session = SessionGraph.Read(reader, version, directFields);
+            var session = SessionGraph.Read(reader, version, directFields, archiveDirectory);
             if (session?.Finance != null)
             {
                 session.Finance.DifficultySession = session;
@@ -460,15 +471,22 @@ namespace BaseballDynasty
         // Always verify length, header and SHA-256 from disk. Only a byte-identical
         // known save can bypass the expensive graph reconstruction. An unknown or
         // modified header/payload must still pass the original full load validation.
-        private static bool PayloadIntact(string path, int slot)
+        private static bool PayloadIntact(string path, int slot, HashSet<string> checkedArchives)
         {
             try
             {
                 using var stream = OpenRead(path);
                 VerifyPayload(stream, slot, false, out var info, out var digest, out int length);
-                if (MatchesKnownSave(path, info, digest, length)) return true;
-                DecodeCheckedPayload(stream, info);
-                RememberSave(path, info, digest, length);
+                if (MatchesKnownSave(path, info, digest, length))
+                {
+                    // Slot fingerprint alone is insufficient for split saves.
+                    // Re-read referenced chunk hashes before rotating the backup.
+                    foreach (var chunk in KnownSaves[path].Chunks)
+                        if (checkedArchives == null || !checkedArchives.Contains(chunk.Path)) chunk.Verify(true);
+                    return true;
+                }
+                var loaded = DecodeCheckedPayload(stream, info, archiveDirectory: Path.GetDirectoryName(path));
+                RememberSave(path, info, digest, length, loaded);
                 return true;
             }
             catch (Exception) { KnownSaves.Remove(path); return false; }
@@ -524,6 +542,18 @@ namespace BaseballDynasty
                 PrepareEncode(session, FormatVersion);
                 timing.PrepareMs = clock.Elapsed.TotalMilliseconds;
                 Directory.CreateDirectory(directory);
+                clock.Restart();
+                // Autosaves are incremental. Manual slots intentionally remain
+                // self-contained, portable backups which can be shared alone.
+                string archiveDirectory = slot == 0 ? directory : null;
+                HashSet<string> checkedArchives = null;
+                if (archiveDirectory != null)
+                {
+                    var archive = HistoricalArchiveStore.Prepare(session, directory);
+                    timing.NewArchiveChunks = archive.NewChunks; timing.NewArchiveBytes = archive.NewBytes;
+                    checkedArchives = new HashSet<string>(HistoricalArchiveStore.Chunks(session).Select(c => c.Path), StringComparer.Ordinal);
+                }
+                timing.ArchiveMs = clock.Elapsed.TotalMilliseconds;
                 temp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
                 SaveSlotInfo writtenHeader;
                 byte[] digest;
@@ -541,12 +571,12 @@ namespace BaseballDynasty
 
                     // Fast compression for both auto and manual slots. Retry only if
                     // the compressed payload would exceed the existing size bound.
-                    var payload = WriteSlotPayload(stream,session,true);
+                    var payload = WriteSlotPayload(stream,session,true,archiveDirectory);
                     timing.HashMs = payload.HashMs;
                     if (payload.Length > MaxPayload)
                     {
                         stream.SetLength(payloadPosition); stream.Position = payloadPosition;
-                        payload = WriteSlotPayload(stream,session,false);
+                        payload = WriteSlotPayload(stream,session,false,archiveDirectory);
                         timing.HashMs += payload.HashMs;
                     }
                     if (payload.Length <= 0 || payload.Length > MaxPayload || stream.Position-payloadPosition!=payload.Length)
@@ -563,13 +593,13 @@ namespace BaseballDynasty
                 clock.Restart();
                 // 손상된 현재 파일로 정상 백업을 덮어쓰지 않는다.
                 string backup = SlotPath(slot, true, directory);
-                if (File.Exists(destination) && !PayloadIntact(destination, slot))
+                if (File.Exists(destination) && !PayloadIntact(destination, slot, checkedArchives))
                     backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
                 timing.RepairMs = clock.Elapsed.TotalMilliseconds;
                 clock.Restart();
                 CommitFile(temp, destination, backup);
                 timing.CommitMs += clock.Elapsed.TotalMilliseconds;
-                RememberSave(destination, writtenHeader, digest, length);
+                RememberSave(destination, writtenHeader, digest, length, session, split: archiveDirectory != null);
                 KnownSaves.Remove(backup);
                 return true;
             }
@@ -602,9 +632,9 @@ namespace BaseballDynasty
             stream.Position = payloadPosition;
         }
 
-        private static GameSession DecodeCheckedPayload(Stream stream, SaveSlotInfo info, StorageTiming timing = null)
+        private static GameSession DecodeCheckedPayload(Stream stream, SaveSlotInfo info, StorageTiming timing = null, string archiveDirectory = null)
         {
-            var loaded = DecodePayload(stream, info.Version, timing);
+            var loaded = DecodePayload(stream, info.Version, timing, archiveDirectory: archiveDirectory);
             if (loaded.ClubName != info.ClubName || loaded.OwnerName != info.OwnerName || loaded.Difficulty != info.Difficulty ||
                 loaded.Calendar.CurrentDate != info.GameDate || !loaded.Finance.CashEok.Equals(info.CashEok))
                 throw new InvalidDataException("저장 파일의 헤더와 구단 데이터가 일치하지 않습니다.");
@@ -617,8 +647,8 @@ namespace BaseballDynasty
             using var stream = OpenRead(path);
             VerifyPayload(stream, slot, backup, out var info, out var digest, out int length);
             timing.HashMs = clock.Elapsed.TotalMilliseconds;
-            var loaded = DecodeCheckedPayload(stream, info, timing);
-            RememberSave(path, info, digest, length);
+            var loaded = DecodeCheckedPayload(stream, info, timing, Path.GetDirectoryName(path));
+            RememberSave(path, info, digest, length, loaded);
             clock.Restart();
             StartingClubCatalog.RefreshDefaultBranding(loaded);
             timing.MigrationMs += clock.Elapsed.TotalMilliseconds;

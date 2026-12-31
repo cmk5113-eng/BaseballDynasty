@@ -396,7 +396,7 @@ namespace BaseballDynasty
             bool depthNeed = hitGap > 0 || armGap > 0;
             bool emergency = depthNeed || AvailableDepth(s, club, club.PriorityPosition, date) < StarterSlots(club.PriorityPosition);
             if (count >= RosterManagement.DomesticLimit || (date.Month > 7 && !depthNeed) || (!emergency && count >= target) || s.Tryouts.Candidates.Count <= 4) return false;
-            var c = s.Tryouts.Candidates.Where(x => !x.Player.Retired && !x.Player.IsForeignPlayer &&
+            var c = s.Tryouts.Candidates.Where(x => !x.Player.Retired && !x.Player.IsForeignPlayer && x.Player.DraftEntrySeason <= date.Year &&
                 (!MilitaryRules.IsServing(x.Player,date) && !PlayerLifeEvents.IsSuspended(x.Player,date)) &&
                 (depthNeed ? (x.Player.IsPitcher ? armGap > 0 : hitGap > 0) : count < target || Role(x.Player) == club.PriorityPosition) &&
                 (s.Injuries == null || !s.Injuries.IsUnavailable(x.Player, date)))
@@ -504,22 +504,29 @@ namespace BaseballDynasty
             if (date.Month <= 9)
             {
                 // Shared recruitment market: leave a minimum assortment available for the owner's club.
-                var usedNames = new HashSet<string>(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name)
-                    .Concat(CareerData.KnownPlayers(session.League).Select(p => p.Name))
-                    .Concat(session.FreeAgents.Candidates.Select(c => c.Player.Name)).Concat(session.Career.Retirements.Select(r => r.Player.Name)));
-                if (session.Tryouts.Candidates.Count < 10) session.Tryouts.Restock(usedNames, date.Year);
+                HashSet<string> usedNames = null;
+                void Restock()
+                {
+                    usedNames ??= new HashSet<string>(CareerData.KnownPlayers(session.League).Select(p => p.Name)
+                        .Concat(session.FreeAgents.Candidates.Select(c => c.Player.Name))
+                        .Concat(session.Career.Retirements.Select(r => r.Player.Name)));
+                    usedNames.UnionWith(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name));
+                    session.Tryouts.Restock(usedNames, date.Year);
+                }
+                if (session.Tryouts.Candidates.Count < 10) Restock();
                 if ((date.Month <= 3 || date.Month == 7) && (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4))
                     session.ForeignMarket.Restock(ForeignPlayerMarket.UnavailableNames(session));
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();
                 foreach (var team in teams)
                 {
-                    for (int i = 0; i < 3; i++)
+                    var eligible = Players(team.Rival).Where(p =>
+                        RosterManagement.AvailableForRoster(p, date, session.Injuries)).ToList();
+                    bool shortRoster = eligible.Count(p => !p.IsPitcher) < 22 || eligible.Count(p => p.IsPitcher) < 15;
+                    int signLimit = shortRoster ? 6 : 3;
+                    for (int i = 0; i < signLimit; i++)
                     {
                         if (session.Tryouts.Candidates.Count < 10)
-                        {
-                            usedNames.UnionWith(session.League.Clubs.SelectMany(x => RosterManagement.Players(x.Roster)).Select(p => p.Name));
-                            session.Tryouts.Restock(usedNames, date.Year);
-                        }
+                            Restock();
                         if (!SignDomestic(session, team, date)) break;
                     }
                     if (date.Month <= 3 && team.Rival.CashEok >= 30f) SignForeign(session, team, date);

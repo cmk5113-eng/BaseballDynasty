@@ -20,7 +20,9 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
         Check(timing.Parts.NewsPreSyncMs == 20 && timing.Parts.NewsAdvanceMs == 80 &&
             timing.Parts.OtherPostMs == 20 && timing.Parts.NewsMs == 100, "News timing partition");
 
-        using var run = new DevLongRunBenchmark(1, true);
+        VerifyShortRosterAllocation();
+        using var run = new DevLongRunBenchmark(1, true, false, true);
+        Check(run.AutoManageOwner, "Automated owner must be honored in speed mode");
         Check(!Path.GetFullPath(run.DirectoryName).StartsWith(Path.GetFullPath(GameSaveStore.DirectoryPath) + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase), "Benchmark must not target a live slot");
         var start = run.Date;
@@ -32,8 +34,26 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
         Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "turns.csv")).Length == 2, "One turn CSV");
         Check(File.ReadAllText(Path.Combine(run.DirectoryName, "years.csv")).Contains(",PARTIAL,"), "Partial year CSV");
         Check(!Directory.Exists(Path.Combine(run.DirectoryName, "checkpoint")), "Checkpoint cleanup");
+        Check(File.Exists(Path.Combine(run.DirectoryName, "forfeits.csv")) &&
+            File.Exists(Path.Combine(run.DirectoryName, "rosters.csv")), "Speed-mode roster and forfeit diagnostics");
         Directory.Delete(run.DirectoryName, true);
         Debug.Log("DEV benchmark smoke test passed.");
+    }
+
+    private static void VerifyShortRosterAllocation()
+    {
+        var s = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
+        var date = s.Calendar.CurrentDate;
+        var players = RosterManagement.Players(s.Roster).Where(p => RosterManagement.AvailableForRoster(p, date, s.Injuries)).ToList();
+        var selected = players.Where(p => !p.IsPitcher).Take(18).Concat(players.Where(p => p.IsPitcher).Take(6)).ToList();
+        Check(selected.Count == 24, "Healthy short-roster fixture");
+        s.Roster.FirstTeam.Clear(); s.Roster.SecondTeam.Clear(); s.Roster.SecondTeam.AddRange(selected);
+        s.RosterManagement.ReviewOwn(date);
+        Check(s.Roster.FirstTeam.Count(p => !p.IsPitcher) == 9 && s.Roster.SecondTeam.Count(p => !p.IsPitcher) == 9,
+            "18 healthy hitters fill both lineups rather than forcing farm forfeit");
+        Check(s.Roster.FirstTeam.Count(p => p.IsPitcher) == 5 && s.Roster.SecondTeam.Count(p => p.IsPitcher) == 1,
+            "Six available pitchers preserve a farm starter");
+        Check(RosterManagement.Players(s.Roster).Distinct().Count() == selected.Count, "No invented or duplicated athletes");
     }
 
     [MenuItem("Baseball Dynasty/Tests/DEV Benchmark - 1 Season (Calendar)")]
@@ -57,6 +77,10 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
                 "Annual save and restore benchmark");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "months.csv")).Length == 13, "Twelve completed monthly records");
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "years.csv")).Length == 2, "One completed annual record");
+            Check(File.ReadLines(Path.Combine(run.DirectoryName, "years.csv")).First().Contains("archive_file_bytes,archive_folder_bytes"),
+                "Incremental archive diagnostics");
+            Check(File.Exists(Path.Combine(run.DirectoryName, "forfeits.csv")) && File.Exists(Path.Combine(run.DirectoryName,"rosters.csv")),
+                "Forfeit and roster diagnostics survive checkpoint replacement");
             Check(!Directory.Exists(Path.Combine(run.DirectoryName, "checkpoint")), "Checkpoint cleanup");
         }
         catch (Exception ex)
