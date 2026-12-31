@@ -25,7 +25,7 @@ public static class BaseballDynastyDuelLabSmokeTest
             DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(root);
         string[] names = { "neutral", "contact", "power", "discipline", "athleticism", "stuff", "control",
-            "velocity", "stamina", "all-hitting", "all-pitching", "stamina-fatigue", "hitting-vs-pitching" };
+            "velocity", "stamina", "all-hitting", "all-pitching", "stamina-fatigue", "hitting-vs-pitching", "neutral-fatigue" };
         const int gamesPerLeg = 250;
         int completed = 0, total = names.Length * 4;
         try
@@ -37,7 +37,7 @@ public static class BaseballDynastyDuelLabSmokeTest
             for (int mirror = 0; mirror < 2; mirror++)
             {
                 var config = new DevDuelConfig { Games = gamesPerLeg, Seed = 20270325 + seed * 103,
-                    CarryFatigue = scenario == 11, UseForm = false };
+                    CarryFatigue = scenario == 11 || scenario == 13, UseForm = false };
                 var boosted = mirror == 0 ? config.A : config.B;
                 var other = mirror == 0 ? config.B : config.A;
                 if (scenario >= 1 && scenario <= 8 || scenario == 11)
@@ -124,7 +124,8 @@ public static class BaseballDynastyDuelLabSmokeTest
                 }
             }
             Check(File.ReadAllText(Path.Combine(directory,"summary.txt")).Contains("status=COMPLETE")&&
-                File.Exists(Path.Combine(directory,"settings.csv")),"Experiment report written.");
+                File.ReadAllText(Path.Combine(directory,"settings.csv")).Contains("balance_revision," + PlateAppearanceModel.BalanceRevision),
+                "Experiment report written with balance revision.");
             foreach(var item in new[]{("games.csv",145),("teams.csv",3),("players.csv",53)})
             {
                 var rows=File.ReadAllLines(Path.Combine(directory,item.Item1));
@@ -151,4 +152,5 @@ public static class BaseballDynastyDuelLabSmokeTest
     }
 }
 #endif
+
 

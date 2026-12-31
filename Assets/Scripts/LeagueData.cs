@@ -576,11 +576,12 @@ namespace BaseballDynasty
                     return days == 1 ? x.Pitches * .70f : days == 2 ? x.Pitches * .38f : days == 3 ? x.Pitches * .16f : 0f;
                 });
                 if (log.Any(x => x.Date.Date == date.Date.AddDays(-1)) && log.Any(x => x.Date.Date == date.Date.AddDays(-2))) wear += 12f;
-                return wear * PlayerSkillRules.PitchFatigueMultiplier(p);
+                return wear * PlayerSkillRules.PitchFatigueMultiplier(p) * PlateAppearanceModel.StaminaWearFactor(p.Stamina);
             }
             // Existing saves have only most recent appearance.
             int rest = Rest(_lastPitch, p, date);
-            return rest >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - rest) / 4f * PlayerSkillRules.PitchFatigueMultiplier(p);
+            return rest >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - rest) / 4f
+                * PlayerSkillRules.PitchFatigueMultiplier(p) * PlateAppearanceModel.StaminaWearFactor(p.Stamina);
         }
         private void NotePitchWork(PlayerData p, DateTime date, int pitches)
         {
@@ -811,7 +812,8 @@ namespace BaseballDynasty
             bool starter = active.Starts > 0;
             var plan = defense.Plan;
             float chronicLoad = Math.Max(0f, active.Player.TrainingFatigue - 45f);
-            float baseLimit = starter ? 63 + active.Player.Stamina * .51f - Wear(active.Player, date) * .24f - chronicLoad*.24f : 16 + active.Player.Stamina * .22f - chronicLoad*.10f;
+            float baseLimit = PlateAppearanceModel.BasePitchLimit(starter, active.Player.Stamina,
+                starter ? Wear(active.Player, date) : 0f, chronicLoad);
             int pitchLimit = (int)Clamp(baseLimit * (starter ? plan.StarterPatience : 1f / (.82f + plan.BullpenAggression * .18f)), starter ? 55 : 18, starter ? 128 : 43);
             int hook = Math.Max(2, (int)Math.Round((5.0f - (plan.Tactics - 50) / 22f) * plan.StarterPatience));
             bool lateClose = inning >= 7 && Math.Abs(lead) <= 3;
@@ -1149,7 +1151,8 @@ namespace BaseballDynasty
                     offense.Report?.Add(offense.Club.Id, inning, top, outs - 1, battingLead, "희생번트", batter.Name + (success ? " 주자 진루 성공" : " 번트 실패 · 타자 아웃"), batter);
                     continue;
                 }
-                float fatigue = (Math.Max(0, p.Pitches - (p.Starts > 0 ? 65 : 18)) * 0.11f * PlayerSkillRules.PitchFatigueMultiplier(pitcher) + Wear(pitcher, date) * 0.025f)*environment.FatigueFactor;
+                float fatigue = PlateAppearanceModel.PitchFatiguePenalty(p.Pitches, p.Starts > 0, pitcher.Stamina,
+                    Wear(pitcher, date), PlayerSkillRules.PitchFatigueMultiplier(pitcher), environment.FatigueFactor);
                 float pitchForm = GameForm(defense, pitcher, date), batForm = GameForm(offense, batter, date);
                 float pitchMood = ClubhouseData.PerformanceModifier(pitcher) + defense.Chemistry + pitchForm;
                 float batMood = ClubhouseData.PerformanceModifier(batter) + offense.Chemistry + batForm;
@@ -1158,7 +1161,7 @@ namespace BaseballDynasty
                     offense.RivalryMatch, defense.AceStarter && p.Starts > 0, scoringPosition, b.EntryRole == "대타" && b.PA == 1, offense.Postseason);
                 var pitchingBoost = PlayerSkillRules.Pitching(pitcher, batter, inning, -battingLead, defense.HigherRankOpponent,
                     defense.RivalryMatch, defense.ClosingAssignment && p.Starts == 0, scoringPosition, p.Starts == 0 && !defense.ClosingAssignment, defense.Postseason);
-                float stuff = (pitcher.Stuff * 0.65f + pitcher.Velocity * 0.35f) - fatigue - pitcher.TrainingFatigue*.045f + pitchMood + pitchingBoost.Stuff;
+                float stuff = PlateAppearanceModel.EffectiveStuff(pitcher.Stuff, pitcher.Velocity) - fatigue - pitcher.TrainingFatigue*.045f + pitchMood + pitchingBoost.Stuff;
                 float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood + battingBoost.Contact;
                 float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f + battingBoost.Discipline;
                 float command = pitcher.Control - pitcher.TrainingFatigue*.025f + defense.Preparation + pitchMood * .6f + pitchingBoost.Command;
@@ -1170,9 +1173,9 @@ namespace BaseballDynasty
                 float walkShift = MatchSupportData.WalkShift(offense.MatchPreparation, defense.MatchPreparation, inning, battingLead, scoringPosition);
                 if (walkShift != 0f) bb = Clamp(bb + walkShift, .001f, Math.Max(.001f, 1f - k - .12f));
                 float hp = 0.008f;
-                float hr = Clamp(Clamp(0.022f + (power - 68) * 0.00105f - (stuff - 68) * 0.0006f, 0.006f, 0.070f)*environment.EffectiveHR, .004f, .10f);
+                float hr = PlateAppearanceModel.HomeRunChance(power, stuff, environment.EffectiveHR);
                 float triple = Clamp(0.005f + (batter.Athleticism - 68) * 0.00019f, 0.001f, 0.012f)*environment.EffectiveTriples;
-                float dbl = Clamp(0.044f + (power - 68) * 0.00055f + (contact - 68) * 0.00045f, 0.022f, 0.085f)*environment.EffectiveDoubles;
+                float dbl = PlateAppearanceModel.DoubleWeight(power, contact, environment.EffectiveDoubles);
                 // Resolve strikeouts, walks, HBP and HR first. Only remaining balls involve the fielders.
                 double roll = random.NextDouble();
                 p.Pitches += random.Next(2, 7);
@@ -1277,4 +1280,5 @@ namespace BaseballDynasty
         }
     }
 }
+
 

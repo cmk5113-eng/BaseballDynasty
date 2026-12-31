@@ -317,7 +317,7 @@ namespace BaseballDynasty
         private void WriteSettings()
         {
             File.WriteAllLines(Path.Combine(DirectoryName,"settings.csv"),new[] {
-                "key,value",Row("seed",Seed),Row("requested_games",RequestedGames),
+                "key,value",Row("balance_revision",PlateAppearanceModel.BalanceRevision),Row("seed",Seed),Row("requested_games",RequestedGames),
                 Row("carry_fatigue",_config.CarryFatigue),Row("use_form",_config.UseForm),
                 "fixed_age,27","home_away,alternate","park_factor,1","manager_tactics,70","manager_evaluation,70",
                 "between_game_aging,false","injuries,false","special_skills,false","max_innings,11"
@@ -384,3 +384,4 @@ namespace BaseballDynasty
     }
 }
 #endif
+

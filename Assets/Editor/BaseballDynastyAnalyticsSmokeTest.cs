@@ -360,16 +360,16 @@ public static class BaseballDynastyAnalyticsSmokeTest
 
         hitter.SpecialSkills = PlayerSpecialSkill.WalkMachine | PlayerSpecialSkill.ContactHitter;
         pitcher.SpecialSkills = PlayerSpecialSkill.None;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .108f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .173f), "hitter rate effects");
+        Check(Near(PlateAppearanceModel.WalkChance(70,70,1,hitter,pitcher), .1072f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(70,70,70,hitter,pitcher), .1716f), "hitter rate effects");
         pitcher.SpecialSkills = PlayerSpecialSkill.CommandMaster | PlayerSpecialSkill.StrikeoutMachine;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .088f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .198f), "opposing equal skills cancel");
+        Check(Near(PlateAppearanceModel.WalkChance(70,70,1,hitter,pitcher), .0872f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(70,70,70,hitter,pitcher), .1966f), "opposing equal skills cancel");
         hitter.SpecialSkills = PlayerSpecialSkill.None;
-        Check(Near(PlateAppearanceModel.WalkChance(68,68,1,hitter,pitcher), .068f) &&
-            Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .223f), "pitcher rate effects");
+        Check(Near(PlateAppearanceModel.WalkChance(70,70,1,hitter,pitcher), .0672f) &&
+            Near(PlateAppearanceModel.StrikeoutChance(70,70,70,hitter,pitcher), .2216f), "pitcher rate effects");
         PlayerSkillRules.SetGrade(pitcher, PlayerSpecialSkill.StrikeoutMachine, SpecialSkillGrade.S);
-        Check(Near(PlateAppearanceModel.StrikeoutChance(68,68,68,hitter,pitcher), .238f), "S grade scales actual strikeout chance");
+        Check(Near(PlateAppearanceModel.StrikeoutChance(70,70,70,hitter,pitcher), .2366f), "S grade scales actual strikeout chance");
 
         pitcher.SpecialSkills = PlayerSpecialSkill.InningsEater | PlayerSpecialSkill.GroundBallInducer;
         Check(Near(PlayerSkillRules.PitchFatigueMultiplier(pitcher), .8f) &&
@@ -583,8 +583,45 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");
         Check(Near(LeagueAnalytics.PerNine(10, 30), 9f), "K/9");
         Check(LeagueAnalytics.Babip(new BattingLine()) == 0f, "empty denominator");
-        var neutral = PlateAppearanceModel.ContactHits(.184f, .082f, .008f, .027f, 68, 68, 13, 68, 0, false, .044f, .005f);
-        Check(Near(neutral.Single + neutral.Double + neutral.Triple, .699f * .286f), "conditional contact baseline");
+        var neutral = PlateAppearanceModel.ContactHits(.184f, .082f, .008f, .027f, 70, 70, 13, 68, 0, false, .046f, .005f);
+        Check(Near(neutral.Single + neutral.Double + neutral.Triple, .699f * .2896f), "conditional contact baseline");
+        var highContact = PlateAppearanceModel.ContactHits(.184f, .082f, .008f, .027f, 90, 70, 13, 68, 0, false, .046f, .005f);
+        var highStuff = PlateAppearanceModel.ContactHits(.184f, .082f, .008f, .027f, 70, 90, 13, 68, 0, false, .046f, .005f);
+        Check(Near(highContact.Single + highContact.Double + highContact.Triple, .699f * .3326f) &&
+            Near(highStuff.Single + highStuff.Double + highStuff.Triple, .699f * .2496f), "contact and effective stuff BABIP slopes");
+        var neutralHitter = new PlayerData { SpecialSkills = PlayerSpecialSkill.None };
+        var neutralPitcher = new PlayerData { SpecialSkills = PlayerSpecialSkill.None };
+        float K(float stuff, float contact, float discipline) => PlateAppearanceModel.StrikeoutChance(stuff,contact,discipline,neutralHitter,neutralPitcher);
+        float BB(float discipline, float command) => PlateAppearanceModel.WalkChance(discipline,command,1f,neutralHitter,neutralPitcher);
+        Check(Near(K(70,70,70),.1966f) && Near(BB(70,70),.0872f) &&
+            Near(K(70,70,70)-K(70,90,70),.040f) &&
+            Near(K(90,70,70)-K(70,70,70),.060f) &&
+            Near(K(70,70,70)-K(70,70,90),.020f) &&
+            Near(BB(90,70)-BB(70,70),.036f) && Near(BB(70,70)-BB(70,90),.042f),
+            "neutral rates and contact/stuff/discipline/command slopes");
+        Check(Near(PlateAppearanceModel.EffectiveStuff(90,70),82f) &&
+            Near(PlateAppearanceModel.EffectiveStuff(70,90),78f) &&
+            Near(PlateAppearanceModel.HomeRunChance(70,70,1f),.0229f) &&
+            Near(PlateAppearanceModel.HomeRunChance(90,70,1f),.0439f) &&
+            Near(PlateAppearanceModel.HomeRunChance(70,90,1f),.0079f) &&
+            Near(PlateAppearanceModel.DoubleWeight(70,70,1f),.046f) &&
+            Near(PlateAppearanceModel.DoubleWeight(70,90,1f),.052f), "velocity, power and extra-base hit weights");
+        Check(Near(PlateAppearanceModel.StaminaWearFactor(70),1f) &&
+            Near(PlateAppearanceModel.StaminaWearFactor(90),.78f) &&
+            PlateAppearanceModel.StaminaWearFactor(50)>1f, "stamina-dependent recovery");
+        foreach (bool isStarter in new[] { true, false })
+        {
+            int pitches = isStarter ? 90 : 28;
+            float Fatigue(int stamina, float wear) => PlateAppearanceModel.PitchFatiguePenalty(pitches, isStarter, stamina, wear, 1f, 1f);
+            Check(Near(Fatigue(70,40f),(pitches-(isStarter?65:18))*.11f+1f) &&
+                Fatigue(90,40f*PlateAppearanceModel.StaminaWearFactor(90)) < Fatigue(70,40f) &&
+                Fatigue(50,40f*PlateAppearanceModel.StaminaWearFactor(50)) > Fatigue(70,40f),
+                "neutral fatigue and stamina-dependent pitching performance");
+            Check(Near(PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0),isStarter?98.7f:31.4f) &&
+                PlateAppearanceModel.BasePitchLimit(isStarter,90,0,0)>PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0) &&
+                PlateAppearanceModel.BasePitchLimit(isStarter,50,0,0)<PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0),
+                "stamina-dependent pitch limit");
+        }
         var strong = PlateAppearanceModel.ContactHits(.075f, .035f, .008f, .007f, 99, 30, -18, 99, .012f, true, .085f, .012f);
         Check(strong.Single >= 0 && strong.Double >= 0 && strong.Triple >= 0 &&
             strong.Single + strong.Double + strong.Triple <= .875f, "probability bound");
@@ -728,4 +765,5 @@ public static class BaseballDynastyAnalyticsSmokeTest
     }
 }
 #endif
+
 
