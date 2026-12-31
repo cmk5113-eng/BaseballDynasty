@@ -17,6 +17,10 @@ namespace BaseballDynasty
         public string QuotaLabel => IsAsianQuota ? "아시아" : "일반";
     }
 
+    // Flags are temporary search choices, not stored market restrictions. Within
+    // either group, checking both or neither means any; between groups use AND.
+    [Flags]
+    public enum ForeignSearchConditions { None = 0, Asian = 1, Regular = 2, Batter = 4, Pitcher = 8 }
     public enum OverseasRegion { NorthAmerica, LatinAmerica, EastAsia, Oceania }
     public sealed class OverseasMission
     {
@@ -46,6 +50,38 @@ namespace BaseballDynasty
         public static float MissionCost(OverseasRegion region) => region == OverseasRegion.EastAsia ? .6f : .9f;
 
         private const int MarketCapacity = 40;
+        public const int RefreshCandidateCount = 18;
+        public const float RefreshBaseCostEok = .8f;
+        public const float RefreshConditionCostEok = .4f;
+
+        private const ForeignSearchConditions QuotaMask = ForeignSearchConditions.Asian | ForeignSearchConditions.Regular;
+        private const ForeignSearchConditions RoleMask = ForeignSearchConditions.Batter | ForeignSearchConditions.Pitcher;
+
+        private static bool? SelectedAsian(ForeignSearchConditions conditions)
+        {
+            var quota = conditions & QuotaMask;
+            if (quota == ForeignSearchConditions.Asian) return true;
+            if (quota == ForeignSearchConditions.Regular) return false;
+            return null;
+        }
+        private static bool? SelectedPitcher(ForeignSearchConditions conditions)
+        {
+            var role = conditions & RoleMask;
+            if (role == ForeignSearchConditions.Pitcher) return true;
+            if (role == ForeignSearchConditions.Batter) return false;
+            return null;
+        }
+        public static float RefreshCost(ForeignSearchConditions conditions) => RefreshBaseCostEok +
+            (SelectedAsian(conditions).HasValue ? RefreshConditionCostEok : 0f) +
+            (SelectedPitcher(conditions).HasValue ? RefreshConditionCostEok : 0f);
+
+        public static string RefreshConditionLabel(ForeignSearchConditions conditions)
+        {
+            var asian = SelectedAsian(conditions);
+            var pitcher = SelectedPitcher(conditions);
+            return (asian.HasValue ? asian.Value ? "아시아쿼터" : "일반 외국인" : "쿼터 전체") + " / " +
+                (pitcher.HasValue ? pitcher.Value ? "투수" : "타자" : "타자·투수 전체");
+        }
 
         // Nationality controls the name pool and eligible source leagues, not ability.
         private sealed class Origin
@@ -113,8 +149,10 @@ namespace BaseballDynasty
         private GameRandom NextGeneration()
         {
             _generation = unchecked(_generation + 1);
-            return new GameRandom(unchecked(20270401 + _generation * 113));
+            return GenerationRandom(_generation);
         }
+
+        private static GameRandom GenerationRandom(int generation) => new GameRandom(unchecked(20270401 + generation * 113));
 
         public static HashSet<string> UnavailableNames(GameSession s)
         {
@@ -180,36 +218,100 @@ namespace BaseballDynasty
             FillQuota(rng, names, true, 6);
         }
 
+        // Generate into an isolated list, then pay and replace in one step.
+        // An invalid/failed search leaves cash, reports, the pool and RNG unchanged.
+        public string RefreshPaid(GameSession session, ForeignSearchConditions conditions, out int found)
+        {
+            found = 0;
+            if (session == null || session.ForeignMarket != this) return "외국인 선수 시장을 확인하세요.";
+            if ((conditions & ~(QuotaMask | RoleMask)) != ForeignSearchConditions.None) return "잘못된 검색 조건입니다.";
+            float cost = RefreshCost(conditions);
+            float cash = session.Finance.CashEok;
+            if (float.IsNaN(cash) || float.IsInfinity(cash) || cash + .0001f < cost)
+                return "후보 풀 갱신에는 " + cost.ToString("0.0") + "억의 현금이 필요합니다.";
+
+            var asian = SelectedAsian(conditions);
+            var pitcher = SelectedPitcher(conditions);
+            int regularTarget = !asian.HasValue ? 12 : asian.Value ? 0 : RefreshCandidateCount;
+            int asianTarget = RefreshCandidateCount - regularTarget;
+            var names = CandidateNames(UnavailableNames(session));
+            int nextGeneration = unchecked(_generation + 1);
+            var random = GenerationRandom(nextGeneration);
+            var fresh = new List<ForeignPlayerCandidate>(RefreshCandidateCount);
+            FillQuota(random, names, false, regularTarget, fresh, pitcher, nextGeneration);
+            FillQuota(random, names, true, asianTarget, fresh, pitcher, nextGeneration);
+            if (fresh.Count != RefreshCandidateCount)
+                return "조건에 맞는 신규 후보 18명을 확보하지 못했습니다. 기존 후보와 현금을 유지합니다. 조건을 넓혀 다시 검색하세요.";
+
+            if (!session.Finance.TrySpend(cost, session.Calendar.CurrentDate, BudgetCategory.Recruitment,
+                "해외 후보 검색: " + RefreshConditionLabel(conditions)))
+                return "후보 풀 갱신 비용이 부족합니다.";
+            _generation = nextGeneration;
+            Candidates.Clear();
+            Candidates.AddRange(fresh);
+            found = fresh.Count;
+            return null;
+        }
+
+        // Targeted searches replace the owner's visible pool, but the shared
+        // AI market must regain a minimum role/slot assortment on restock days.
+        private int RoleCount(bool asian, bool pitcher) =>
+            Candidates.Count(c => c.IsAsianQuota == asian && c.Player.IsPitcher == pitcher);
+
+        public bool NeedsRestock() => Candidates.Count(c => !c.IsAsianQuota) < 7 ||
+            Candidates.Count(c => c.IsAsianQuota) < 4 ||
+            RoleCount(false, true) < 2 || RoleCount(false, false) < 2 ||
+            RoleCount(true, true) < 1 || RoleCount(true, false) < 1;
+
         // AI restocking never changes existing candidates or their scouting reports.
         public void Restock(ISet<string> unavailableNames)
         {
+            if (Candidates.Count >= MarketCapacity) return;
             var names = CandidateNames(unavailableNames);
             var rng = NextGeneration();
-            FillQuota(rng, names, false, Math.Min(20, Candidates.Count(c => !c.IsAsianQuota) + 12));
-            FillQuota(rng, names, true, Math.Min(10, Candidates.Count(c => c.IsAsianQuota) + 6));
+            int regularTarget = Math.Min(20, Candidates.Count(c => !c.IsAsianQuota) + 12);
+            int asianTarget = Math.Min(10, Candidates.Count(c => c.IsAsianQuota) + 6);
+            void EnsureRole(bool asian, bool pitcher, int minimum)
+            {
+                int count = RoleCount(asian, pitcher);
+                while (count < minimum && Candidates.Count < MarketCapacity)
+                {
+                    var candidate = GenerateCandidate(rng, names, asian, pitcher, null, false);
+                    if (candidate == null) break;
+                    Candidates.Add(candidate);
+                    count++;
+                }
+            }
+            EnsureRole(false, true, 2); EnsureRole(false, false, 2);
+            EnsureRole(true, true, 1); EnsureRole(true, false, 1);
+            FillQuota(rng, names, false, regularTarget);
+            FillQuota(rng, names, true, asianTarget);
         }
 
-        private void FillQuota(GameRandom rng, HashSet<string> names, bool asian, int target)
+        private void FillQuota(GameRandom rng, HashSet<string> names, bool asian, int target,
+            List<ForeignPlayerCandidate> destination = null, bool? forcePitcher = null, int? generation = null)
         {
-            int total = Candidates.Count(c => c.IsAsianQuota == asian);
-            int pitchers = Candidates.Count(c => c.IsAsianQuota == asian && c.Player.IsPitcher);
+            destination ??= Candidates;
+            int total = destination.Count(c => c.IsAsianQuota == asian);
+            int pitchers = destination.Count(c => c.IsAsianQuota == asian && c.Player.IsPitcher);
             int pitcherTarget = asian ? (target * 2 + 2) / 3 : target / 2;
-            while (total < target && Candidates.Count < MarketCapacity)
+            while (total < target && destination.Count < MarketCapacity)
             {
-                // Keep both player types available without a fixed candidate order.
+                // Keep both player types available without a fixed candidate order
+                // unless the paid search explicitly restricts the type.
                 int remaining = target - total;
                 int pitchersNeeded = Math.Min(remaining, Math.Max(0, pitcherTarget - pitchers));
-                bool pitcher = rng.Next(remaining) < pitchersNeeded;
-                var candidate = GenerateCandidate(rng, names, asian, pitcher, null, false);
+                bool pitcher = forcePitcher ?? (rng.Next(remaining) < pitchersNeeded);
+                var candidate = GenerateCandidate(rng, names, asian, pitcher, null, false, generation);
                 if (candidate == null) break;
-                Candidates.Add(candidate);
+                destination.Add(candidate);
                 if (pitcher) pitchers++;
                 total++;
             }
         }
 
         private ForeignPlayerCandidate GenerateCandidate(GameRandom rng, HashSet<string> names,
-            bool asian, bool pitcher, OverseasRegion? region, bool observed)
+            bool asian, bool pitcher, OverseasRegion? region, bool observed, int? generation = null)
         {
             var choices = Origins.Where(o => o.Asian == asian && (!region.HasValue || o.Region == region.Value)).ToList();
             while (choices.Count > 0)
@@ -233,7 +335,7 @@ namespace BaseballDynasty
                     if (!names.Add(name)) continue;
                     return new ForeignPlayerCandidate
                     {
-                        Player = CreateForeignPlayer(rng, name, origin.Nation, pitcher, asian),
+                        Player = CreateForeignPlayer(rng, name, origin.Nation, pitcher, asian, generation ?? _generation),
                         SourceLeague = origin.Leagues[rng.Next(origin.Leagues.Length)],
                         IsAsianQuota = asian,
                         AskingTotalUsd = rng.Next(asian ? (observed ? 100 : 120) : (observed ? 500 : 650), asian ? 201 : 1001) * 1000,
@@ -478,7 +580,7 @@ namespace BaseballDynasty
             return estimate;
         }
 
-        private PlayerData CreateForeignPlayer(GameRandom rng, string name, string nationality, bool pitcher, bool asian)
+        private PlayerData CreateForeignPlayer(GameRandom rng, string name, string nationality, bool pitcher, bool asian, int generation)
         {
             int min = asian ? 60 : 68;
             int max = asian ? 86 : 94;
@@ -538,7 +640,7 @@ namespace BaseballDynasty
             }
 
             PlayerSkillRules.Assign(p);
-            AppearanceRules.Ensure(p, _generation);
+            AppearanceRules.Ensure(p, generation);
             return p;
         }
 

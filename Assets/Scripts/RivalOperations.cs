@@ -573,7 +573,7 @@ namespace BaseballDynasty
                     session.Tryouts.Restock(usedNames, date.Year);
                 }
                 if (session.Tryouts.Candidates.Count < 10) Restock();
-                if ((date.Month <= 3 || date.Month == 7) && (session.ForeignMarket.Candidates.Count(c => !c.IsAsianQuota) < 7 || session.ForeignMarket.Candidates.Count(c => c.IsAsianQuota) < 4))
+                if ((date.Month <= 3 || date.Month == 7) && session.ForeignMarket.NeedsRestock())
                     session.ForeignMarket.Restock(ForeignPlayerMarket.UnavailableNames(session));
                 var teams = session.League.Clubs.Skip(1).OrderBy(t => (t.Id + month) % 9).ToList();
                 foreach (var team in teams)

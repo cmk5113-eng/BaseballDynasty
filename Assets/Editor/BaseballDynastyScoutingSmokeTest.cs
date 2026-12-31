@@ -72,6 +72,7 @@ public static class BaseballDynastyScoutingSmokeTest
         Check(RecentPlayerGames.Find(s.League, p, game.Date, 2).Count == 0, "futures scope");
         Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
         RunUnifiedProfileScouting();
+        RunForeignTargetedRefresh();
         RunRetiredPlayerSearch();
         Debug.Log("Baseball Dynasty scouting, retired search and recent games smoke test passed.");
     }
@@ -116,6 +117,84 @@ public static class BaseballDynastyScoutingSmokeTest
             restored.Scouting.ObservationDepth(restored,loadedForeign.Player)==foreignDepth+1,"favorites and observation persist with shared identity");
         Check(data.ToggleWatch(own)&&!data.IsWatched(own),"own player can be unfavorited");
         Debug.Log("Unified profile scouting passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Foreign Targeted Refresh")]
+    public static void RunForeignTargetedRefresh()
+    {
+        var s = new GameSession();
+        var market = s.ForeignMarket;
+        s.Finance.CashEok = 100f;
+        var watched = market.Candidates[0].Player;
+        s.Scouting.ToggleWatch(watched);
+        // All 16 checkbox combinations: OR within each group, AND across
+        // groups; zero or both checks mean no restriction for that group.
+        for (int mask = 0; mask < 16; mask++)
+        {
+            var selection = (ForeignSearchConditions)mask;
+            int quota = mask & 3, role = mask & 12;
+            float expected = .8f + (quota == 1 || quota == 2 ? .4f : 0f) +
+                (role == 4 || role == 8 ? .4f : 0f);
+            var previousNames = market.Candidates.Select(c => c.Player.Name).ToArray();
+            float cash = s.Finance.CashEok;
+            int payments = s.Finance.Budget.Payments.Count;
+            Check(Math.Abs(ForeignPlayerMarket.RefreshCost(selection) - expected) < .0001f,
+                "Price matches only restricted search groups: " + mask);
+            Check(market.RefreshPaid(s, selection, out int found) == null &&
+                found == 18 && market.Candidates.Count == 18, "A complete targeted candidate pool: " + mask);
+            Check(market.Candidates.All(c => c.Player.IsForeignPlayer && c.IsAsianQuota == c.Player.IsAsianQuota &&
+                (quota != 1 || c.IsAsianQuota) && (quota != 2 || !c.IsAsianQuota) &&
+                (role != 4 || !c.Player.IsPitcher) && (role != 8 || c.Player.IsPitcher)),
+                "Every candidate matches requested categories: " + mask);
+            int asianCount = quota == 1 ? 18 : quota == 2 ? 0 : 6;
+            Check(market.Candidates.Count(c => c.IsAsianQuota) == asianCount, "Quota split: " + mask);
+            if (role == 0 || role == 12)
+            {
+                int regular = 18 - asianCount;
+                Check(market.Candidates.Count(c => !c.IsAsianQuota && c.Player.IsPitcher) == regular / 2 &&
+                    market.Candidates.Count(c => c.IsAsianQuota && c.Player.IsPitcher) == (asianCount * 2 + 2) / 3,
+                    "Unrestricted role distribution: " + mask);
+            }
+            Check(market.Candidates.Select(c => c.Player.Name).Distinct().Count() == 18 &&
+                !market.Candidates.Any(c => previousNames.Contains(c.Player.Name) || c.Player.Name == watched.Name),
+                "Unique new names, including watched-player exclusion.");
+            Check(s.Finance.Budget.Payments.Count == payments + 1 &&
+                s.Finance.Budget.Payments.Last().Category == BudgetCategory.Recruitment &&
+                Math.Abs(s.Finance.Budget.Payments.Last().AmountEok - expected) < .001f &&
+                Math.Abs(s.Finance.CashEok - cash + expected) < .001f,
+                "Search fee is debited and recorded exactly once.");
+        }
+
+        // A failed payment or invalid selection must not regenerate the roster
+        // or consume the stored random generation. Compare against a saved copy.
+        var clone = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var oldPool = market.Candidates.ToArray();
+        int oldPayments = s.Finance.Budget.Payments.Count;
+        s.Finance.CashEok = .1f;
+        var target = ForeignSearchConditions.Asian | ForeignSearchConditions.Pitcher;
+        Check(market.RefreshPaid(s, target, out int failedFound) != null && failedFound == 0 &&
+            market.Candidates.SequenceEqual(oldPool) && s.Finance.Budget.Payments.Count == oldPayments &&
+            Math.Abs(s.Finance.CashEok - .1f) < .001f, "Insufficient cash leaves candidates and budget unchanged.");
+        s.Finance.CashEok = clone.Finance.CashEok;
+        Check(market.RefreshPaid(s, (ForeignSearchConditions)16, out _) != null &&
+            market.Candidates.SequenceEqual(oldPool) && s.Finance.Budget.Payments.Count == oldPayments,
+            "Invalid option does not mutate the market.");
+        Check(market.RefreshPaid(s, target, out _) == null && clone.ForeignMarket.RefreshPaid(clone, target, out _) == null &&
+            market.Candidates.Select(c => c.Player.Name + ":" + c.ScoutSeed + ":" + c.AskingTotalUsd)
+                .SequenceEqual(clone.ForeignMarket.Candidates.Select(c => c.Player.Name + ":" + c.ScoutSeed + ":" + c.AskingTotalUsd)),
+            "Same saved generation produces the same targeted pool after failed searches.");
+
+        // The owner's paid result is exact, but shared AI supply later regains
+        // missing types without deleting the purchased candidates.
+        var targeted = market.Candidates.ToArray();
+        Check(targeted.All(c => c.IsAsianQuota && c.Player.IsPitcher) && market.NeedsRestock(),
+            "A specialized pool is recognized by the ordinary market restock.");
+        market.Restock(ForeignPlayerMarket.UnavailableNames(s));
+        Check(targeted.All(c => market.Candidates.Contains(c)) && !market.NeedsRestock() &&
+            market.Candidates.Count <= 40 && market.Candidates.Select(c => c.Player.Name).Distinct().Count() == market.Candidates.Count,
+            "Restock restores role diversity without erasing the paid shortlist or duplicating players.");
+        Check(s.Scouting.IsWatched(watched), "Market refresh does not erase watchlist entries.");
+        Debug.Log("Foreign targeted search: all checkbox combinations, budget, saved generation, failure and AI restock passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Retired Player Search")]

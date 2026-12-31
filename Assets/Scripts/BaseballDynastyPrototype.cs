@@ -1300,7 +1300,7 @@ namespace BaseballDynasty
                 new Vector2(0.035f, 0.82f), new Vector2(0.70f, 0.88f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(main.transform, "해외 파견", _panel2, _white, new Vector2(.49f,.88f),new Vector2(.71f,.96f),Vector2.zero,Vector2.zero,OpenOverseasScouting);
-            RuntimeUI.Button(main.transform, "후보 풀 갱신  ·  0.8억", _panel2, _white,
+            RuntimeUI.Button(main.transform, "후보 풀 갱신  ·  0.8억~", _panel2, _white,
                 new Vector2(0.73f, 0.86f), new Vector2(0.965f, 0.94f), Vector2.zero, Vector2.zero, RefreshForeignMarket);
 
             int capYear = ForeignPlayerMarket.ContractSeason(_session.Calendar.CurrentDate);
@@ -1392,18 +1392,67 @@ namespace BaseballDynasty
 
         private void RefreshForeignMarket()
         {
-            const float cost = 0.8f;
-            if (!_session.Finance.TrySpend(cost, _session.Calendar.CurrentDate, BudgetCategory.Recruitment, "해외 후보 검색"))
+            if (_session == null) return;
+            var root = RosterDialog("ForeignRefreshConditions", .19f, .15f).transform;
+            TradeLabel(root, "외국인 후보 풀 갱신", 36, _white, .05f, .89f, .95f, .98f, true);
+            TradeLabel(root, "원하는 후보 유형을 선택하세요. 같은 분류에서 둘 다 선택하거나 해제하면 전체를 검색합니다.",
+                21, _muted, .05f, .80f, .95f, .89f);
+            TradeLabel(root, "계약 구분", 25, _white, .05f, .72f, .95f, .80f, true);
+            TradeLabel(root, "선수 유형", 25, _white, .05f, .54f, .95f, .62f, true);
+
+            var selection = ForeignSearchConditions.None;
+            var flags = new[] { ForeignSearchConditions.Asian, ForeignSearchConditions.Regular,
+                ForeignSearchConditions.Batter, ForeignSearchConditions.Pitcher };
+            string[] labels = { "아시아쿼터", "일반 외국인", "타자", "투수" };
+            var buttons = new Button[flags.Length];
+            var preview = TradeLabel(root, "", 24, _white, .05f, .34f, .95f, .43f, true);
+            var costLabel = TradeLabel(root, "", 22, _muted, .05f, .25f, .95f, .34f);
+            TradeLabel(root, "기존 후보는 새 명단으로 교체됩니다. 이후 정기 시장 보충에는 다른 유형도 추가될 수 있습니다.",
+                18, _muted, .05f, .175f, .95f, .25f);
+            var notice = TradeLabel(root, "", 19, _white, .05f, .10f, .95f, .175f);
+            Button confirm = null;
+
+            void UpdateOptions()
             {
-                ShowModal("후보 갱신 실패", "해외 선수 후보 풀 갱신에는 0.8억이 필요합니다.", "확인");
-                return;
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    bool selected = (selection & flags[i]) != ForeignSearchConditions.None;
+                    buttons[i].GetComponentInChildren<Text>().text = (selected ? "☑ " : "☐ ") + labels[i];
+                    buttons[i].GetComponent<Image>().color = selected ? _accent : _panel2;
+                }
+                float cost = ForeignPlayerMarket.RefreshCost(selection), cash = _session.Finance.CashEok;
+                preview.text = ForeignPlayerMarket.RefreshConditionLabel(selection) + " · 신규 " + ForeignPlayerMarket.RefreshCandidateCount + "명";
+                costLabel.text = "기본 " + FormatMoney(ForeignPlayerMarket.RefreshBaseCostEok) +
+                    " + 조건 " + FormatMoney(cost - ForeignPlayerMarket.RefreshBaseCostEok) +
+                    " = " + FormatMoney(cost) + "  /  보유 " + FormatMoney(cash);
+                bool affordable = !float.IsNaN(cash) && !float.IsInfinity(cash) && cash + .0001f >= cost;
+                notice.text = affordable ? "" : "갱신 비용이 부족합니다.";
+                confirm.interactable = affordable;
+                confirm.GetComponentInChildren<Text>().text = "갱신 · " + FormatMoney(cost);
             }
 
-            _session.ForeignMarket.Refresh(ForeignPlayerMarket.UnavailableNames(_session));
-            ShowForeignPlayerMarket();
-            ShowModal("해외 후보 풀 갱신",
-                "해외 스카우트망에서 새로운 후보 명단을 확보했습니다.\n비용: 0.8억",
-                "확인");
+            for (int i = 0; i < flags.Length; i++)
+            {
+                var flag = flags[i];
+                float x = i % 2 == 0 ? .05f : .51f, y = i < 2 ? .63f : .45f;
+                buttons[i] = RuntimeUI.Button(root, labels[i], _panel2, _white,
+                    new Vector2(x, y), new Vector2(x + .44f, y + .085f), Vector2.zero, Vector2.zero,
+                    () => { selection ^= flag; UpdateOptions(); });
+                buttons[i].GetComponentInChildren<Text>().fontSize = 26;
+            }
+            ProgressButton(root, "취소", _panel2, .05f, .025f, .34f, .10f, CloseModal, 24);
+            confirm = ProgressButton(root, "", _accent, .36f, .025f, .95f, .10f, () =>
+            {
+                float cost = ForeignPlayerMarket.RefreshCost(selection);
+                string error = _session.ForeignMarket.RefreshPaid(_session, selection, out int found);
+                if (error != null) { notice.text = error; return; }
+                string saved = QueueRecruitmentAutoSave(false);
+                ShowForeignPlayerMarket();
+                ShowModal("해외 후보 풀 갱신",
+                    ForeignPlayerMarket.RefreshConditionLabel(selection) + " · 신규 후보 " + found +
+                    "명\n지출: " + FormatMoney(cost) + saved, "확인");
+            }, 24);
+            UpdateOptions();
         }
 
         private void SignForeignCandidate(ForeignPlayerCandidate candidate, Action<string> onFailure = null)
