@@ -49,6 +49,41 @@ namespace BaseballDynasty
         public bool Manual;
     }
 
+    // Runtime-only snapshot of the exact top-40 cap for repeated FA price probes.
+    // Re-rank one incoming contract without sorting the roster for each counterbid.
+    public sealed class DomesticCapOfferProjection
+    {
+        public float BeforeEok { get; internal set; }
+        public float AfterRemovalEok { get; internal set; }
+        internal float GrossEok, CutoffEok, ExemptCost;
+        internal bool FullTop40, ExemptAtCutoff, ManualExisting, ManualIncoming, IncomingEligible;
+
+        public float Project(float annualCost)
+        {
+            if (annualCost <= 0f) return AfterRemovalEok;
+            bool enters = !FullTop40 || annualCost > CutoffEok;
+            float gross = GrossEok + (enters ? annualCost - CutoffEok : 0f);
+            float exempt = enters && ExemptAtCutoff ? 0f : ExemptCost;
+            if (ManualIncoming) exempt = enters ? annualCost : 0f;
+            else if (!ManualExisting && enters && IncomingEligible) exempt = Math.Max(exempt, annualCost);
+            return gross - exempt * FinanceData.FranchiseExemptionRate;
+        }
+
+        // Invert the entering-top-40 segment. Below the cutoff a new player
+        // often consumes no cap room; a franchise exemption can create a jump.
+        public float MaximumIncomingCost(float target)
+        {
+            float rate = FinanceData.FranchiseExemptionRate;
+            float room = target - (GrossEok - CutoffEok);
+            float exemption = ExemptAtCutoff ? 0f : ExemptCost;
+            float entering = ManualIncoming ? room / (1f - rate) : room + exemption * rate;
+            if (!ManualIncoming && !ManualExisting && IncomingEligible)
+                entering = Math.Max(entering, room / (1f - rate));
+            float below = FullTop40 && Project(CutoffEok) <= target + .001f ? CutoffEok : 0f;
+            return Math.Max(below, entering > CutoffEok ? entering : 0f);
+        }
+    }
+
     // Only this receipt is new save data. Other direct cash flows already have
     // authoritative ledgers (budget, facilities, owner board and overseas cases).
     public sealed class FACompensationReceipt
@@ -312,10 +347,11 @@ namespace BaseballDynasty
             return SummarizeDomesticCosts(roster,year,costs);
         }
 
-        private static DomesticCapSummary SummarizeDomesticCosts(RosterData roster,int year,List<(PlayerData Player,float Cost)> costs)
+        private static DomesticCapSummary SummarizeDomesticCosts(RosterData roster,int year,List<(PlayerData Player,float Cost)> costs,
+            List<(PlayerData Player,float Cost)> top = null)
         {
             // The highest-paid 40 are selected by gross compensation first.
-            var top = costs.OrderByDescending(x => x.Cost).Take(40).ToList();
+            top ??= costs.OrderByDescending(x => x.Cost).Take(40).ToList();
             var result = new DomesticCapSummary { GrossEok = top.Sum(x => x.Cost) };
             var preferred = roster.FranchiseCapChoiceSeason == year ? roster.FranchiseCapChoice : null;
             // A chosen player must still belong to this projected roster. If he
@@ -342,6 +378,30 @@ namespace BaseballDynasty
         public float GetDomesticCapPayroll(RosterData roster, int year, bool includePotentialOptions = false,
             PlayerData outgoing = null, float incomingAnnualCost = 0f, PlayerData incomingPlayer = null) =>
             GetDomesticCapSummary(roster, year, includePotentialOptions, outgoing, incomingAnnualCost, incomingPlayer).TotalEok;
+
+        public DomesticCapOfferProjection PrepareDomesticCapOffer(RosterData roster, int year,
+            PlayerData outgoing, PlayerData incoming)
+        {
+            var all = RosterManagement.Players(roster).Distinct()
+                .Where(p => DomesticCapEligible(p, year))
+                .Select(p => (Player:p, Cost:Math.Max(0f, DomesticCapAmount(p, year, true)))).ToList();
+            var remaining = all.Where(x => x.Player != outgoing && x.Player != incoming).ToList();
+            var top = remaining.OrderByDescending(x => x.Cost).Take(40).ToList();
+            var baseline = SummarizeDomesticCosts(roster, year, remaining, top);
+            var preferred = roster.FranchiseCapChoiceSeason == year ? roster.FranchiseCapChoice : null;
+            bool full = top.Count == 40;
+            bool incomingEligible = FranchiseEligible(roster, incoming, year);
+            return new DomesticCapOfferProjection
+            {
+                BeforeEok = remaining.Count == all.Count ? baseline.TotalEok : SummarizeDomesticCosts(roster, year, all).TotalEok,
+                AfterRemovalEok = baseline.TotalEok,
+                GrossEok = baseline.GrossEok, CutoffEok = full ? top[top.Count - 1].Cost : 0f,
+                FullTop40 = full, ExemptCost = baseline.ExemptEok / FranchiseExemptionRate,
+                ExemptAtCutoff = full && baseline.ExemptEok > 0f && top[top.Count - 1].Player == baseline.ExemptPlayer,
+                ManualExisting = baseline.Manual, ManualIncoming = preferred == incoming && incomingEligible,
+                IncomingEligible = incomingEligible
+            };
+        }
 
         // Re-rank the destination roster after swapping up to three players each.
         // Do not subtract full annual payroll: the top-40 cutoff and one club-

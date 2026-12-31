@@ -227,7 +227,18 @@ namespace BaseballDynasty
         public static float FAInterest(TradeClub club, FACandidate candidate) =>
             FAInterest(club, candidate, candidate.Asking.Years);
 
-        public static float FAInterest(TradeClub club, FACandidate candidate, int years)
+        public static float FAInterest(TradeClub club, FACandidate candidate, int years) =>
+            AssessFA(club, candidate, years).Interest;
+
+        internal readonly struct FARecruitment
+        {
+            public readonly float Interest, Need;
+            public readonly bool Priority;
+            public FARecruitment(float interest, float need, bool priority)
+            { Interest = interest; Need = need; Priority = priority; }
+        }
+
+        internal static FARecruitment AssessFA(TradeClub club, FACandidate candidate, int years)
         {
             var p = candidate.Player;
             string role = Role(p);
@@ -241,8 +252,8 @@ namespace BaseballDynasty
             int slots = StarterSlots(role);
             float incumbent = depth.Count == 0 ? 50f : depth[Math.Min(slots, depth.Count) - 1];
             float upgrade = Estimate(p, club) - incumbent;
-            if (!need && upgrade < (original ? -8f : -3f)) return 0f;
-            if (shortage && upgrade < -12f && !original) return 0f;
+            if (!need && upgrade < (original ? -8f : -3f)) return default;
+            if (shortage && upgrade < -12f && !original) return default;
             bool winNow = club.Strategy == "우승 도전";
             bool rebuild = club.Strategy == "리빌딩";
             float interest = .82f + (original ? .14f : 0f) + (priority ? .18f : 0f);
@@ -254,7 +265,46 @@ namespace BaseballDynasty
             if (club.CashEok < 45f) interest -= .10f;
             if (rebuild && p.Age >= 32 && years >= 3) interest -= .10f;
             float ceiling = winNow ? 1.55f : rebuild ? 1.18f : 1.36f;
-            return Clamp(interest + (club.Negotiation - 70) * .001f, .45f, ceiling);
+            bool starterVacancy = depth.Count < slots;
+            // Separate urgency from the player's market value. An excellent
+            // bench luxury is still less urgent than an empty starting position.
+            float urgency = .12f + (priority ? .25f : 0f) +
+                (starterVacancy ? .32f : shortage ? .15f : 0f) +
+                .30f * Clamp((upgrade + 3f) / 30f, 0f, 1f) + (original ? .12f : 0f);
+            urgency -= Clamp((-upgrade - 3f) / 25f, 0f, .25f);
+            return new FARecruitment(Clamp(interest + (club.Negotiation - 70) * .001f, .45f, ceiling),
+                Clamp(urgency, .05f, 1f), priority);
+        }
+
+        internal readonly struct FACapPlan
+        {
+            public readonly float HardLimit, OfferLimit, PriceFactor, Allocation;
+            public FACapPlan(float hard, float offer, float price, float allocation)
+            { HardLimit=hard; OfferLimit=offer; PriceFactor=price; Allocation=allocation; }
+        }
+
+        internal static FACapPlan PlanFACap(TradeClub club, FARecruitment recruitment,
+            DomesticCapOfferProjection cap, DomesticCapBand band, int year)
+        {
+            float upper = Math.Max(1f, band.UpperEok);
+            float room = Math.Max(0f, upper - cap.AfterRemovalEok);
+            float pressure = Clamp(room / (upper * .25f), 0f, 1f);
+            float need = recruitment.Need;
+            // Reserve discretionary cap/payroll for other needs instead of
+            // allocating all available money to the first player evaluated.
+            float allocation = Clamp(.25f + .75f * need, .25f, 1f);
+            float tightPrice = .62f + .34f * need;
+            float price = (.72f + .28f * need) * (tightPrice + (1f - tightPrice) * pressure);
+            bool fundedContender = club.Strategy == "우승 도전" &&
+                club.CashEok >= 75f * LeagueEconomy.CostIndex(year) && club.Roster.DomesticCapUpperStreak < 2;
+            // An urgent win-now target may consume a small, bounded overage.
+            // Ordinary market bids never increase an existing over-cap deficit.
+            bool urgent = need >= .78f && (recruitment.Priority || need >= .90f);
+            float risk = fundedContender && urgent ? upper * .04f : 0f;
+            float hardLimit = Math.Max(cap.BeforeEok, upper + risk);
+            float extra = room <= upper * .15f ? risk : 0f;
+            float offerLimit = Math.Min(hardLimit, cap.AfterRemovalEok + room * allocation + extra);
+            return new FACapPlan(hardLimit, offerLimit, price, allocation);
         }
 
         // Called only after the player's current contract and prior-season obligations have expired.

@@ -748,7 +748,15 @@ namespace BaseballDynasty
             public string Problem;
             public FACompensation Compensation;
             public float Cash, Payroll;
+            public DomesticCapOfferProjection Cap;
+            public RivalOperations.FACapPlan CapPlan;
         }
+
+        private static float CapAnnualCost(FAOffer offer) =>
+            offer.SalaryEok + offer.BonusEok / offer.Years + offer.AnnualOptions;
+
+        private static bool FitsOfferCap(BidCapacity capacity, FAOffer offer) =>
+            capacity.Cap == null || capacity.Cap.Project(CapAnnualCost(offer)) <= capacity.CapPlan.OfferLimit + .001f;
 
         private string Validate(FACandidate c, TradeClub buyer, FAOffer offer, IReadOnlyCollection<PlayerData> protection, BidCapacity prepared = null)
         {
@@ -765,10 +773,14 @@ namespace BaseballDynasty
             if (capacity.Cash + 0.0001f < offer.BonusEok + compensation.CashEok + (buyer == null ? 0f : 10f)) return "계약금과 FA 보상금을 지불할 현금이 부족합니다.";
             if (buyer != null && capacity.Payroll + offer.SalaryEok + offer.AnnualOptions - CommittedPayroll(compensation.Player)
                 > buyer.PayrollBudgetEok + 0.001f) return "상대 구단의 선수단 예산을 초과합니다.";
+            if (buyer != null && capacity.Cap != null &&
+                capacity.Cap.Project(CapAnnualCost(offer)) > capacity.CapPlan.HardLimit + .001f)
+                return "AI 구단의 샐러리캡 투자 한도를 초과합니다.";
             return null;
         }
 
-        private BidCapacity PrepareBidCapacity(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protection, List<PlayerData> pool = null)
+        private BidCapacity PrepareBidCapacity(FACandidate c, TradeClub buyer, IReadOnlyCollection<PlayerData> protection,
+            List<PlayerData> pool = null, RivalOperations.FARecruitment? assessment = null)
         {
             if (buyer != null && PendingCompensations.Any(p => p.Buyer == buyer))
                 return new BidCapacity{Problem="기존 FA 보상 확정 후 다음 FA를 영입할 수 있습니다."};
@@ -787,7 +799,14 @@ namespace BaseballDynasty
                 return new BidCapacity{Problem="계약 후 영입 구단의 국내 선수 정원 68명을 초과합니다."};
             if (buyer != c.Origin && compensation.Player != null && RosterManagement.DomesticCount(Roster(c.Origin)) + 1 > RosterManagement.DomesticLimit)
                 return new BidCapacity{Problem="보상선수 이동 후 원소속 구단의 국내 선수 정원을 초과합니다."};
-            return new BidCapacity{Compensation=compensation,Cash=Cash(buyer),Payroll=buyer==null?0f:Payroll(buyer)};
+            var capacity = new BidCapacity { Compensation=compensation, Cash=Cash(buyer), Payroll=buyer==null?0f:Payroll(buyer) };
+            if (buyer != null)
+            {
+                capacity.Cap = _finance.PrepareDomesticCapOffer(buyer.Roster, WindowYear, compensation.Player, c.Player);
+                capacity.CapPlan = RivalOperations.PlanFACap(buyer, assessment ?? RivalOperations.AssessFA(buyer,c,c.Asking.Years),
+                    capacity.Cap, _finance.GetDomesticCapBand(WindowYear), WindowYear);
+            }
+            return capacity;
         }
 
         private float Score(FACandidate c, TradeClub buyer, FAOffer offer)
@@ -835,17 +854,33 @@ namespace BaseballDynasty
             float minimum = LeagueEconomy.MinimumDomesticSalary(WindowYear);
             foreach (var club in _trade.Clubs)
             {
-                float interest = RivalOperations.FAInterest(club, c, years);
-                if (interest <= 0f) continue;
+                if (club.CashEok < 10f || club.PayrollBudgetEok < minimum) continue;
+                var assessment = RivalOperations.AssessFA(club, c, years);
+                if (assessment.Interest <= 0f) continue;
                 var pool = ProtectionPool(club);
                 var protection = pool.Take(ProtectionLimit(c)).ToList();
-                var capacity = PrepareBidCapacity(c, club, protection, pool);
+                var capacity = PrepareBidCapacity(c, club, protection, pool, assessment);
                 if (capacity.Problem != null) continue;
                 float cash = capacity.Cash - capacity.Compensation.CashEok - 10f;
                 float payroll = club.PayrollBudgetEok - capacity.Payroll + CommittedPayroll(capacity.Compensation.Player);
                 if (cash < 0f || payroll < minimum) continue;
-                float maximum = Math.Min(reference * interest, Math.Min((cash + .04f) / (years * .32f), payroll / 1.23f));
-                if (maximum < minimum) continue;
+                // Market appraisal remains independent of the agent's asking
+                // price. Allocate only a portion of both cap room and wage budget.
+                var budget = capacity.CapPlan;
+                float allocatedPayroll = payroll * budget.Allocation;
+                float grossCapCost = capacity.Cap.MaximumIncomingCost(budget.OfferLimit);
+                // A generous provisional annual bound (rounding and low-salary
+                // incentives differ); exact contract validation follows every probe.
+                float maxCapAnnual = (grossCapCost + .10f) / 1.47f;
+                float maximum = Math.Min(reference * assessment.Interest * budget.PriceFactor,
+                    Math.Min(maxCapAnnual, Math.Min((cash + .04f) / (years * .32f), (allocatedPayroll + .001f) / 1.23f)));
+                if (maximum < minimum)
+                {
+                    // Legal minimum can be an exact non-tenth value. Only allow
+                    // it when market value and actual allocated costs cover it.
+                    if (reference * assessment.Interest * budget.PriceFactor < minimum) continue;
+                    maximum = minimum;
+                }
 
                 FABid Probe(float annual)
                 {
@@ -853,20 +888,20 @@ namespace BaseballDynasty
                     {
                         float rounded = Math.Max(minimum, (float)Math.Floor(annual * 10d + .0001d) / 10f);
                         var offer = MarketOffer(c.Player, years, rounded);
-                        if (Validate(c, club, offer, protection, capacity) == null)
+                        if (offer.SalaryEok + offer.AnnualOptions <= allocatedPayroll + .001f &&
+                            FitsOfferCap(capacity, offer) && Validate(c, club, offer, protection, capacity) == null)
                             return new FABid { Club = club, Offer = offer };
                         if (rounded <= minimum) break;
-                        annual = Math.Max(minimum, annual * .85f);
+                        annual = attempt == 6 ? minimum : Math.Max(minimum, Math.Min(annual * .92f, rounded - .1f));
                     }
                     return null;
                 }
 
-                var opening = Probe(Math.Max(minimum, maximum * .88f));
-                if (opening == null) continue;
-                var ceiling = includeCeiling ? Probe(maximum) : null;
-                if (ceiling != null && ceiling.Offer.SalaryEok < opening.Offer.SalaryEok)
-                    ceiling = opening;
-                plans.Add(new RivalBidPlan { Opening = opening, Ceiling = ceiling ?? opening,
+                // Leave a real bargaining margin below the feasible budget ceiling.
+                var ceiling = Probe(maximum);
+                if (ceiling == null) continue;
+                var opening = Probe(Math.Max(minimum, ceiling.Offer.SalaryEok * .88f)) ?? ceiling;
+                plans.Add(new RivalBidPlan { Opening = opening, Ceiling = includeCeiling ? ceiling : opening,
                     Capacity = capacity, Protection = protection });
             }
             return plans;
@@ -947,6 +982,7 @@ namespace BaseballDynasty
                 float mid = (lo + hi) * .5f;
                 var offer = MarketOffer(c.Player, maximum.Offer.Years, mid);
                 if (Score(c, maximum.Club, offer) > target &&
+                    FitsOfferCap(plan.Capacity, offer) &&
                     Validate(c, maximum.Club, offer, plan.Protection, plan.Capacity) == null)
                 { winner = offer; hi = mid; }
                 else lo = mid;

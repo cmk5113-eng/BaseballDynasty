@@ -494,6 +494,89 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Multi-club FA auction and strategy preferences passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/FA Cap Budget Pricing")]
+    public static void RunFACapBudgetPricing()
+    {
+        var s = new GameSession();
+        var market = s.FreeAgents;
+        int year = market.WindowYear;
+        var date = new DateTime(year, 1, 1);
+        market.Candidates.Clear();
+        foreach (var rival in s.Trades.Clubs) rival.PayrollBudgetEok = 0f;
+        var club = s.Trades.Clubs[0];
+        club.Roster.FirstTeam.Clear(); club.Roster.SecondTeam.Clear();
+        club.Roster.FranchiseCapChoice = null;
+        club.Roster.DomesticCapUpperStreak = 0;
+        club.Strategy = "균형 운영"; club.PriorityPosition = "1B";
+        club.CashEok = 1000f; club.PayrollBudgetEok = 1000f;
+        s.Finance.DomesticCapBands[year] = new DomesticCapBand
+            { Year = year, UpperEok = 100f, LowerEok = 65f, AverageEok = 83.33f };
+        PlayerData Reserve(int i, float salary) => new PlayerData {
+            Name = "캡 검증 " + i, Type = PlayerType.Batter, PrimaryPosition = "SS",
+            Age = 26, SalaryEok = salary, ContractYears = 1, DraftEntrySeason = 0,
+            Contact = 65, Power = 65, Discipline = 65, Athleticism = 65 };
+        for (int i = 0; i < 20; i++) club.Roster.SecondTeam.Add(Reserve(i, 1f));
+        var p = new PlayerData { Name = "FA 캡 테스트", Type = PlayerType.Batter, PrimaryPosition = "1B",
+            Age = 28, SalaryEok = 4f, ContractYears = 0, DraftEntrySeason = 0,
+            Contact = 95, Power = 95, Discipline = 95, Athleticism = 95,
+            Ambition = new PlayerAmbitionState { Kind = PlayerAmbitionKind.Money },
+            LastSeasonRegistrationDays = RosterManagement.RegistrationDaysPerSeason };
+        var c = new FACandidate { Player = p, Grade = "C", Origin = null, PreviousSalaryEok = p.SalaryEok,
+            Asking = new FAOffer { Years = 3, SalaryEok = 50f }, Preference = "보장액 우선",
+            PreviousContractEnd = FAMarket.OpeningDate(year - 1) };
+        market.RestoreReturnedCandidate(c);
+        float Cost(FAOffer o) => o.SalaryEok + o.BonusEok / o.Years + o.AnnualOptions;
+        float Cap(FAOffer o) => s.Finance.GetDomesticCapPayroll(club.Roster, year, true, null, Cost(o), p);
+        var loose = market.BestRivalBid(date, c);
+        Check(loose != null && loose.Club == club && Cap(loose.Offer) <= 100.001f, "Funded club can bid within cap");
+        club.PriorityPosition = "SS";
+        var secondary = market.BestRivalBid(date, c);
+        Check(secondary != null && secondary.Offer.SalaryEok < loose.Offer.SalaryEok,
+            "Priority changes salary independently of cash, cap and player ability");
+        club.PriorityPosition = "1B";
+        foreach (var reserve in club.Roster.SecondTeam) reserve.SalaryEok = 4.9f;
+        var tight = market.BestRivalBid(date, c);
+        Check(tight != null && tight.Offer.SalaryEok < loose.Offer.SalaryEok && Cap(tight.Offer) <= 100.002f,
+            "Tight cap reduces bid including signing bonus and potential options");
+        Check(club.CashEok == 1000f && p.ContractYears == 0 && club.Roster.SecondTeam.Count == 20,
+            "Virtual price probes leave cash and roster unchanged");
+        foreach (var reserve in club.Roster.SecondTeam) reserve.SalaryEok = 4.99f;
+        Check(market.BestRivalBid(date, c) == null, "Ordinary club cannot worsen the cap to sign");
+        club.Strategy = "우승 도전";
+        var urgent = market.BestRivalBid(date, c);
+        Check(urgent != null && Cap(urgent.Offer) > 100f && Cap(urgent.Offer) <= 104.002f,
+            "Funded urgent contender can spend only a bounded over-cap allowance");
+        club.Roster.DomesticCapUpperStreak = 2;
+        Check(market.BestRivalBid(date, c) == null, "Repeated cap penalties prevent further speculative overage");
+
+        // Compare the fast projection against the authoritative top-40 cap, including
+        // an outgoing compensation player, cutoff ties and franchise exemptions.
+        club.Roster.SecondTeam.Clear();
+        club.Roster.FranchiseCapClubId = 1;
+        for (int i = 0; i < 45; i++) club.Roster.SecondTeam.Add(Reserve(i, 1f + i / 5));
+        var outgoing = club.Roster.SecondTeam[44];
+        var veteran = club.Roster.SecondTeam[39];
+        for (int y = year - 7; y < year; y++)
+        {
+            FinanceData.RegisterClubSeason(p, 1, y);
+            FinanceData.RegisterClubSeason(veteran, 1, y);
+            FinanceData.RegisterClubSeason(outgoing, 1, y);
+        }
+        foreach (var chosen in new PlayerData[] { null, veteran, p, outgoing })
+        {
+            club.Roster.FranchiseCapChoiceSeason = year;
+            club.Roster.FranchiseCapChoice = chosen;
+            var projection = s.Finance.PrepareDomesticCapOffer(club.Roster, year, outgoing, p);
+            foreach (float cost in new[] { .3f, 1f, 2f, 4f, 8f, 9f, 20f })
+            {
+                var actual = s.Finance.GetDomesticCapPayroll(club.Roster, year, true, outgoing, cost, p);
+                Check(Math.Abs(projection.Project(cost) - actual) <= .002f, "Projection agrees with authoritative cap");
+                Check(projection.MaximumIncomingCost(actual + .1f) + .002f >= cost, "Projected budget inverts cap");
+            }
+        }
+        Debug.Log("FA cap, need, risk and franchise projection passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Foreign Performance Contract Quotes")]
     public static void RunForeignPerformanceQuotes()
     {
@@ -634,6 +717,7 @@ public static class BaseballDynastySalarySmokeTest
         RunLowPaidRosterSalaryCatchUp();
         RunFAMarketPriceDiscovery();
         RunMultiClubFAAuction();
+        RunFACapBudgetPricing();
         RunForeignPerformanceQuotes();
         RunForeignExpiry();
         RunRosterRenewalVisibility();

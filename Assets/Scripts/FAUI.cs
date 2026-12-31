@@ -231,8 +231,12 @@ namespace BaseballDynasty
                 bool actual = candidate.CounterBids?.Contains(bid) ?? false;
                 TradeLabel(row.transform, (i == 0 ? "최고 제안 · " : "") + bid.Club.Name +
                     (actual ? " · 실제 재입찰" : " · 예상 제안"), 24,_white,.025f,.68f,.98f,.99f,true);
+                int year = _session.FreeAgents.WindowYear;
+                float capRoom = _session.Finance.GetDomesticCapBand(year).UpperEok -
+                    _session.Finance.GetDomesticCapPayroll(bid.Club.Roster, year, true);
                 TradeLabel(row.transform, bid.Club.Strategy + " / 우선 보강 " + bid.Club.PriorityPosition +
-                    (RivalOperations.IsPriorityPosition(bid.Club,candidate.Player) ? " (일치)" : ""),
+                    (RivalOperations.IsPriorityPosition(bid.Club,candidate.Player) ? " (일치)" : "") +
+                    " · 샐캡 " + (capRoom < 0f ? "초과 " : "잔여 ") + FormatMoney(Math.Abs(capRoom)),
                     20,_muted,.025f,.37f,.98f,.68f);
                 TradeLabel(row.transform, bid.Offer.Years + "년 · 연봉 " + FormatMoney(bid.Offer.SalaryEok) +
                     " / 보장 " + FormatMoney(bid.Offer.Guaranteed) + " / 최대 " + FormatMoney(bid.Offer.Maximum),
