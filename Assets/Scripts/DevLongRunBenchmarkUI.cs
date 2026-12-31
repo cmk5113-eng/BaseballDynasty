@@ -165,6 +165,14 @@ namespace BaseballDynasty
             if (!bench.BalanceOnly && rows.Count > 1 && rows[0].Timing.SimulationMs > 0)
                 compare = "첫해 대비 마지막 완료 시즌 진행 시간: " +
                     (rows[rows.Count - 1].Timing.SimulationMs / rows[0].Timing.SimulationMs).ToString("0.00") + "배\n";
+            if (rows.Count > 0)
+            {
+                var last = rows[rows.Count - 1];
+                compare += "마지막 시즌 관리 힙 · GC 전 " + (last.ManagedBytes / 1048576d).ToString("0.0") +
+                    " / GC 후 " + (last.ManagedRetainedBytes / 1048576d).ToString("0.0") + " MiB\n" +
+                    "압축 시즌 " + last.ArchivedRecordSeasons + "개(1·2군) · 선수 기록 " + last.ArchivedSeasonRecords +
+                    "행 / " + (last.ArchivedSeasonRecordBytes / 1048576d).ToString("0.0") + " MiB\n";
+            }
             string summary = compare + string.Join("\n", rows.Where((y, i) => i == 0 || i == 9 || i == 29 || i == 49 || i == 99 ||
                 i == rows.Count - 1).Select(y => y.Brief));
             if (rows.Count == 0) summary += "완료된 연도가 없습니다. 부분 기록은 CSV에서 확인할 수 있습니다.";

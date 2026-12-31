@@ -52,6 +52,8 @@ namespace BaseballDynasty
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
             if (type == typeof(BallGame) && field.Name == "_archiveSlice") return false;
+            if (version < 60 && type == typeof(LeagueSeason) &&
+                (field.Name == "_playerArchive" || field.Name == "_sangmuArchive")) return false;
             if (type == typeof(StadiumBusinessData) && field.Name == "_supportCache") return false;
             if (version < 58 && (type == typeof(BusinessMonth) || type == typeof(MonthlyFinanceReport)) &&
                 (field.Name == "VenueThemeParkEok" || field.Name == "VenueMallEok" || field.Name == "VenueHotelEok" || field.Name == "VenueResortEok")) return false;
@@ -80,7 +82,7 @@ namespace BaseballDynasty
             if (version < 49 && type == typeof(LeagueSimulation) && field.Name == nameof(LeagueSimulation.MatchSupport)) return false;
             if (version < 48 && ((type == typeof(PlayerData) && field.Name == nameof(PlayerData.CapRegistrationSeasons)) ||
                 (type == typeof(RosterData) && field.Name.StartsWith("FranchiseCap", StringComparison.Ordinal)))) return false;
-            if (version < 47 && ((type == typeof(LeagueSeason) && field.Name == nameof(LeagueSeason.SangmuPlayers)) ||
+            if (version < 47 && ((type == typeof(LeagueSeason) && field.Name == "_sangmuPlayers") ||
                 (type == typeof(FuturesLeague) && field.Name == "_lastSangmuDay"))) return false;
             if(version<46 && type==typeof(OverseasCase) && field.Name==nameof(OverseasCase.MajorSeasons))return false;
             if(version<45 && type==typeof(PlayerData) && (field.Name==nameof(PlayerData.FieldingTrainingPosition) ||
@@ -175,6 +177,9 @@ namespace BaseballDynasty
         // the original names and ordinal field positions for every legacy save.
         private static string SavedFieldName(Type type, FieldInfo field)
         {
+            if (type == typeof(LeagueSeason))
+                return field.Name == "_players" ? nameof(LeagueSeason.Players) :
+                    field.Name == "_sangmuPlayers" ? nameof(LeagueSeason.SangmuPlayers) : field.Name;
             if (type != typeof(BallGame)) return field.Name;
             return field.Name switch
             {
@@ -188,6 +193,11 @@ namespace BaseballDynasty
         {
             // Editor legacy fixtures may deliberately encode a migrated session
             // as an older version. Expand only for that format, not live saves.
+            if (version < 60 && value is LeagueSeason season && season.SeasonRecordsArchived)
+            {
+                if (field.Name == "_players") return season.Players;
+                if (field.Name == "_sangmuPlayers") return season.SangmuPlayers;
+            }
             if (version < 55 && value is BallGame game && game.IsArchived)
                 return SavedFieldName(type, field) switch
                 {

@@ -48,6 +48,11 @@ namespace BaseballDynasty
         public int NewArchiveChunks = -1;
         public long NewArchiveBytes = -1, ArchiveFileBytes = -1, ArchiveFolderBytes = -1;
         public long SaveBytes = -1, ManagedBytes = -1, AllocatedBytes = -1;
+        public long ManagedBeforeSave = -1, ManagedAfterSave = -1, ManagedAfterLoad = -1, ManagedRetainedBytes = -1;
+        public double MemoryCollectionMs = -1;
+        public int ArchivedRecordSeasons, ArchivedSeasonRecords;
+        public long ArchivedSeasonRecordBytes;
+        public int ExpandedRecordCacheSeasons;
         public int RegularGames = -1, FuturesGames = -1, Forfeits = -1, Articles = -1;
         public int SaveObjects = -1, SaveValues = -1, ArchivedGames = -1;
         public long ArchiveBytes = -1, SaveBlobBytes = -1;
@@ -133,6 +138,7 @@ namespace BaseballDynasty
                     _summary.WriteLine("Club payroll/revenue/net use completed monthly ledger entries; cap bands and settlements are actual (blank if missing); cash and roster are point-in-time values. FA deals are signed contracts, not offers. Incomplete years retain monthly/forfeit rows only.");
                 }
                 if (!BalanceOnly) _summary.WriteLine("Speed diagnostics: forfeits.csv / rosters.csv; save_bytes=primary slot; archive_file_bytes=referenced immutable chunks; archive_folder_bytes=all chunks on disk.");
+                _summary.WriteLine("Memory: managed_bytes=pre-GC year-end sample; managed_retained_bytes=after DEV-only collection; save/load memory fields are before/after snapshots, not peak. GC time is excluded from simulation/save/load timing. Packed season record bytes exclude reference tables and indices.");
                 _summary.WriteLine("save_format=" + GameSaveStore.FormatVersion + " / archive_bytes=uncompressed packed game detail only; save_blob_bytes=inline bulk blobs before outer gzip (excludes external chunks).");
                 _summary.Flush();
                 _turns = Writer("turns.csv");
@@ -140,7 +146,7 @@ namespace BaseballDynasty
                 _months = Writer("months.csv");
                 _months.WriteLine("year,month,status," + TimingHeader);
                 _years = Writer("years.csv");
-                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes,save_model_prep_ms,save_graph_codec_ms,save_hash_ms,save_backup_check_ms,save_commit_ms,load_hash_ms,load_graph_codec_ms,load_migration_ms,archive_write_ms,new_archive_chunks,new_archive_bytes,archive_file_bytes,archive_folder_bytes");
+                _years.WriteLine("year,status," + TimingHeader + ",save_prep_ms,save_ms,load_ms,save_bytes,managed_bytes,unity_allocated_bytes,regular_games,futures_games,forfeits,articles,save_objects,save_values,archived_games,archive_bytes,save_blob_bytes,save_model_prep_ms,save_graph_codec_ms,save_hash_ms,save_backup_check_ms,save_commit_ms,load_hash_ms,load_graph_codec_ms,load_migration_ms,archive_write_ms,new_archive_chunks,new_archive_bytes,archive_file_bytes,archive_folder_bytes,managed_before_save_bytes,managed_after_save_bytes,managed_after_load_bytes,managed_retained_bytes,memory_gc_ms,archived_record_seasons,archived_season_records,archived_season_record_bytes,expanded_record_cache_seasons");
                 var clock = Stopwatch.StartNew();
                 _simulation = DifficultyRules.CreateNewSession(DifficultyRules.Normal);
                 Date = _simulation.Calendar.CurrentDate;
@@ -260,9 +266,11 @@ namespace BaseballDynasty
             _simulation.Newsroom.Synchronize(_simulation, Date);
             _simulation.Board.Ensure(_simulation, Date);
             _year.SavePrepMs = clock.Elapsed.TotalMilliseconds;
+            _year.ManagedBeforeSave = GC.GetTotalMemory(false);
             clock.Restart();
             bool success = GameSaveStore.TrySaveForTest(_checkpoint, 0, _simulation, out string reason);
             _year.SaveMs = clock.Elapsed.TotalMilliseconds;
+            _year.ManagedAfterSave = GC.GetTotalMemory(false);
             var io = GameSaveStore.LastSaveTiming;
             if (io != null)
             {
@@ -296,6 +304,7 @@ namespace BaseballDynasty
             var clock = Stopwatch.StartNew();
             bool success = GameSaveStore.TryLoadForTest(_checkpoint, 0, false, out var restored, out string reason);
             _year.LoadMs = clock.Elapsed.TotalMilliseconds;
+            _year.ManagedAfterLoad = GC.GetTotalMemory(false);
             var io = GameSaveStore.LastLoadTiming;
             if (io != null)
             { _year.LoadHashMs = io.HashMs; _year.LoadGraphMs = io.GraphMs; _year.LoadMigrationMs = io.MigrationMs; }
@@ -309,10 +318,23 @@ namespace BaseballDynasty
         private void RecordYear()
         {
             _year.ManagedBytes = GC.GetTotalMemory(false);
+            // Only DEV diagnostics force collection; never add a full GC to normal
+            // game turns, autosaves or loads. Keep old measurement column intact.
+            var gcClock = Stopwatch.StartNew();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            _year.ManagedRetainedBytes = GC.GetTotalMemory(false);
+            _year.MemoryCollectionMs = gcClock.Elapsed.TotalMilliseconds;
             _year.AllocatedBytes = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+            var seasons = _simulation.League.Seasons.Concat(_simulation.League.Futures.Seasons);
+            _year.ArchivedRecordSeasons = seasons.Count(s => s.SeasonRecordsArchived);
+            _year.ArchivedSeasonRecords = seasons.Sum(s => s.ArchivedRecordCount);
+            _year.ArchivedSeasonRecordBytes = seasons.Sum(s => s.ArchivedRecordBytes);
+            _year.ExpandedRecordCacheSeasons = HistoricalSeasonRecords.CachedCount;
             WriteYear("COMPLETE");
             Completed.Add(_year);
-            _summary.WriteLine(_year.Brief);
+            _summary.WriteLine(_year.Brief + " / GC 후 관리 힙 " + (_year.ManagedRetainedBytes / 1048576d).ToString("0.0", Inv) + " MiB");
             Flush();
             if (Date >= _end)
             {
@@ -346,7 +368,10 @@ namespace BaseballDynasty
                 N(_year.SaveModelPrepMs), N(_year.SaveGraphMs), N(_year.SaveHashMs), N(_year.SaveBackupCheckMs), N(_year.SaveCommitMs),
                 N(_year.LoadHashMs), N(_year.LoadGraphMs), N(_year.LoadMigrationMs),
                 N(_year.ArchiveWriteMs), _year.NewArchiveChunks.ToString(Inv), _year.NewArchiveBytes.ToString(Inv),
-                _year.ArchiveFileBytes.ToString(Inv), _year.ArchiveFolderBytes.ToString(Inv)));
+                _year.ArchiveFileBytes.ToString(Inv), _year.ArchiveFolderBytes.ToString(Inv),
+                _year.ManagedBeforeSave.ToString(Inv), _year.ManagedAfterSave.ToString(Inv), _year.ManagedAfterLoad.ToString(Inv),
+                _year.ManagedRetainedBytes.ToString(Inv), N(_year.MemoryCollectionMs), _year.ArchivedRecordSeasons.ToString(Inv),
+                _year.ArchivedSeasonRecords.ToString(Inv), _year.ArchivedSeasonRecordBytes.ToString(Inv), _year.ExpandedRecordCacheSeasons.ToString(Inv)));
         }
         private void Flush()
         {

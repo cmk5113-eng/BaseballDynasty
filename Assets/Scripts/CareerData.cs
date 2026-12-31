@@ -92,8 +92,8 @@ namespace BaseballDynasty
         }
         public static IEnumerable<PlayerData> KnownPlayers(GameSession s) =>
             s.League.Clubs.SelectMany(c => RosterManagement.Players(c.Roster))
-                .Concat(s.League.Seasons.SelectMany(y => y.Players.Keys))
-                .Concat(s.League.Futures.Seasons.SelectMany(y => y.Players.Keys))
+                .Concat(s.League.Seasons.SelectMany(y => y.PlayerKeys))
+                .Concat(s.League.Futures.Seasons.SelectMany(y => y.PlayerKeys))
                 .Concat(s.Career.Retirements.Select(r => r.Player))
                 .Concat(s.FreeAgents.Candidates.Select(c => c.Player))
                 .Concat(s.Tryouts.Candidates.Select(c => c.Player))
@@ -141,8 +141,8 @@ namespace BaseballDynasty
     {
         public int ClubId, BattingGames, PitchingGames, LastJerseyNumber;
         public DateTime LastGameDate;
-        public readonly BattingLine Batting = new();
-        public readonly PitchingLine Pitching = new();
+        public BattingLine Batting = new();
+        public PitchingLine Pitching = new();
         public void AddBatting(BattingLine line, DateTime date, int number)
         {
             Batting.Player = line.Player; BattingGames++; Batting.Add(line); Note(date, number);
@@ -365,7 +365,7 @@ namespace BaseballDynasty
     {
         private readonly LeagueSimulation _league;
         private readonly Dictionary<LeagueSeason,LeagueWarModel> _models=new();
-        private readonly Dictionary<SeasonPlayerRecord,Dictionary<int,float>> _multiWar=new();
+        private readonly Dictionary<(LeagueSeason Season,PlayerData Player),Dictionary<int,float>> _multiWar=new();
         private readonly Dictionary<LeagueSeason,Dictionary<(PlayerData Player,int Club),SeasonPlayerRecord>> _positions=new();
         private readonly Dictionary<PlayerData,List<ClubCareerWar>> _career=new();
         public CareerWarContext(LeagueSimulation league){_league=league;}
@@ -374,7 +374,7 @@ namespace BaseballDynasty
         public void InvalidateSeason(LeagueSeason season)
         {
             _models.Remove(season);_positions.Remove(season);
-            foreach(var record in season.Players.Values)_multiWar.Remove(record);
+            foreach(var key in _multiWar.Keys.Where(k=>k.Season==season).ToArray())_multiWar.Remove(key);
             _career.Clear();
         }
         public LeagueWarModel Model(LeagueSeason season)
@@ -415,7 +415,7 @@ namespace BaseballDynasty
             if(record==null||record.ClubSplits==null||record.ClubSplits.Count==0)return new Dictionary<int,float>();
             float total=SeasonWar(season,record);
             if(record.ClubSplits.Count==1)return new Dictionary<int,float>{{record.ClubSplits.Keys.First(),total}};
-            if(_multiWar.TryGetValue(record,out var cached))return cached;
+            if(_multiWar.TryGetValue((season,record.Player),out var cached))return cached;
             var result=new Dictionary<int,float>();
             var positions=Positions(season);
             var model=Model(season);
@@ -440,7 +440,7 @@ namespace BaseballDynasty
             float residual=total-result.Values.Sum();
             foreach(int id in result.Keys.ToList())
                 result[id]+=residual*(weightSum>0f?weights[id]/weightSum:1f/result.Count);
-            _multiWar.Add(record,result);
+            _multiWar.Add((season,record.Player),result);
             return result;
         }
         public float ClubSeasonWar(LeagueSeason season,SeasonPlayerRecord record,int clubId)
@@ -512,8 +512,8 @@ namespace BaseballDynasty
         public LegendSuccessionData Successions = new();
 
         public static IEnumerable<PlayerData> KnownPlayers(LeagueSimulation league) =>
-            league.Seasons.Concat(league.Futures.Seasons).SelectMany(s => s.Players.Keys)
-                .Concat(league.Futures.Seasons.SelectMany(s => s.SangmuPlayers.Keys)).Distinct();
+            league.Seasons.Concat(league.Futures.Seasons).SelectMany(s => s.PlayerKeys)
+                .Concat(league.Futures.Seasons.SelectMany(s => s.SangmuPlayerKeys)).Distinct();
 
         public static IEnumerable<SeasonPlayerRecord> SeasonRecords(LeagueSeason season, PlayerData player, bool futures)
         {
@@ -678,7 +678,7 @@ namespace BaseballDynasty
         // Count distinct first-team seasons once; shorter active careers cannot pass
         // either the five-season evaluation or the original eight-season milestone rule.
         public static IEnumerable<PlayerData> ActiveHallCandidates(LeagueSimulation league,ISet<PlayerData> inducted)
-            => league.Seasons.SelectMany(s=>s.Players.Keys)
+            => league.Seasons.SelectMany(s=>s.PlayerKeys)
                 .Where(p=>p!=null&&!p.Retired&&!inducted.Contains(p))
                 .GroupBy(p=>p).Where(g=>g.Count()>=HallReviewContext.MinimumSeasons).Select(g=>g.Key);
 

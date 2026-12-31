@@ -98,8 +98,8 @@ namespace BaseballDynasty
     {
         public PlayerData Player;
         public int BattingGames, PitchingGames;
-        public readonly BattingLine Batting = new();
-        public readonly PitchingLine Pitching = new();
+        public BattingLine Batting = new();
+        public PitchingLine Pitching = new();
         public int LastClubId;
         public int FirstAge, FirstServiceSeasons;
         public readonly Dictionary<string, int> PositionOuts = new();
@@ -212,10 +212,44 @@ namespace BaseballDynasty
         internal bool GameArchiveComplete;
         public readonly List<BallGame> Schedule;
         public readonly List<ClubStanding> Standings;
-        public readonly Dictionary<PlayerData, SeasonPlayerRecord> Players = new();
+        // Only the current and immediately preceding seasons need mutable records.
+        // Legacy wire names are preserved by SessionGraph.SavedFieldName.
+        private Dictionary<PlayerData, SeasonPlayerRecord> _players = new();
+        private Dictionary<PlayerData, SeasonPlayerRecord> _sangmuPlayers = new();
+        internal HistoricalSeasonRecords _playerArchive, _sangmuArchive;
+        public Dictionary<PlayerData, SeasonPlayerRecord> Players => _playerArchive == null ? _players : _playerArchive.Materialize();
         // 상무 개인 퓨처스 성적은 10개 구단의 순위/경기 기록과 분리한다.
-        public Dictionary<PlayerData, SeasonPlayerRecord> SangmuPlayers = new();
-        public SeasonPlayerRecord SangmuRecord(PlayerData player) => SangmuPlayers.TryGetValue(player, out var record) ? record : null;
+        public Dictionary<PlayerData, SeasonPlayerRecord> SangmuPlayers
+        {
+            get => _sangmuArchive == null ? _sangmuPlayers : _sangmuArchive.Materialize();
+            set
+            {
+                if (_sangmuArchive != null) throw new InvalidOperationException("완료 시즌 기록은 변경할 수 없습니다.");
+                _sangmuPlayers = value;
+            }
+        }
+        public IEnumerable<PlayerData> PlayerKeys => _playerArchive == null ? _players.Keys.AsEnumerable() : _playerArchive.Keys;
+        public IEnumerable<PlayerData> SangmuPlayerKeys => _sangmuArchive == null ? _sangmuPlayers.Keys.AsEnumerable() : _sangmuArchive.Keys;
+        public bool SeasonRecordsArchived => _playerArchive != null;
+        public int ArchivedRecordCount => (_playerArchive?.Keys.Length ?? 0) + (_sangmuArchive?.Keys.Length ?? 0);
+        public long ArchivedRecordBytes => (long)(_playerArchive?.Bytes.Length ?? 0) + (_sangmuArchive?.Bytes.Length ?? 0);
+        public SeasonPlayerRecord SangmuRecord(PlayerData player) => _sangmuArchive != null ? _sangmuArchive.Find(player) :
+            _sangmuPlayers.TryGetValue(player, out var record) ? record : null;
+
+        internal void ArchiveRecords()
+        {
+            if (SeasonRecordsArchived || !Complete || (Postseason != null && !Postseason.Complete)) return;
+            // Build both before discarding either mutable dictionary.
+            var major = HistoricalGameArchive.PackRecords(_players);
+            var sangmu = HistoricalGameArchive.PackRecords(_sangmuPlayers);
+            _playerArchive = major; _sangmuArchive = sangmu;
+            _players = null; _sangmuPlayers = null;
+        }
+
+        internal bool RecordArchiveShapeValid => _playerArchive == null
+            ? _sangmuArchive == null && _players != null && _sangmuPlayers != null
+            : Complete && (Postseason == null || Postseason.Complete) && _players == null && _sangmuPlayers == null &&
+                _playerArchive.ShapeValid && _sangmuArchive != null && _sangmuArchive.ShapeValid;
         public int GamesPlayed { get; private set; }
         public bool Complete => GamesPlayed == Schedule.Count;
         public PostseasonBracket Postseason { get; internal set; }
@@ -259,7 +293,8 @@ namespace BaseballDynasty
             rank.Insert(0, runnerUp); rank.Insert(0, champion);
             return rank;
         }
-        public SeasonPlayerRecord Record(PlayerData player) => Players.TryGetValue(player, out var entry) ? entry : null;
+        public SeasonPlayerRecord Record(PlayerData player) => _playerArchive != null ? _playerArchive.Find(player) :
+            _players.TryGetValue(player, out var entry) ? entry : null;
         public IEnumerable<BallGame> OwnGames => Schedule.Where(g => g.Involves(0));
         public float GamesBehind(ClubStanding club)
         {
@@ -273,6 +308,7 @@ namespace BaseballDynasty
         public void ApplyResult(BallGame game)
         {
             if (game.Played) return;
+            if (SeasonRecordsArchived) throw new InvalidOperationException("완료 시즌 기록은 변경할 수 없습니다.");
             var a = Standings[game.Away.Id]; var h = Standings[game.Home.Id];
             a.Runs += game.AwayRuns; a.RunsAllowed += game.HomeRuns;
             h.Runs += game.HomeRuns; h.RunsAllowed += game.AwayRuns;
@@ -312,6 +348,7 @@ namespace BaseballDynasty
         // 이전 세이브의 원본 박스스코어에서 구단별 실적만 재구성한다. 과거 등번호는 추정하지 않는다.
         public void RebuildClubSplits()
         {
+            if (SeasonRecordsArchived) throw new InvalidOperationException("완료 시즌 기록은 변경할 수 없습니다.");
             foreach (var record in Players.Values) record.ClubSplits.Clear();
             void AddClub(int clubId, BallGame game, List<BattingLine> bats, List<PitchingLine> arms)
             {

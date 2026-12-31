@@ -79,6 +79,13 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
             Check(File.ReadAllLines(Path.Combine(run.DirectoryName, "years.csv")).Length == 2, "One completed annual record");
             Check(File.ReadLines(Path.Combine(run.DirectoryName, "years.csv")).First().Contains("archive_file_bytes,archive_folder_bytes"),
                 "Incremental archive diagnostics");
+            var sample = run.Completed[0];
+            Check(sample.ManagedBeforeSave > 0 && sample.ManagedAfterSave > 0 && sample.ManagedAfterLoad > 0 &&
+                sample.ManagedRetainedBytes > 0 && sample.MemoryCollectionMs >= 0 && sample.ExpandedRecordCacheSeasons <= 3,
+                "Separate pre/post checkpoint and post-collection heap measurements");
+            var rows = File.ReadAllLines(Path.Combine(run.DirectoryName, "years.csv"));
+            Check(rows[0].Contains("managed_retained_bytes,memory_gc_ms,archived_record_seasons") &&
+                rows[0].Split(',').Length == rows[1].Split(',').Length, "Heap diagnosis CSV columns");
             Check(File.Exists(Path.Combine(run.DirectoryName, "forfeits.csv")) && File.Exists(Path.Combine(run.DirectoryName,"rosters.csv")),
                 "Forfeit and roster diagnostics survive checkpoint replacement");
             Check(!Directory.Exists(Path.Combine(run.DirectoryName, "checkpoint")), "Checkpoint cleanup");

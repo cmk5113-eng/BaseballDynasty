@@ -246,7 +246,7 @@ namespace BaseballDynasty
             var entries=new List<(string Name,string Condition,int Value,int Target,int AP,bool Hidden)>();
             void Add(string n,string c,int v,int t,int ap,bool hidden=false)=>entries.Add((n,c,v,t,ap,hidden));
             var champions=seasons.Where(x=>x.Postseason?.Complete==true&&x.Postseason.Champion?.Id==0).ToList();
-            var players=seasons.SelectMany(x=>x.Players.Keys).Distinct().ToList();
+            var players=seasons.SelectMany(x=>x.PlayerKeys).Distinct().ToList();
             var totals=players.Select(p=>CareerData.Totals(_session.League,p,0)).Where(t=>t.Played).ToList();
             var ownDraft=new HashSet<PlayerData>(_session.Draft.History.Where(p=>p.IsOwn&&p.Status==DraftPickStatus.Signed&&p.Prospect!=null).Select(p=>p.Prospect.Player));
             var mvps=seasons.Select(x=>x.Awards?.Mvp).Where(x=>x!=null&&x.LastClubId==0).ToList();
@@ -275,7 +275,7 @@ namespace BaseballDynasty
             Add("슈퍼스타의 탄생","자체 지명 선수 MVP",mvps.Count(x=>ownDraft.Contains(x.Player)),1,25);
             Add("아버지의 이름으로","레전드의 아들 MVP",mvps.Count(x=>x.Player.LegacyFather!=null),1,50);
             Add("철의 사나이","우리 구단 2,000경기 출장",totals.Select(x=>x.Games).DefaultIfEmpty(0).Max(),2000,100);
-            Add("영원한 원클럽맨","한 구단 20시즌 후 은퇴",totals.Count(x=>x.Seasons>=20&&x.Player.Retired&&CareerData.Totals(_session.League,x.Player).Seasons==x.Seasons&&seasons.All(y=>!y.Players.TryGetValue(x.Player,out var rec)||rec.ClubSplits.Keys.All(k=>k==0))),1,100);
+            Add("영원한 원클럽맨","한 구단 20시즌 후 은퇴",totals.Count(x=>x.Seasons>=20&&x.Player.Retired&&CareerData.Totals(_session.League,x.Player).Seasons==x.Seasons&&seasons.All(y=>{var rec=y.Record(x.Player);return rec==null||rec.ClubSplits.Keys.All(k=>k==0);})),1,100);
             Add("홈런의 신","우리 구단 통산 500홈런",totals.Select(x=>x.Batting.HR).DefaultIfEmpty(0).Max(),500,100);
             Add("살아있는 역사","우리 구단 통산 3,000안타",totals.Select(x=>x.Batting.H).DefaultIfEmpty(0).Max(),3000,100);
             Add("마운드의 지배자","우리 구단 통산 200승",totals.Select(x=>x.Pitching.W).DefaultIfEmpty(0).Max(),200,100);
@@ -353,7 +353,7 @@ namespace BaseballDynasty
             }
             TradeLabel(parent, _careerTableSort >= 0 ? "열 제목 클릭 / 역순" : _careerSort == 2 ? (pitching ? "300이닝 이상" : "500타석 이상") : "정규시즌 통산", 20, _muted, 0.605f, 0.70f, 0.965f, 0.755f);
             int? clubId = _careerOwnOnly ? (int?)0 : null;
-            var stats = _session.League.Seasons.SelectMany(s => s.Players.Keys).Distinct().Where(p => p.IsPitcher == pitching)
+            var stats = _session.League.Seasons.SelectMany(s => s.PlayerKeys).Distinct().Where(p => p.IsPitcher == pitching)
                 .Select(p => CareerData.Totals(_session.League, p, clubId)).Where(t => t.Played);
             if (_careerTableSort < 0 && _careerSort == 2) stats = pitching ? stats.Where(t => t.Pitching.Outs >= 900) : stats.Where(t => t.Batting.PA >= 500);
             var recorded=stats.ToList();var warContext=HistoryWar();

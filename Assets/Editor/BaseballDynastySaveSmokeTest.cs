@@ -42,6 +42,7 @@ public static class BaseballDynastySaveSmokeTest
         Check(rejected, "잘린 압축 데이터 거부");
         VerifyDeferredChanges();
         VerifyHistoricalArchive();
+        VerifyRecordCacheBound();
         Debug.Log("[Baseball Dynasty] Save/Load smoke test passed: initial, season, deterministic continuation, draft, postseason, corrupt data.");
     }
 
@@ -117,6 +118,16 @@ public static class BaseballDynastySaveSmokeTest
             HomeRuns = 1, AwayRuns = 0 };
         futureGame.HomeBatters.Add(new BattingLine { Player = hitter, Position = hitter.PrimaryPosition, H = 1, PA = 1, AB = 1 });
         farm.Schedule.Add(futureGame); farm.ApplyResult(futureGame);
+        // Include the separate farm/military ledger and full season splits.
+        var seasonHitter = old.Record(hitter); var seasonPitcher = old.Record(pitcher);
+        seasonHitter.DhPA = 3; seasonHitter.FirstAge = 23; seasonHitter.FirstServiceSeasons = 5;
+        seasonHitter.ClubSplit(1).AddBatting(bat, game.Date.AddDays(1), 55);
+        var sangmu = new SeasonPlayerRecord { Player = pitcher, PitchingGames = 9, FirstAge = 22, LastClubId = 1 };
+        sangmu.Pitching.Player = pitcher; sangmu.Pitching.Outs = 108; sangmu.Pitching.K = 35; sangmu.Pitching.ER = 12;
+        sangmu.ClubSplit(1).AddPitching(arm, game.Date, 19);
+        farm.SangmuPlayers.Add(pitcher, sangmu);
+        float originalWar = new LeagueWarModel(old).War(seasonHitter);
+        float originalCareerWar = new CareerWarContext(s.League).TotalWar(hitter);
         hitter.LegacySon=pitcher; pitcher.LegacyFather=hitter; // preserve cycles too
         hitter.OverTenWar=true;
         var article = s.Newsroom.Publish(game.Date, NewsCategory.League, "통산 기록 보존", "역사 경기"+new string('가',3000), 0, game: game, player: hitter);
@@ -136,6 +147,14 @@ public static class BaseballDynastySaveSmokeTest
             "직접/기존 불러오기 경로의 전체 상태 일치");
         Check(game.IsArchived && futureGame.IsArchived && !s.League.Current.Schedule[0].IsArchived, "완료 시즌만 경량화");
         Check(game.HomeBatters[0].Player == hitter && old.Record(hitter).Batting.H == 3, "보관 후 기존 참조 및 시즌 성적 보존");
+        Check(old.SeasonRecordsArchived && farm.SeasonRecordsArchived && !s.League.Current.SeasonRecordsArchived &&
+            old.ArchivedRecordCount == 2 && farm.ArchivedRecordCount == 2 && old.ArchivedRecordBytes > 0,
+            "완료 시즌 선수 기록만 압축 (1군, 2군, 상무)");
+        CompareSeasonRecord(seasonHitter, old.Record(hitter));
+        CompareSeasonRecord(seasonPitcher, old.Record(pitcher));
+        CompareSeasonRecord(sangmu, farm.SangmuRecord(pitcher));
+        Check(Math.Abs(originalWar - new LeagueWarModel(old).War(old.Record(hitter))) < .00001f &&
+            Math.Abs(originalCareerWar - new CareerWarContext(s.League).TotalWar(hitter)) < .00001f, "압축 전후 시즌·통산 WAR 동일");
         var restored = GameSaveStore.Decode(payload);
         var archive = restored.League.Seasons[0].Schedule[0];
         CompareArchivedDetails(game, archive);
@@ -144,7 +163,20 @@ public static class BaseballDynastySaveSmokeTest
         Check(ReferenceEquals(restored.Newsroom.Articles.Single(a => a.Id == article.Id).Game, archive) &&
             ReferenceEquals(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Player, archive.HomeBatters[0].Player),
             "과거 뉴스, 경기, 선수 및 시즌 기록의 동일 객체 참조");
-        Check(restored.League.Seasons[0].Record(archive.HomeBatters[0].Player).Batting.H == 3, "시즌 합계 유지");
+        var restoredOld = restored.League.Seasons[0];
+        var restoredHitter = archive.HomeBatters[0].Player;
+        var restoredPitcher = archive.AwayPitchers[0].Player;
+        CompareSeasonRecord(seasonHitter, restoredOld.Record(restoredHitter));
+        CompareSeasonRecord(seasonPitcher, restoredOld.Record(restoredPitcher));
+        CompareSeasonRecord(sangmu, restored.League.Futures.Seasons[0].SangmuRecord(restoredPitcher));
+        Check(restoredOld.SeasonRecordsArchived && restoredOld.PlayerKeys.Contains(restoredHitter) &&
+            restoredOld.Record(restoredHitter).ClubSplits[1].Batting.Player == restoredHitter &&
+            Math.Abs(originalWar - new LeagueWarModel(restoredOld).War(restoredOld.Record(restoredHitter))) < .00001f,
+            "압축된 시즌 기록과 이적 구단별 성적, 선수 참조 및 WAR 복원");
+        var from59 = GameSaveStore.Decode(GameSaveStore.EncodeV59ForTest(s));
+        var old59 = from59.League.Seasons[0];
+        Check(old59.SeasonRecordsArchived, "v59 전체 선수 기록 자동 압축 마이그레이션");
+        CompareSeasonRecord(seasonHitter, old59.Record(old59.Schedule[0].HomeBatters[0].Player));
         Check(archive.HomeBatters[0].Player.OverTenWar&&ReferenceEquals(archive.HomeBatters[0].Player.LegacySon,archive.AwayPitchers[0].Player)&&
             ReferenceEquals(archive.AwayPitchers[0].Player.LegacyFather,archive.HomeBatters[0].Player),"선수 칭호와 가족 순환 참조 유지");
         Check(restored.Newsroom.Articles.Single(a=>a.Id==article.Id).Body==article.Body,"긴 유니코드 기사 유지");
@@ -202,6 +234,68 @@ public static class BaseballDynastySaveSmokeTest
             CompareArchivedDetails(legacyGame, repaired.League.Seasons[0].Schedule[0]);
         }
         finally { Directory.Delete(folder, true); }
+    }
+
+    private static void CompareSeasonRecord(SeasonPlayerRecord a, SeasonPlayerRecord b)
+    {
+        Check(a != null && b != null, "선수 시즌 기록 존재");
+        foreach (var field in typeof(SeasonPlayerRecord).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            var x = field.GetValue(a); var y = field.GetValue(b);
+            if (x is PlayerData p) Check(y is PlayerData q && p.Name == q.Name, "시즌 선수 참조");
+            else if (x is BattingLine || x is PitchingLine) CompareDetailFields(x,y);
+            else if (x is System.Collections.Generic.Dictionary<string,int> pos)
+                Check(y is System.Collections.Generic.Dictionary<string,int> otherPositions && pos.SequenceEqual(otherPositions), "수비 포지션 아웃 보존");
+            else if (x is System.Collections.Generic.Dictionary<string,FieldingLine> defense)
+            {
+                var otherDefense = (System.Collections.Generic.Dictionary<string,FieldingLine>)y;
+                Check(otherDefense != null && defense.Keys.SequenceEqual(otherDefense.Keys), "수비 포지션 기록 키 보존");
+                foreach (var entry in defense) CompareDetailFields(entry.Value,otherDefense[entry.Key]);
+            }
+            else if (x is System.Collections.Generic.Dictionary<int,ClubSeasonSplit> splits)
+            {
+                var otherSplits = (System.Collections.Generic.Dictionary<int,ClubSeasonSplit>)y;
+                Check(otherSplits != null && splits.Keys.SequenceEqual(otherSplits.Keys), "구단별 기록 키 보존");
+                foreach (var entry in splits)
+                {
+                    var l = entry.Value; var r = otherSplits[entry.Key];
+                    Check(l.ClubId == r.ClubId && l.BattingGames == r.BattingGames && l.PitchingGames == r.PitchingGames &&
+                        l.LastGameDate == r.LastGameDate && l.LastJerseyNumber == r.LastJerseyNumber, "구단별 출장·등번호 보존");
+                    CompareDetailFields(l.Batting,r.Batting); CompareDetailFields(l.Pitching,r.Pitching);
+                }
+            }
+            else Check(Equals(x,y), "시즌 필드 일치: " + field.Name);
+        }
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Archived Season Record Cache")]
+    public static void VerifyRecordCacheBound()
+    {
+        var s = new GameSession();
+        var p = s.Roster.FirstTeam.First();
+        int year = s.League.Current.Year;
+        for (int i = 2; i <= 8; i++)
+        {
+            var season = new LeagueSeason(year-i,s.League.Clubs);
+            var farm = new LeagueSeason(year-i,s.League.Clubs,null,true);
+            season.Schedule.Clear(); farm.Schedule.Clear();
+            season.Players.Add(p,new SeasonPlayerRecord { Player=p, BattingGames=i });
+            s.League.Seasons.Insert(0,season); s.League.Futures.Seasons.Insert(0,farm);
+        }
+        var restored = GameSaveStore.Decode(GameSaveStore.Encode(s));
+        var player = restored.Roster.FirstTeam.First();
+        int cacheBefore = GameSaveStore.HistoricalRecordCacheCountForTest();
+        foreach (var season in restored.League.Seasons.Where(y=>y.SeasonRecordsArchived))
+        {
+            Check(season.PlayerKeys.Single()==player && season.Record(player).BattingGames==year-season.Year,
+                "인덱스와 선수 한 행 지연 복원");
+        }
+        Check(GameSaveStore.HistoricalRecordCacheCountForTest()==cacheBefore,"단일 조회는 전체 시즌 캐시를 만들지 않는다");
+        foreach (var season in restored.League.Seasons.Where(y=>y.SeasonRecordsArchived))
+        {
+            Check(season.Players.Count==1 && season.Players[player].BattingGames==year-season.Year,"전체 시즌 지연 복원");
+            Check(GameSaveStore.HistoricalRecordCacheCountForTest()<=3,"전역 시즌 캐시 최대 3개");
+        }
     }
 
     private static byte[] Inflate(byte[] compressed)

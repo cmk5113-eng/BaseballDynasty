@@ -16,7 +16,91 @@ namespace BaseballDynasty
         public string[] Texts;
     }
 
-    // Never serialized: decoded on demand, kept in a small per-season FIFO cache.
+    // Immutable per-season player ledger. Every row has its own offset so a
+    // career lookup does not deserialize an entire league season. PlayerData
+    // references stay in the normal graph (no IDs based on player names).
+    internal sealed class HistoricalSeasonRecords
+    {
+        internal PlayerData[] Keys;
+        internal int[] Offsets;
+        internal byte[] Bytes;
+        internal HistoricalGameReferences References;
+
+        private const int MaxRows = 16384;
+        private const int MaxBytes = 32 * 1024 * 1024;
+        private const int CachedSeasons = 3;
+        private const int CachedRows = 1024;
+        private static readonly Dictionary<(HistoricalSeasonRecords Owner, int Row), SeasonPlayerRecord> RowCache = new();
+        private static readonly Queue<(HistoricalSeasonRecords Owner, int Row)> RowOrder = new();
+        private sealed class Lookup
+        {
+            internal readonly Dictionary<PlayerData, int> Index = new();
+            internal Lookup(HistoricalSeasonRecords records)
+            {
+                for (int i = 0; i < records.Keys.Length; i++) Index.Add(records.Keys[i], i);
+            }
+        }
+        private static readonly ConditionalWeakTable<HistoricalSeasonRecords, Lookup> Lookups = new();
+        // At most three expanded league ledgers across the whole process.
+        private static readonly LinkedList<(HistoricalSeasonRecords Owner, Dictionary<PlayerData, SeasonPlayerRecord> Rows)> Cache = new();
+
+        internal bool ShapeValid
+        {
+            get
+            {
+                if (Keys == null || Offsets == null || Bytes == null || References?.Players == null || References.Texts == null ||
+                    Keys.Length > MaxRows || Bytes.Length > MaxBytes || Offsets.Length != Keys.Length + 1 ||
+                    Offsets[0] != 0 || Offsets[Offsets.Length - 1] != Bytes.Length) return false;
+                var unique = new HashSet<PlayerData>();
+                for (int i = 0; i < Keys.Length; i++)
+                    if (Keys[i] == null || !unique.Add(Keys[i]) || Offsets[i] < 0 || Offsets[i + 1] <= Offsets[i] ||
+                        Offsets[i + 1] > Bytes.Length) return false;
+                return true;
+            }
+        }
+
+        private Dictionary<PlayerData, SeasonPlayerRecord> Cached()
+        {
+            for (var n = Cache.First; n != null; n = n.Next)
+                if (ReferenceEquals(n.Value.Owner, this))
+                {
+                    var rows = n.Value.Rows; Cache.Remove(n); Cache.AddFirst(n); return rows;
+                }
+            return null;
+        }
+
+        internal SeasonPlayerRecord Find(PlayerData player)
+        {
+            if (player == null) return null;
+            var cached = Cached();
+            if (cached != null) return cached.TryGetValue(player, out var record) ? record : null;
+            var lookup = Lookups.GetValue(this, owner => new Lookup(owner));
+            if (!lookup.Index.TryGetValue(player, out int i)) return null;
+            var key = (this, i);
+            if (RowCache.TryGetValue(key, out var row)) return row;
+            row = HistoricalGameArchive.ReadRecord(this, i);
+            if (RowOrder.Count >= CachedRows) RowCache.Remove(RowOrder.Dequeue());
+            RowOrder.Enqueue(key); RowCache.Add(key, row);
+            return row;
+        }
+
+        internal Dictionary<PlayerData, SeasonPlayerRecord> Materialize()
+        {
+            var rows = Cached();
+            if (rows != null) return rows;
+            rows = new Dictionary<PlayerData, SeasonPlayerRecord>(Keys.Length);
+            for (int i = 0; i < Keys.Length; i++)
+                rows.Add(Keys[i], RowCache.TryGetValue((this, i), out var row) ? row : HistoricalGameArchive.ReadRecord(this, i));
+            Cache.AddFirst((this, rows));
+            while (Cache.Count > CachedSeasons) Cache.RemoveLast();
+            return rows;
+        }
+
+        internal static int CachedCount => Cache.Count;
+        internal static void ClearCache() { Cache.Clear(); RowCache.Clear(); RowOrder.Clear(); }
+    }
+
+    // Never serialized: decoded on demand, kept in a bounded global FIFO cache.
     internal sealed class HistoricalGameView
     {
         public List<int> AwayInnings, HomeInnings;
@@ -30,16 +114,18 @@ namespace BaseballDynasty
     internal static class HistoricalGameArchive
     {
         private const byte CodecVersion = 1;
+        private const byte RecordCodecVersion = 1;
         private const int MaxGameBytes = 1024 * 1024;
         private const int MaxRows = 16384;
-        private const int CachedGamesPerSeason = 8;
-
-        private sealed class ViewCache
+        private const int CachedGames = 24;
+        private static readonly Dictionary<BallGame, HistoricalGameView> Views = new();
+        private static readonly Queue<BallGame> ViewOrder = new();
+        internal static void ClearDecodedCaches()
         {
-            public readonly Dictionary<BallGame, HistoricalGameView> Views = new();
-            public readonly Queue<BallGame> Order = new();
+            Views.Clear(); ViewOrder.Clear();
+            HistoricalSeasonRecords.ClearCache();
+            HistoricalArchiveChunk.ClearCache();
         }
-        private static readonly ConditionalWeakTable<HistoricalGameReferences, ViewCache> Views = new();
 
         public static void ArchiveClosed(GameSession session)
         {
@@ -47,9 +133,10 @@ namespace BaseballDynasty
             int retainFrom = league.Current.Year - 1;
             foreach (var season in league.Seasons.Concat(league.Futures.Seasons))
             {
-                if (season.Year >= retainFrom || !season.Complete || season.GameArchiveComplete) continue;
+                if (season.Year >= retainFrom || !season.Complete) continue;
                 if (season.Postseason != null && !season.Postseason.Complete) continue;
-                ArchiveSeason(season);
+                if (!season.GameArchiveComplete) ArchiveSeason(season);
+                season.ArchiveRecords();
             }
         }
 
@@ -64,9 +151,12 @@ namespace BaseballDynasty
         public static void ValidateLoaded(GameSession session)
         {
             foreach (var season in session.League.Seasons.Concat(session.League.Futures.Seasons))
+            {
+                if (!season.RecordArchiveShapeValid) throw new InvalidDataException("시즌 선수 기록 보관 정보가 손상되었습니다.");
                 foreach (var game in Games(season))
                     if (game == null || !game.ArchiveShapeValid || (season.GameArchiveComplete && game.Played && !game.IsArchived))
                         throw new InvalidDataException("시즌 경기 보관 정보가 손상되었습니다.");
+            }
         }
 
         private static void ArchiveSeason(LeagueSeason season)
@@ -98,8 +188,7 @@ namespace BaseballDynasty
         {
             if (references?.Players == null || references.Texts == null)
                 throw new InvalidDataException("보관된 경기 데이터가 손상되었습니다.");
-            var cache = Views.GetValue(references, _ => new ViewCache());
-            if (cache.Views.TryGetValue(game, out var view)) return view;
+            if (Views.TryGetValue(game, out var view)) return view;
             byte[] bytes = game.ReadArchiveBytes();
             if (bytes == null || bytes.Length == 0 || bytes.Length > MaxGameBytes)
                 throw new InvalidDataException("보관된 경기 데이터가 손상되었습니다.");
@@ -108,11 +197,47 @@ namespace BaseballDynasty
             if (reader.ReadByte() != CodecVersion) throw new InvalidDataException("지원하지 않는 경기 보관 버전입니다.");
             view = new PackReader(reader, references).Read();
             if (stream.Position != stream.Length) throw new InvalidDataException("보관 경기 기록 크기가 일치하지 않습니다.");
-            if (cache.Order.Count >= CachedGamesPerSeason)
-                cache.Views.Remove(cache.Order.Dequeue());
-            cache.Order.Enqueue(game);
-            cache.Views.Add(game, view);
+            if (ViewOrder.Count >= CachedGames) Views.Remove(ViewOrder.Dequeue());
+            ViewOrder.Enqueue(game);
+            Views.Add(game, view);
             return view;
+        }
+
+        internal static HistoricalSeasonRecords PackRecords(Dictionary<PlayerData, SeasonPlayerRecord> records)
+        {
+            if (records == null || records.Count > MaxRows)
+                throw new InvalidDataException("보관 선수 기록이 너무 많거나 비어 있습니다.");
+            var refs = new ReferenceBuilder();
+            var keys = new PlayerData[records.Count];
+            var offsets = new int[records.Count + 1];
+            using var stream = new MemoryStream();
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+            {
+                var codec = new PackWriter(writer, refs);
+                int i = 0;
+                foreach (var pair in records)
+                {
+                    keys[i] = pair.Key; offsets[i] = checked((int)stream.Position);
+                    writer.Write(RecordCodecVersion);
+                    codec.Record(pair.Value);
+                    i++;
+                }
+                offsets[i] = checked((int)stream.Position);
+            }
+            var archive = new HistoricalSeasonRecords { Keys = keys, Offsets = offsets, Bytes = stream.ToArray(), References = refs.Finish() };
+            if (!archive.ShapeValid) throw new InvalidDataException("선수 기록 보관 정보가 잘못되었습니다.");
+            return archive;
+        }
+
+        internal static SeasonPlayerRecord ReadRecord(HistoricalSeasonRecords archive, int i)
+        {
+            int start = archive.Offsets[i], length = archive.Offsets[i + 1] - start;
+            using var stream = new MemoryStream(archive.Bytes, start, length, false);
+            using var reader = new BinaryReader(stream);
+            if (reader.ReadByte() != RecordCodecVersion) throw new InvalidDataException("지원하지 않는 선수 기록 보관 버전입니다.");
+            var record = new PackReader(reader, archive.References).Record();
+            if (stream.Position != stream.Length) throw new InvalidDataException("보관 선수 행 크기가 일치하지 않습니다.");
+            return record;
         }
 
         private sealed class ReferenceBuilder
@@ -227,6 +352,28 @@ namespace BaseballDynasty
                 Float(p.ParkHrOutDelta);
                 Float(p.ParkWalkOutDelta);
             }
+            public void Record(SeasonPlayerRecord r)
+            {
+                Bool(r != null); if (r == null) return;
+                Player(r.Player); Int(r.BattingGames); Int(r.PitchingGames);
+                Bat(r.Batting); Pitch(r.Pitching);
+                Int(r.LastClubId); Int(r.FirstAge); Int(r.FirstServiceSeasons); Int(r.DhPA);
+                Int(r.PositionOuts.Count);
+                foreach (var pair in r.PositionOuts) { Text(pair.Key); Int(pair.Value); }
+                Int(r.FieldingByPosition?.Count ?? -1);
+                if (r.FieldingByPosition != null)
+                    foreach (var pair in r.FieldingByPosition) { Text(pair.Key); Field(pair.Value); }
+                Int(r.ClubSplits?.Count ?? -1);
+                if (r.ClubSplits != null)
+                    foreach (var pair in r.ClubSplits)
+                    {
+                        Int(pair.Key); var split = pair.Value;
+                        Bool(split != null); if (split == null) continue;
+                        Int(split.ClubId); Int(split.BattingGames); Int(split.PitchingGames); Int(split.LastJerseyNumber);
+                        _w.Write(split.LastGameDate.ToBinary());
+                        Bat(split.Batting); Pitch(split.Pitching);
+                    }
+            }
             private void Plan(ManagerPlan p)
             {
                 Bool(p != null); if (p == null) return;
@@ -322,6 +469,38 @@ namespace BaseballDynasty
                 return new PitchingLine { Player = Player(), Outs = Int(), H = Int(), HR = Int(), BB = Int(), HBP = Int(), K = Int(), R = Int(), ER = Int(), Pitches = Int(), W = Int(), L = Int(), Saves = Int(), Holds = Int(), Starts = Int(), ExitLead = Int(),
                     SaveOpportunity = Bool(), BlownLead = Bool(), ParkRunOutDelta = Float(), ParkHrOutDelta = Float(), ParkWalkOutDelta = Float() };
             }
+            private int RecordCount(bool nullable)
+            {
+                int count = Int();
+                if (count < (nullable ? -1 : 0) || count > MaxRows)
+                    throw new InvalidDataException("잘못된 선수 기록 행 수입니다.");
+                return count;
+            }
+            public SeasonPlayerRecord Record()
+            {
+                if (!Bool()) return null;
+                var r = new SeasonPlayerRecord { Player = Player(), BattingGames = Int(), PitchingGames = Int(),
+                    Batting = Bat(), Pitching = Pitch(), LastClubId = Int(), FirstAge = Int(), FirstServiceSeasons = Int(), DhPA = Int() };
+                int count = RecordCount(false);
+                for (int i = 0; i < count; i++) r.PositionOuts.Add(Text(), Int());
+                count = RecordCount(true);
+                if (count >= 0)
+                {
+                    r.FieldingByPosition = new Dictionary<string, FieldingLine>(count);
+                    for (int i = 0; i < count; i++) r.FieldingByPosition.Add(Text(), Field());
+                }
+                count = RecordCount(true);
+                r.ClubSplits = count < 0 ? null : new Dictionary<int, ClubSeasonSplit>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    int key = Int();
+                    if (!Bool()) { r.ClubSplits.Add(key, null); continue; }
+                    var split = new ClubSeasonSplit { ClubId = Int(), BattingGames = Int(), PitchingGames = Int(), LastJerseyNumber = Int(),
+                        LastGameDate = DateTime.FromBinary(_r.ReadInt64()), Batting = Bat(), Pitching = Pitch() };
+                    r.ClubSplits.Add(key, split);
+                }
+                return r;
+            }
             private ManagerPlan Plan()
             {
                 if (!Bool()) return null;
@@ -354,6 +533,7 @@ namespace BaseballDynasty
         private const int CacheBytes = 16 * 1024 * 1024;
         private static readonly LinkedList<(HistoricalArchiveChunk Chunk, byte[] Data)> Cache = new();
         private static int _cachedBytes;
+        internal static void ClearCache() { Cache.Clear(); _cachedBytes = 0; }
         internal readonly string Key, Path, Folder;
         internal readonly int RawLength, CompressedLength;
         private DateTime _verifiedWriteUtc;
