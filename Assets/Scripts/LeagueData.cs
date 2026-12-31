@@ -549,9 +549,16 @@ namespace BaseballDynasty
         }
 
         private static float Clamp(float x, float min, float max) => Math.Max(min, Math.Min(max, x));
-        private static float GameForm(TeamGame team, PlayerData p, DateTime date)
+        private float MatchFormModifier(PlayerData p, DateTime date)
         {
-            if (!team.Form.TryGetValue(p, out var form)) team.Form[p] = form = PlayerForm.Modifier(p, date);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out var duel) && !duel.UseForm) return 0f;
+#endif
+            return PlayerForm.Modifier(p, date);
+        }
+        private float GameForm(TeamGame team, PlayerData p, DateTime date)
+        {
+            if (!team.Form.TryGetValue(p, out var form)) team.Form[p] = form = MatchFormModifier(p, date);
             return form;
         }
         private static float HitterValue(PlayerData p, bool readOnly = false) => p.Contact * 0.34f + p.Power * 0.33f + p.Discipline * 0.23f + p.Athleticism * 0.10f - p.TrainingFatigue * 0.08f - Math.Max(0f,p.TrainingFatigue-65f)*.15f + ClubhouseData.PerformanceModifier(p, readOnly) * .25f;
@@ -587,16 +594,21 @@ namespace BaseballDynasty
         }
         private float ObservedForm(PlayerData p, bool futures)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // The duel has no league season, and recorded outcomes must not
+            // change the selection criteria for subsequent experiments.
+            if (IsDevDuel) return 0f;
+#endif
             var r = (futures ? Futures.Current : Current).Record(p);
             if (r == null) return 0;
             return p.IsPitcher ? (r.Pitching.Outs >= 45 ? Clamp((4.35f - r.Pitching.ERA) * 1.5f, -5f, 5f) : 0f) :
                 (r.Batting.PA >= 50 ? Clamp((r.Batting.OPS - .71f) * 13f, -5f, 5f) : 0f);
         }
         private float PitchChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
-            => PitcherValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + PlayerForm.Modifier(p, date) * .45f +
+            => PitcherValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + MatchFormModifier(p, date) * .45f +
                 (plan.Youth > 0f && p.Age <= 25 ? 2.8f : 0f);
         private float HitChoice(PlayerData p, ManagerPlan plan, DateTime date, bool futures, bool readOnly = false)
-            => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + PlayerForm.Modifier(p, date) * .45f +
+            => HitterValue(p, readOnly) + ManagerTactics.EvaluationBias(plan, p, date.Year) + ObservedForm(p, futures) * plan.FormWeight + MatchFormModifier(p, date) * .45f +
                 (p.Power - 65f) * (plan.Power - 1f) * .34f + (p.Athleticism - 65f) * (plan.Steal - 1f) * .22f +
                 (plan.Youth > 0f && p.Age <= 25 ? 3f : 0f);
         private List<PlayerData> Available(LeagueClub club, bool pitchers, DateTime date, bool futures, bool allReserveBatters = false)
@@ -912,12 +924,16 @@ namespace BaseballDynasty
         }
 
         private void Simulate(BallGame game, int maxInnings)
+            => SimulateWithOverrides(game,maxInnings,null,null,null);
+
+        private void SimulateWithOverrides(BallGame game, int maxInnings, GameEnvironment environmentOverride,
+            ManagerPlan awayOverride, ManagerPlan homeOverride)
         {
-            game.Environment=ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures);
+            game.Environment=environmentOverride ?? ParkWeatherModel.Create(game.Home,Facilities,game.Date,game.IsFutures);
             float awayPrep = Facilities?.AnalyticsPreparation(game.Date, game.Away.Id) ?? 0f;
             float homePrep = Facilities?.AnalyticsPreparation(game.Date, game.Home.Id) ?? 0f;
-            var awayPlan = ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
-            var homePlan = ManagerTactics.ForClub(game.Home, _staff, game.IsFutures, homePrep);
+            var awayPlan = awayOverride ?? ManagerTactics.ForClub(game.Away, _staff, game.IsFutures, awayPrep);
+            var homePlan = homeOverride ?? ManagerTactics.ForClub(game.Home, _staff, game.IsFutures, homePrep);
             game.TacticalReport = new ManagerGameReport { Away = awayPlan, Home = homePlan };
             var awayStarter = StarterWithRank(game.Away, game.Date, game.IsFutures, awayPlan, out bool awayAce);
             var homeStarter = StarterWithRank(game.Home, game.Date, game.IsFutures, homePlan, out bool homeAce);
@@ -1028,6 +1044,9 @@ namespace BaseballDynasty
         private void PlayHalf(TeamGame offense, TeamGame defense, int inning, bool home, DateTime date, GameEnvironment environment, bool futures = false)
         {
             var random = futures ? _futuresRandom : _random;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out var duel)) random = duel.Random;
+#endif
             var bases = new Runner[3];
             bool top = !home;
             TryDefensiveReplacement(defense, inning, top, defense.Runs - offense.Runs);

@@ -629,6 +629,9 @@ namespace BaseballDynasty
             var benchmark = RuntimeUI.Button(_screen.transform, "DEV 장기 검증", _panel2, _white,
                 new Vector2(.19f, .04f), new Vector2(.38f, .09f), Vector2.zero, Vector2.zero, ShowDevLongRunSetup);
             benchmark.GetComponentInChildren<Text>().fontSize = 20;
+            var duel = RuntimeUI.Button(_screen.transform, "DEV 2구단 실험", _panel2, _white,
+                new Vector2(.62f, .04f), new Vector2(.81f, .09f), Vector2.zero, Vector2.zero, ShowDevDuelSetup);
+            duel.GetComponentInChildren<Text>().fontSize = 20;
 #endif
         }
 
