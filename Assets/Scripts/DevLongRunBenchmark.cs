@@ -78,7 +78,7 @@ namespace BaseballDynasty
         private StreamWriter _turns, _months, _years, _summary;
         private GameSession _simulation;
         private DevBalanceReport _balance;
-        private DevOwnerAutomation _ownerAutomation;
+        private OwnerAutoManagement _ownerAutomation;
         private DevBenchmarkYear _year;
         private DevBenchmarkTiming _month = new DevBenchmarkTiming();
         private DateTime _monthStart;
@@ -156,7 +156,7 @@ namespace BaseballDynasty
                 _balance = new DevBalanceReport(DirectoryName, _simulation, forfeitsOnly: !BalanceOnly);
                 if (AutoManageOwner)
                 {
-                    _ownerAutomation = new DevOwnerAutomation();
+                    _ownerAutomation = new OwnerAutoManagement();
                     _ownerAutomation.Operate(_simulation, Date, false);
                 }
                 _balance.SnapshotRoster(_simulation, Date);
@@ -411,145 +411,7 @@ namespace BaseballDynasty
         }
     }
 
-    // DEV-only policy for the owner club, intentionally exercising the same
-    // commands as the real owner rather than converting the club to a rival.
-    internal sealed class DevOwnerAutomation
-    {
-        private int _lastMonth;
-        private static string Role(PlayerData p) => p.PrimaryPosition == "CP" ? "RP" : p.PrimaryPosition;
-        private static IEnumerable<PlayerData> All(GameSession s) => RosterManagement.Players(s.Roster);
-        private static bool Available(GameSession s, PlayerData p, DateTime date) => RosterManagement.AvailableForRoster(p,date,s.Injuries);
-        private static float Payroll(GameSession s) => All(s).Where(p => p.ContractYears > 0).Sum(p => p.SalaryEok + p.FAAnnualOptionEok);
-        private static float Reserve(DateTime date) => 20f * LeagueEconomy.CostIndex(date.Year);
-        private static int Negotiation(GameSession s) => s.Owner.EffectiveNegotiation(s.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation ?? 50);
-        private static TradeClub Proxy(GameSession s, DateTime date)
-        {
-            var history = s.Finance.Reports.AsEnumerable().Reverse().Take(12).ToList();
-            float margin = history.Count == 0 ? 105f * LeagueEconomy.RevenueIndex(date.Year) :
-                history.Sum(m => m.TotalRevenueEok - m.TotalExpenseEok + m.PlayerPayrollExpenseEok) +
-                (12 - history.Count) * 8.75f * LeagueEconomy.RevenueIndex(date.Year);
-            var last = s.League.LastCompleted;
-            int rank = last == null ? 5 : last.FinalSeasonOrder().FindIndex(x => x.Club.Id == 0) + 1;
-            var proxy = new TradeClub { Name = s.ClubName, Roster = s.Roster, CashEok = s.Finance.CashEok,
-                Negotiation = Negotiation(s), Strategy = rank >= 8 ? "리빌딩" : rank <= 4 ? "우승 도전" : "균형 운영" };
-            var roles = new[] {"SP","RP","C","1B","2B","3B","SS","LF","CF","RF"};
-            proxy.PriorityPosition = roles.OrderBy(role =>
-            {
-                var scores = All(s).Where(p => Available(s,p,date) && Role(p) == role)
-                    .Select(p => RivalOperations.Estimate(p,proxy)).OrderByDescending(x => x).Take(role == "SP" ? 5 : role == "RP" ? 7 : 1).ToList();
-                int slots = role == "SP" ? 5 : role == "RP" ? 7 : 1;
-                return (scores.Sum() + 42f * (slots - scores.Count)) / slots;
-            }).First();
-            int year = ForeignPlayerMarket.ContractSeason(date);
-            proxy.PayrollBudgetEok = RivalOperations.PayrollTarget(proxy, margin,
-                history.Count == 0 ? 0f : history.Take(3).Average(x => x.NetIncomeEok), year, s.Finance.GetDomesticCapBand(year));
-            return proxy;
-        }
 
-        public void Operate(GameSession s, DateTime date, bool drafted)
-        {
-            if (DynastyEnding.IsComplete(s)) return;
-            if (drafted) MakeDraftRoom(s, date);
-            int month = date.Year * 12 + date.Month;
-            if (_lastMonth == month && !drafted) return;
-            _lastMonth = month;
-            if (date.Month <= 3 || date.Month == 12) s.RosterManagement.AutoRenewAll(date);
-            foreach (var staff in s.Staff.Members.Where(x => x.ContractYears <= 0).ToList())
-                if (s.Finance.CashEok > Reserve(date)) s.Staff.Renew(staff, StaffData.RenewalSalary(staff, date.Year), 2);
-            if (s.Finance.CashEok < Reserve(date) && s.Board.Current != null && s.Board.Current.RemainingSupportEok > 0f)
-                s.Board.RequestSupport(s, Math.Min(s.Board.Current.RemainingSupportEok, Reserve(date) - s.Finance.CashEok));
-            var proxy = Proxy(s,date);
-            if (FAMarket.IsOpen(date))
-            {
-                foreach (var p in All(s).Where(p => p.IsForeignPlayer && p.RenewalPendingSeason > 0).ToList())
-                {
-                    var q = s.RosterManagement.RenewalQuote(p, proxy.Negotiation);
-                    if (s.Finance.CashEok - q.CounterBonusEok >= Reserve(date) && Payroll(s) + q.CounterEok <= proxy.PayrollBudgetEok &&
-                        s.RosterManagement.Renew(p, q.CounterEok, q.CounterBonusEok, proxy.Negotiation, date) == null) continue;
-                    if (date.Month == 3) s.RosterManagement.DeclineForeignRenewal(p, date);
-                }
-                // Compete for value and positional upgrades; never guarantee a signing.
-                var market = s.FreeAgents.Candidates.Where(c => c.Player != null && !c.Player.Retired)
-                    .OrderByDescending(c => RivalOperations.Estimate(c.Player,proxy) - c.Asking.SalaryEok / LeagueEconomy.SalaryIndex(date.Year) * 1.8f +
-                        (c.Origin == null ? 7f : 0f) + (Role(c.Player) == proxy.PriorityPosition ? 8f : 0f)).Take(10).ToList();
-                int signed = 0;
-                foreach (var c in market)
-                {
-                    if (signed >= 2 || s.Finance.CashEok < Reserve(date)) break;
-                    if (RivalOperations.FAInterest(proxy,c,c.Asking.Years) <= 0f && c.Origin != null) continue;
-                    if (s.FreeAgents.DevOwnerBid(s,c,proxy.PayrollBudgetEok,proxy.Negotiation)) signed++;
-                }
-                for (int i = 0; i < 4; i++)
-                {
-                    var choice = s.ForeignMarket.Candidates
-                        .Where(c => s.ForeignMarket.CanSign(c,s.Roster,ForeignPlayerMarket.ContractSeason(date),
-                           s.ForeignMarket.GetNegotiatedTotalUsd(c,proxy.Negotiation),out _))
-                        .OrderByDescending(c => RivalOperations.Estimate(c.Player,proxy)).FirstOrDefault();
-                    if (choice == null) break;
-                    float cost = ForeignPlayerMarket.UsdToEok(s.ForeignMarket.GetNegotiatedTotalUsd(choice,proxy.Negotiation));
-                    if (s.Finance.CashEok - cost * .20f < Reserve(date) || Payroll(s) + cost * .80f > proxy.PayrollBudgetEok) break;
-                    if (PlayerRecruitment.SignForeign(s,choice,out _) != null) break;
-                }
-            }
-            if (date.Month <= 9)
-            {
-                for (int i = 0; i < 4; i++)
-                {
-                    var active = All(s).Where(p => Available(s,p,date)).ToList();
-                    int hitGap = Math.Max(0,25-active.Count(p=>!p.IsPitcher)), armGap = Math.Max(0,22-active.Count(p=>p.IsPitcher));
-                    if (RosterManagement.DomesticCount(s.Roster) >= 68 ||
-                        (hitGap == 0 && armGap == 0 && (date.Month > 7 || RosterManagement.DomesticCount(s.Roster) >= 57))) break;
-                    var choice = s.Tryouts.Candidates.Where(c => !c.Player.Retired && !c.Player.IsForeignPlayer && c.Player.DraftEntrySeason <= date.Year &&
-                        !MilitaryRules.IsServing(c.Player,date) && !PlayerLifeEvents.IsSuspended(c.Player,date) &&
-                        (s.Injuries == null || !s.Injuries.IsUnavailable(c.Player,date)) &&
-                        ((hitGap == 0 && armGap == 0) || (c.Player.IsPitcher ? armGap > 0 : hitGap > 0)))
-                        .Select(c => new { Candidate = c, Salary = s.Tryouts.GetNegotiatedSalary(c,proxy.Negotiation,date.Year) })
-                        .Where(x => s.Finance.CashEok - x.Salary * .2f >= Reserve(date) && Payroll(s) + x.Salary <= proxy.PayrollBudgetEok)
-                        .OrderByDescending(x => RivalOperations.Estimate(x.Candidate.Player,proxy) -
-                            x.Salary / LeagueEconomy.SalaryIndex(date.Year) * 4f + (x.Candidate.Player.IsPitcher ? armGap : hitGap)*3f).FirstOrDefault();
-                    if (choice == null || PlayerRecruitment.SignTryout(s,choice.Candidate,out _) != null) break;
-                }
-            }
-            if (date.Month == 6 || date.Month == 11) TryTrade(s, proxy, date);
-            s.RosterManagement.ReviewOwn(date);
-        }
-
-        private static void MakeDraftRoom(GameSession s, DateTime date)
-        {
-            int needed = Math.Min(8, s.Draft.History.Count(p=>p.IsOwn && p.Status==DraftPickStatus.Pending));
-            int excess = RosterManagement.DomesticCount(s.Roster) + needed - RosterManagement.DomesticLimit;
-            if (excess <= 0) return;
-            var proxy = Proxy(s,date);
-            foreach (var p in s.Roster.SecondTeam.Where(p=>!p.IsForeignPlayer && p.Age>=26 && p.ContractYears<=1 &&
-                p.DraftEntrySeason<=date.Year-2 && !MilitaryRules.IsServing(p,date) && !p.FACompensationReserved)
-                .OrderBy(p=>RivalOperations.Estimate(p,proxy)).ToList())
-            {
-                if (excess <= 0) break;
-                if (All(s).Count(x=>x!=p && x.IsPitcher==p.IsPitcher && Available(s,x,date)) < (p.IsPitcher?22:25)) continue;
-                if (s.Finance.CashEok - s.RosterManagement.ReleaseCost(p,date) < Reserve(date)) continue;
-                if (s.RosterManagement.Release(p,date)==null) excess--;
-            }
-        }
-        private static void TryTrade(GameSession s, TradeClub proxy, DateTime date)
-        {
-            if (!TradeMarket.IsOpen(date)) return;
-            foreach (var club in s.Trades.Clubs)
-            {
-                var incoming = RosterManagement.Players(club.Roster).Where(p=>!p.IsForeignPlayer && Role(p)==proxy.PriorityPosition &&
-                    Available(s,p,date)).OrderByDescending(p=>RivalOperations.Estimate(p,proxy)).Take(2).ToList();
-                var outgoing = s.Roster.SecondTeam.Where(p=>!p.IsForeignPlayer && Role(p)==club.PriorityPosition && Available(s,p,date) &&
-                    All(s).Count(x=>x!=p && x.IsPitcher==p.IsPitcher && Available(s,x,date)) >= (p.IsPitcher?22:25))
-                    .OrderByDescending(p=>RivalOperations.Estimate(p,club)).Take(2).ToList();
-                foreach (var p in outgoing)
-                foreach (var q in incoming)
-                {
-                    if (RivalOperations.Estimate(q,proxy) - RivalOperations.Estimate(p,proxy) < 3f ||
-                        Payroll(s)-p.SalaryEok-p.FAAnnualOptionEok+q.SalaryEok+q.FAAnnualOptionEok > proxy.PayrollBudgetEok) continue;
-                    if (s.Trades.Execute(date,club,s.Roster,new[]{p},new[]{q},proxy.Negotiation,s.Difficulty,s).Accepted) return;
-                }
-            }
-        }
-    }
 }
 #endif
 

@@ -1096,8 +1096,9 @@ namespace BaseballDynasty
             return null;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        internal bool DevOwnerBid(GameSession s, FACandidate c, float payrollLimit, int negotiation)
+        // The owner autopilot competes through the same validated negotiation
+        // commands and counteroffers as the manual FA market.
+        internal bool AutoOwnerBid(GameSession s, FACandidate c, float payrollLimit, int negotiation)
         {
             var date = s.Calendar.CurrentDate;
             if (!IsOpen(date) || !Candidates.Contains(c)) return false;
@@ -1120,7 +1121,6 @@ namespace BaseballDynasty
             }
             return false;
         }
-#endif
 
         private void Complete(DateTime date, string ownName, FACandidate c, TradeClub buyer, FAOffer offer,
             IReadOnlyCollection<PlayerData> protection)

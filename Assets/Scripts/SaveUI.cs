@@ -146,7 +146,8 @@ namespace BaseballDynasty
         // Never save while a quick turn is in progress or after a failed partial turn.
         private void FlushPendingOnApplicationExit()
         {
-            if (_session == null || (_progressBusy && !_normalReplayInProgress) || !HasPendingAutoSave) return;
+            if (_autoRunning) _cancelQuick = true;
+            if (_session == null || (_progressBusy && !_normalReplayInProgress && !_autoAtCheckpoint) || !HasPendingAutoSave) return;
             if (!TrySaveCurrent(0, out string error))
                 Debug.LogWarning("Pending autosave failed: " + error);
         }
@@ -158,6 +159,8 @@ namespace BaseballDynasty
             _recruitmentSave.Reset();
             _normalProgressSave.Reset();
             _normalReplayInProgress = false;
+            _autoRunning = _autoAtCheckpoint = false;
+            _cancelQuick = false;
             _recruitmentDateLabel = null;
             _newsFilter = _newsPage = _newsClubId = 0;
             ClearNewsFilters();

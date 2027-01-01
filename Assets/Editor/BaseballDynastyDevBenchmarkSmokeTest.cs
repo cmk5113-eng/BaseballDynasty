@@ -147,6 +147,35 @@ public static class BaseballDynastyDevBenchmarkSmokeTest
         }
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Full Auto Progress - 1 Season")]
+    public static void RunAutoProgress()
+    {
+        var s=new GameSession();
+        var auto=new OwnerAutoManagement();
+        var start=s.Calendar.CurrentDate;
+        var target=new DateTime(start.Year+1,1,1);
+        auto.Tick(s);
+        Check(s.Business.ActiveSponsors(start).Count()==3,"Autopilot signs ordinary sponsorships");
+        int turns=0;
+        try
+        {
+            while(s.Calendar.CurrentDate<target)
+            {
+                if(!Application.isBatchMode && EditorUtility.DisplayCancelableProgressBar("Full auto progress",
+                    s.Calendar.CurrentDate.ToString("yyyy-MM-dd"),(float)((s.Calendar.CurrentDate-start).TotalDays/365d)))
+                    throw new OperationCanceledException();
+                var from=s.Calendar.CurrentDate;
+                auto.AdvanceOne(s);
+                Check(s.Calendar.CurrentDate>from && !s.Draft.InProgress,"Auto advances without manual draft confirmation");
+                Check(++turns<=367,"Auto-progress turn safety");
+            }
+            Check(s.Draft.History.Any(p=>p.IsOwn),"Automatic owner draft choices recorded");
+            Check(s.Calendar.CurrentDate>=target,"Full season progressed without interaction");
+            Debug.Log("Full auto progress regression passed: "+turns+" turns.");
+        }
+        finally { EditorUtility.ClearProgressBar(); }
+    }
+
     private static void Check(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);

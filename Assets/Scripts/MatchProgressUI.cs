@@ -40,6 +40,7 @@ namespace BaseballDynasty
     public sealed partial class BaseballDynastyApp
     {
         private bool _progressBusy, _cancelQuick, _replayAuto, _normalReplayInProgress;
+        private bool _autoRunning, _autoAtCheckpoint;
         private float _nextRevealAt;
         private const float ReplayInterval = .8f;
 
@@ -58,8 +59,15 @@ namespace BaseballDynasty
                 ProgressButton(parent, "엔딩 다시보기", _session.ClubColor, .805f, .16f, .990f, .84f, () => ShowDynastyEnding(), 21);
                 return;
             }
-            ProgressButton(parent, "일반진행 ▶", _session.ClubColor, .805f, .16f, .903f, .84f, AdvanceSchedule, 21);
-            ProgressButton(parent, "빠른진행", _panel2, .910f, .16f, .990f, .84f, OpenQuickCalendar, 20);
+            void Mode(string label, Color color, float left, float right, Action action)
+            {
+                var button=ProgressButton(parent,label,color,left,.16f,right,.84f,action,19);
+                var text=button.GetComponentInChildren<Text>();
+                text.resizeTextForBestFit=true; text.resizeTextMinSize=12; text.resizeTextMaxSize=19;
+            }
+            Mode("일반진행",_session.ClubColor,.805f,.864f,AdvanceSchedule);
+            Mode("빠른진행",_panel2,.869f,.928f,OpenQuickCalendar);
+            Mode("자동진행",_panel2,.933f,.990f,OpenAutoProgress);
         }
 
         private void DrawAdvanceDate(Transform parent, float left, float right)
@@ -267,6 +275,123 @@ namespace BaseballDynasty
                 replay.Finish();
                 DrawMatchReplay(replay, next);
             });
+        }
+
+        private void OpenAutoProgress()
+        {
+            if (_session==null || _progressBusy || DynastyEnding.IsComplete(_session)) return;
+            ShowConfirmModal("완전 자동 진행",
+                "AI가 지명·계약·재계약·영입·트레이드·일반 구단 운영을 결정합니다. 직접 중단하거나 100년 엔딩까지 진행하며, 월마다 자동 저장합니다.",
+                "시작", () =>
+                {
+                    if (_session==null || _progressBusy || DynastyEnding.IsComplete(_session)) return;
+                    // Save the current state before delegating irreversible in-game decisions.
+                    if (!TrySaveCurrent(0,out string error))
+                    {
+                        ShowModal("자동 저장 실패",error+"\n자동 진행은 시작하지 않았습니다.","확인");
+                        return;
+                    }
+                    _progressBusy=true; _autoRunning=true; _autoAtCheckpoint=false; _cancelQuick=false;
+                    StartCoroutine(AutoAdvance());
+                });
+        }
+
+        private IEnumerator AutoAdvance()
+        {
+            var session=_session;
+            var start=session.Calendar.CurrentDate;
+            var target=DynastyEnding.EndDate;
+            var owner=new OwnerAutoManagement();
+            CloseModal();
+            _modalLayer.GetComponent<Image>().raycastTarget=true;
+            _modalLayer.GetComponent<Image>().color=_bg;
+            var dialog=RuntimeUI.Panel(_modalLayer.transform,"AutoProgress",_panel,
+                new Vector2(.25f,.22f),new Vector2(.75f,.78f),Vector2.zero,Vector2.zero);
+            var root=dialog.transform;
+            TradeLabel(root,"완전 자동 진행 중",35,_white,.06f,.80f,.94f,.96f,true);
+            var progress=RuntimeUI.Label(root,"",26,_white,TextAnchor.MiddleCenter,FontStyle.Normal,
+                new Vector2(.06f,.35f),new Vector2(.94f,.79f),Vector2.zero,Vector2.zero);
+            TradeLabel(root,"드래프트·계약·뉴스 대응 자동 처리 / 월간 자동 저장",19,_muted,.06f,.25f,.94f,.34f);
+            var stop=ProgressButton(root,"자동진행 중지",_session.ClubColor,.38f,.06f,.94f,.22f,()=>_cancelQuick=true);
+            int wins=0,losses=0,ties=0,months=0,turns=0;
+            DateTime saved=start;
+            Exception error=null;
+            string saveError=null;
+            void UpdateProgress()
+            {
+                progress.text=FormatDate(session.Calendar.CurrentDate)+"  /  "+FormatDate(target)+
+                    "\n"+(session.Calendar.CurrentDate-start).Days+"일 진행 · "+turns+"턴"+
+                    "\n1군 "+(wins+losses+ties)+"경기  "+wins+"승 "+losses+"패 "+ties+"무"+
+                    "\n보유 현금 "+FormatMoney(session.Finance.CashEok)+" · 최근 저장 "+saved.ToString("yyyy.MM.dd");
+            }
+            UpdateProgress();
+            // Nothing is in flight at a yielded boundary. A pause/quit can
+            // checkpoint safely and requests cancellation before the next turn.
+            _autoAtCheckpoint=true;
+            yield return null;
+            if (!_cancelQuick)
+            {
+                _autoAtCheckpoint=false;
+                try
+                {
+                    owner.Tick(session);
+                    _normalProgressSave.Queue(session,session.Calendar.CurrentDate,false);
+                }
+                catch(Exception ex) { error=ex; Debug.LogException(ex); }
+            }
+            var frameBudget=System.Diagnostics.Stopwatch.StartNew();
+            while(error==null && saveError==null && !_cancelQuick && ReferenceEquals(session,_session) &&
+                !DynastyEnding.IsComplete(session))
+            {
+                _autoAtCheckpoint=false;
+                var previous=session.Calendar.CurrentDate;
+                try
+                {
+                    var turn=owner.AdvanceOne(session);
+                    if(session.Calendar.CurrentDate<=previous)
+                        throw new InvalidOperationException("자동 진행 중 날짜가 이동하지 않았습니다.");
+                    turns++;
+                    var report=turn.LeagueReport;
+                    wins+=report.Wins+report.PostseasonWins;
+                    losses+=report.Losses+report.PostseasonLosses;
+                    ties+=report.Ties+report.PostseasonTies;
+                    months+=turn.SettledMonths;
+                    _normalProgressSave.Queue(session,session.Calendar.CurrentDate,false);
+                    var date=session.Calendar.CurrentDate;
+                    if(date.Year!=saved.Year || date.Month!=saved.Month)
+                    {
+                        if(TrySaveCurrent(0,out string issue)) saved=date;
+                        else saveError=issue??"자동 저장 실패";
+                    }
+                }
+                catch(Exception ex) { error=ex; Debug.LogException(ex); break; }
+                if(frameBudget.ElapsedMilliseconds>=12 && saveError==null)
+                {
+                    UpdateProgress();
+                    _autoAtCheckpoint=true;
+                    yield return null;
+                    frameBudget.Restart();
+                }
+            }
+            _autoAtCheckpoint=false; _autoRunning=false; _progressBusy=false;
+            stop.interactable=false;
+            if(error!=null)
+            {
+                // Do not checkpoint a possibly partially mutated turn.
+                _normalProgressSave.Reset();
+                ShowModal("자동진행 오류","처리 중 오류가 발생했습니다. 마지막 정상 저장을 다시 불러오세요.\n"+error.Message,"확인");
+                yield break;
+            }
+            string saveMessage="";
+            if(saveError!=null) saveMessage="\n\n자동 저장 실패: "+saveError+"\n수동 저장을 다시 시도하세요.";
+            else if(HasPendingAutoSave) saveMessage=AutoSaveReport();
+            else saveMessage="\n\n자동 저장 완료";
+            if(DynastyEnding.IsComplete(session)) { ShowDynastyEnding(saveMessage); yield break; }
+            ShowHome();
+            ShowModal("완전 자동 진행 결과",(saveError==null?"자동 진행을 중지했습니다.":"저장 오류로 자동 진행을 중지했습니다.")+
+                "\n\n"+FormatDate(start)+" → "+FormatDate(session.Calendar.CurrentDate)+
+                "\n1군 "+(wins+losses+ties)+"경기  "+wins+"승 "+losses+"패 "+ties+"무"+
+                "\n월간 정산 "+months+"개월 / 진행 "+turns+"턴"+saveMessage,"확인");
         }
 
         private void OpenQuickCalendar()
