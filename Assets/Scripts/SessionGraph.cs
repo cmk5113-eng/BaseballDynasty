@@ -51,6 +51,7 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 65 && type == typeof(GameSession) && field.Name == nameof(GameSession.OwnerCampaignId)) return false;
             if (version < 64 && type == typeof(GameSession) && (field.Name == nameof(GameSession.IronmanRunId) || field.Name == nameof(GameSession.IronmanRevision))) return false;
             if (version < 63 && type == typeof(WorldCupEntry) && field.Name == nameof(WorldCupEntry.OverseasPlayers)) return false;
             if (version < 62 && type == typeof(GameSession) && field.Name == nameof(GameSession.WorldCup)) return false;

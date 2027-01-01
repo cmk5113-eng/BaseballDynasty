@@ -159,6 +159,7 @@ namespace BaseballDynasty
         // Null for ordinary games and all pre-v64 saves. A dedicated run ID and
         // revision prevent stale in-process checkpoints from replacing the current one.
         public string IronmanRunId;
+        public string OwnerCampaignId = Guid.NewGuid().ToString("N");
         public int IronmanRevision;
         public bool IsIronman => !string.IsNullOrEmpty(IronmanRunId);
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
@@ -624,9 +625,11 @@ namespace BaseballDynasty
             RuntimeUI.Button(_screen.transform,"다이너스티 모드",new Color(.36f,.27f,.12f),_white,
                 new Vector2(.705f,.18f),new Vector2(.895f,.255f),Vector2.zero,Vector2.zero,ShowIronmanModeMenu);
             RuntimeUI.Button(_screen.transform, "게임 안내", _panel2, _white,
-                new Vector2(.34f, .095f), new Vector2(.495f, .165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
+                new Vector2(.105f, .095f), new Vector2(.335f, .165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
+            RuntimeUI.Button(_screen.transform, "구단주 명예의 전당", new Color(.36f,.27f,.12f), _white,
+                new Vector2(.35f,.095f),new Vector2(.65f,.165f),Vector2.zero,Vector2.zero,ShowOwnerHallOfFame);
             RuntimeUI.Button(_screen.transform, "게임 종료", _panel2, _white,
-                new Vector2(.505f, .095f), new Vector2(.66f, .165f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
+                new Vector2(.665f, .095f), new Vector2(.895f, .165f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
 
             RuntimeUI.Label(_screen.transform, GameVersion.Display, 20, new Color(0.40f, 0.45f, 0.54f),
                 TextAnchor.MiddleCenter, FontStyle.Normal,

@@ -67,6 +67,7 @@ public static class BaseballDynastyIntegrationSuite
             ("DEV two-club duel", BaseballDynastyDuelLabSmokeTest.Run),
             ("World Champions Cup", BaseballDynastyWorldCupSmokeTest.Run),
             ("50-year ironman", BaseballDynastyIronmanSmokeTest.Run),
+            ("Owner Hall of Fame", BaseballDynastyOwnerHallSmokeTest.Run),
         };
         if (longRun) tests.Add(("3-season long run", BaseballDynastyLongRunTest.RunForIntegration));
         var report = new StringBuilder("Baseball Dynasty " + GameVersion.Display + " integration suite\n");

@@ -23,7 +23,7 @@ namespace BaseballDynasty
 
         public sealed class Legacy
         {
-            public int Seasons, Championships, RegularFirsts, Wins, Losses, Ties, MvpAwards, JerseyHonors, HallOfFamers;
+            public int Seasons, Championships, RunnersUp, RegularFirsts, Wins, Losses, Ties, MvpAwards, JerseyHonors, HallOfFamers;
             public int WorldCupTitles;
             public long Attendance;
             public double NetIncomeEok;
@@ -41,6 +41,7 @@ namespace BaseballDynasty
             {
                 if (season.Complete) result.Seasons++;
                 if (season.Postseason?.Champion?.Id == 0) result.Championships++;
+                if (season.Postseason?.RunnerUp?.Id == 0) result.RunnersUp++;
                 if (season.Complete && season.Ranked().FirstOrDefault()?.Club.Id == 0) result.RegularFirsts++;
                 var own = season.Standings.FirstOrDefault(x => x.Club.Id == 0);
                 if (own != null) { result.Wins += own.Wins; result.Losses += own.Losses; result.Ties += own.Ties; }

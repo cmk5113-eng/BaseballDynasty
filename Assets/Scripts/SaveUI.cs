@@ -159,6 +159,9 @@ namespace BaseballDynasty
         private void ResetSessionNavigation()
         {
             ClearIronmanIssue();
+            _ownerHallFinalCheckpoint = false;
+            _ownerHallEndingSummary = null;
+            _ownerHallArchiveNotice = "";
             _recruitmentSave.Reset();
             _normalProgressSave.Reset();
             _normalReplayInProgress = false;
@@ -235,6 +238,7 @@ namespace BaseballDynasty
                     _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
                     RefreshRecruitmentSaveStatus();
                 }
+                if (success && DynastyEnding.IsComplete(_session)) RegisterCompletedOwnerCareer();
                 return success;
             }
             catch (Exception ex) { error = ex.Message; if(ironman){_ironmanSaveIssue=error;_ironmanRecoveryShown=false;} Debug.LogException(ex); return false; }
@@ -357,7 +361,7 @@ namespace BaseballDynasty
             _session = loaded;
             ResetSessionNavigation();
             if ((slot == 0||slot==GameSaveStore.IronmanSlot) && !backup) _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
-            if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(); return; }
+            if (DynastyEnding.IsComplete(_session)) { RegisterCompletedOwnerCareer(); ShowDynastyEnding(); return; }
             if (_session.Draft.InProgress) ShowDraftMarket();
             else ShowHome();
             ShowModal("불러오기 완료", _session.ClubName + " / " + FormatDate(_session.Calendar.CurrentDate) +
