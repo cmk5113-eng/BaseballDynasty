@@ -1288,12 +1288,12 @@ namespace BaseballDynasty
                 "확인");
         }
 
-        private void SignTryoutCandidate(TryoutCandidate candidate, Action<string> onFailure = null)
+        private void SignTryoutCandidate(TryoutCandidate candidate, Action<string> onFailure = null, Action refreshAfterContract = null)
         {
             string error = PlayerRecruitment.SignTryout(_session, candidate, out var contract);
             if (error != null) { if(onFailure!=null)onFailure(error);else ShowModal("계약 불가", error, "확인"); return; }
             string saved = QueueRecruitmentAutoSave();
-            RefreshPagePreservingScroll(ShowTryoutMarket);
+            RefreshPagePreservingScroll(refreshAfterContract ?? (Action)ShowTryoutMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
                 ShowModal("트라이아웃 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +
                     "\n연봉: " + FormatMoney(contract.SalaryEok) + "\n계약금: " + FormatMoney(contract.SigningBonusEok) + saved, "확인");
@@ -1495,12 +1495,12 @@ namespace BaseballDynasty
             UpdateOptions();
         }
 
-        private void SignForeignCandidate(ForeignPlayerCandidate candidate, Action<string> onFailure = null)
+        private void SignForeignCandidate(ForeignPlayerCandidate candidate, Action<string> onFailure = null, Action refreshAfterContract = null)
         {
             string error = PlayerRecruitment.SignForeign(_session, candidate, out var contract);
             if (error != null) { if(onFailure!=null)onFailure(error);else ShowModal("계약 불가", error, "확인"); return; }
             string saved = QueueRecruitmentAutoSave();
-            RefreshPagePreservingScroll(ShowForeignPlayerMarket);
+            RefreshPagePreservingScroll(refreshAfterContract ?? (Action)ShowForeignPlayerMarket);
             if (!TryShowJoiningCeremony(new[] { candidate.Player }, saved))
                 ShowModal("외국인 선수 계약 완료", candidate.Player.Name + "과 1년 계약했습니다." +
                     "\n구분: " + candidate.QuotaLabel + "\n총액: " + FormatUsd(contract.TotalUsd) +

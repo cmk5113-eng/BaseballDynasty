@@ -11,6 +11,7 @@ namespace BaseballDynasty
     {
         private int _faFilter;
         private FACandidate _faCandidate;
+        private Action _faRefreshAfterContract;
         private FAOffer _faDraft;
         private readonly List<PlayerData> _faProtected = new();
         private InputField _faYears, _faSalary, _faBonus, _faOption;
@@ -109,8 +110,9 @@ namespace BaseballDynasty
         private static string FAExpiry(FACandidate c, FAMarket market) =>
             (c.PreviousContractEnd == DateTime.MinValue ? new DateTime(market.WindowYear - 1, 12, 1) : c.PreviousContractEnd).ToString("yyyy-MM-dd");
 
-        private void BeginFANegotiation(FACandidate c)
+        private void BeginFANegotiation(FACandidate c, Action refreshAfterContract = null)
         {
+            _faRefreshAfterContract = refreshAfterContract;
             _faCandidate = c;
             _faDraft = new FAOffer { Years = c.Asking.Years, SalaryEok = c.Asking.SalaryEok, BonusEok = c.Asking.BonusEok, OptionEok = c.Asking.OptionEok, Terms = ContractRules.Clone(c.Asking.Terms) ?? new ContractTerms() };
             _faProtected.Clear();
@@ -323,7 +325,8 @@ namespace BaseballDynasty
                     string playerName = _faCandidate.Player.Name;
                     _session.RosterManagement.ReviewOwn(_session.Calendar.CurrentDate);
                     string saved=QueueRecruitmentAutoSave();
-                    RefreshPagePreservingScroll(ShowFAMarket);
+                    RefreshPagePreservingScroll(_faRefreshAfterContract ?? (Action)ShowFAMarket);
+                    _faRefreshAfterContract=null;
                     if (!newSigning || !TryShowJoiningCeremony(new[] { joining }, saved))
                         ShowModal("FA 계약 완료", playerName + "의 계약과 선수단 이동, 계약금 및 보상금이 반영되었습니다." + saved, "확인");
                 });

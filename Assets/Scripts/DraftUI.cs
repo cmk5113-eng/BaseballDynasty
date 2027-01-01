@@ -353,7 +353,7 @@ namespace BaseballDynasty
                 Vector2.zero,Vector2.zero,()=>ShowDraftHistory(true));
         }
 
-        private void ShowDraftContract(DraftPick pick)
+        private void ShowDraftContract(DraftPick pick, Action refreshAfterContract = null)
         {
             CloseModal();
             var draft = _session.Draft;
@@ -366,7 +366,7 @@ namespace BaseballDynasty
                 DraftBonus(pick.AskingBonusEok) + " / 신인 연봉 " + DraftBonus(LeagueEconomy.MinimumDomesticSalary(pick.ClassYear)) +
                 "\n교섭권 기한: " + FormatDate(pick.RightsDeadline), 23, _muted, 0.05f, 0.62f, 0.72f, 0.85f);
             RuntimeUI.Button(dialog.transform,"선수 자료",_panel2,_white,new Vector2(.74f,.78f),new Vector2(.95f,.85f),
-                Vector2.zero,Vector2.zero,()=>ShowDraftProspect(pick.Prospect,()=>ShowDraftContract(pick),false));
+                Vector2.zero,Vector2.zero,()=>ShowDraftProspect(pick.Prospect,()=>ShowDraftContract(pick,refreshAfterContract),false));
             TradeLabel(dialog.transform, "제안 계약금 (억 원)", 21, _white, 0.05f, 0.53f, 0.95f, 0.61f, true);
             var input = RuntimeUI.Input(dialog.transform, "계약금", new Vector2(0.05f, 0.40f), new Vector2(0.50f, 0.52f), Vector2.zero, Vector2.zero);
             input.text = pick.AskingBonusEok.ToString("0.00", CultureInfo.InvariantCulture);
@@ -387,9 +387,9 @@ namespace BaseballDynasty
                         " 및 연봉 " + DraftBonus(LeagueEconomy.MinimumDomesticSalary(pick.ClassYear)) + "으로 계약하시겠습니까?", "확정", () =>
                         {
                             string result = draft.SignOwn(pick, bonus, DraftNegotiation, _session.Calendar.CurrentDate);
-                            if (result != null) { ShowDraftContract(pick); return; }
+                            if (result != null) { ShowDraftContract(pick,refreshAfterContract); return; }
                             string saved = QueueRecruitmentAutoSave();
-                            ShowDraftMarket();
+                            if(refreshAfterContract!=null)RefreshPagePreservingScroll(refreshAfterContract);else ShowDraftMarket();
                             if (!TryShowJoiningCeremony(new[] { pick.Prospect.Player }, saved))
                                 ShowModal("신인 계약 완료", pick.Prospect.Player.Name + " 선수가 2군에 합류했습니다.\n계약금: " + DraftBonus(bonus) + saved, "확인");
                         });
@@ -397,9 +397,9 @@ namespace BaseballDynasty
             RuntimeUI.Button(dialog.transform, "교섭권 포기", _panel2, _white,
                 new Vector2(0.40f, 0.04f), new Vector2(0.67f, 0.13f), Vector2.zero, Vector2.zero, () =>
                 ShowConfirmModal("교섭권 포기", "이 선수의 계약교섭권을 포기하시겠습니까? 되돌릴 수 없습니다.", "포기",
-                    () => { draft.DeclineOwn(pick); AutoSaveAfterDraft(); ShowDraftHistory(true); }));
+                    () => { draft.DeclineOwn(pick); AutoSaveAfterDraft(); if(refreshAfterContract!=null)RefreshPagePreservingScroll(refreshAfterContract);else ShowDraftHistory(true); }));
             RuntimeUI.Button(dialog.transform, "목록", _panel2, _white,
-                new Vector2(0.72f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => ShowDraftHistory(true));
+                new Vector2(0.72f, 0.04f), new Vector2(0.95f, 0.13f), Vector2.zero, Vector2.zero, () => { if(refreshAfterContract!=null)CloseModal();else ShowDraftHistory(true); });
         }
     }
 }

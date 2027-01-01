@@ -127,7 +127,7 @@ namespace BaseballDynasty
                 ? new[] { 0f,.13f,.27f,.32f,.38f,.50f,.62f,.68f,.76f,.86f,1f }
                 : new[] { 0f,.14f,.30f,.36f,.43f,.58f,.73f,.81f,.89f,1f };
             string[] headers = retiredOnly ? new[] { "선수","마지막 소속","은퇴 나이","POS","은퇴일","커리어" } : watchlist
-                ? new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어","트레이드" }
+                ? new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어","행동" }
                 : new[] { "선수","소속","나이","POS","종합","잠재","관찰","신뢰도","커리어" };
             if(_scoutingMarket==2){headers[5]="잠재 비공개";headers[8]="자료";}
             var content = CareerTable(dialog.transform, headers,
@@ -174,7 +174,19 @@ namespace BaseballDynasty
                 });
                 if (watchlist)
                 {
-                    if(!p.Retired&&target.Market==1&&prospect==null&&target.Overseas==null)ScoutRowAction(row.transform, "트레이드 요청", bounds[9], bounds[10], () => OpenWatchedTrade(p));
+                    var action = ScoutingData.WatchAction(s,target);
+                    string label = action switch
+                    {
+                        WatchedPlayerAction.TryoutContract => "즉시 계약",
+                        WatchedPlayerAction.ForeignContract => "즉시 계약",
+                        WatchedPlayerAction.FANegotiation => FAMarket.IsOpen(date) ? "FA 협상" : "FA 열람",
+                        WatchedPlayerAction.Renewal => "재계약",
+                        WatchedPlayerAction.DraftContract => "입단 계약",
+                        WatchedPlayerAction.Trade => "트레이드 요청",
+                        _ => null
+                    };
+                    if(label!=null) ScoutRowAction(row.transform,label,bounds[9],bounds[10],
+                        ()=>OpenWatchedAction(p,action), action==WatchedPlayerAction.TryoutContract||action==WatchedPlayerAction.ForeignContract ? s.ClubColor : (Color?)null);
                     else TradeLabel(row.transform,"-",18,_muted,bounds[9]+.01f,0,bounds[10]-.01f,1);
                 }
             }
@@ -184,12 +196,69 @@ namespace BaseballDynasty
             var next = RuntimeUI.Button(dialog.transform, "다음", _panel2, _white, new Vector2(.19f, .025f), new Vector2(.335f, .09f), Vector2.zero, Vector2.zero,
                 () => { _scoutingPage++; ShowScoutingCenter(); });
             prev.interactable = _scoutingPage > 0; next.interactable = _scoutingPage + 1 < pages;
-            TradeLabel(dialog.transform, retiredOnly ? "선수 이름: 프로필 · 커리어: 연도별 기록" : watchlist ? "관심 선수 프로필 · 상대 구단만 트레이드 가능" : "선수 프로필에서 관찰 · 관심 등록 · 성적 확인", 19, _muted, .35f, .025f, .77f, .09f);
+            TradeLabel(dialog.transform, retiredOnly ? "선수 이름: 프로필 · 커리어: 연도별 기록" : watchlist ? "미계약 후보 즉시 계약 · FA·재계약 협상 · 트레이드" : "선수 프로필에서 관찰 · 관심 등록 · 성적 확인", 19, _muted, .35f, .025f, .77f, .09f);
             RuntimeUI.Button(dialog.transform, "홈", _panel2, _white, new Vector2(.79f, .025f), new Vector2(.965f, .09f), Vector2.zero, Vector2.zero, ShowHome);
         }
-        private void ScoutRowAction(Transform parent, string title, float left, float right, Action action)
+        private void OpenWatchedAction(PlayerData player, WatchedPlayerAction expected)
         {
-            var button = RuntimeUI.Button(parent, title, _panel2, _white,
+            var s = _session;
+            var fresh = s.Scouting.Targets(s,6).FirstOrDefault(t=>t.Player==player);
+            var action = ScoutingData.WatchAction(s,fresh);
+            if (action != expected || action == WatchedPlayerAction.None)
+            {
+                RefreshPagePreservingScroll(ShowScoutingCenter);
+                ShowModal("계약 상태 변경","현재 선수의 계약 상태가 변경되었습니다. 관심 선수 목록을 확인하세요.","확인");
+                return;
+            }
+            Action refresh = ShowScoutingCenter;
+            int negotiation = s.Owner.EffectiveNegotiation(s.Staff.GetByRole(StaffRole.GeneralManager)?.Negotiation??50);
+            switch(action)
+            {
+                case WatchedPlayerAction.TryoutContract:
+                {
+                    var candidate=s.Tryouts.Candidates.First(c=>c.Player==player);
+                    if(RosterManagement.DomesticCount(s.Roster)>=RosterManagement.DomesticLimit)
+                    { ShowModal("계약 불가","국내 선수 정원 68명에 도달했습니다.","확인");return; }
+                    float salary=s.Tryouts.GetNegotiatedSalary(candidate,negotiation,s.Calendar.CurrentDate.Year);
+                    ShowConfirmModal("즉시 계약",player.Name+" · 1년 계약\n연봉 "+ExactEok(salary)+" / 계약금 "+ExactEok(salary*.20f)+
+                        "\n계약금 즉시 지출 · 계약 후 2군 합류","계약",()=>SignTryoutCandidate(candidate,refreshAfterContract:refresh));
+                    break;
+                }
+                case WatchedPlayerAction.ForeignContract:
+                {
+                    var candidate=s.ForeignMarket.Candidates.First(c=>c.Player==player);
+                    int total=s.ForeignMarket.GetNegotiatedTotalUsd(candidate,negotiation);
+                    int season=ForeignPlayerMarket.ContractSeason(s.Calendar.CurrentDate);
+                    if(!s.ForeignMarket.CanSign(candidate,s.Roster,season,total,out string reason))
+                    { ShowModal("계약 불가",reason,"확인");return; }
+                    int bonus=(int)Math.Round(total*.20);
+                    ShowConfirmModal("즉시 계약",player.Name+" · "+candidate.QuotaLabel+" · "+season+"년 1년 계약\n총액 "+FormatUsd(total)+
+                        "\n연봉 "+ExactEok(ForeignPlayerMarket.UsdToEok(total-bonus))+" / 계약금 "+ExactEok(ForeignPlayerMarket.UsdToEok(bonus)),
+                        "계약",()=>SignForeignCandidate(candidate,refreshAfterContract:refresh));
+                    break;
+                }
+                case WatchedPlayerAction.FANegotiation:
+                    s.FreeAgents.RefreshMarketQuotes(s.Calendar.CurrentDate,s.League);
+                    var fa=s.FreeAgents.Candidates.FirstOrDefault(c=>c.Player==player);
+                    if(fa!=null)BeginFANegotiation(fa,refresh);
+                    else {RefreshPagePreservingScroll(refresh);ShowModal("계약 불가","현재 FA 시장에 없는 선수입니다.","확인");}
+                    break;
+                case WatchedPlayerAction.Renewal:
+                    ShowPlayerRenewal(player,returnToList:CloseModal,refreshAfterContract:refresh);
+                    break;
+                case WatchedPlayerAction.DraftContract:
+                    var pick=ScoutingData.OwnPendingPick(s,player);
+                    if(pick!=null)ShowDraftContract(pick,refresh);
+                    break;
+                case WatchedPlayerAction.Trade:
+                    OpenWatchedTrade(player);
+                    break;
+            }
+        }
+
+        private void ScoutRowAction(Transform parent, string title, float left, float right, Action action, Color? background = null)
+        {
+            var button = RuntimeUI.Button(parent, title, background ?? _panel2, _white,
                 new Vector2(left+.004f,.08f), new Vector2(right-.006f,.92f), Vector2.zero, Vector2.zero, action);
             var text = button.GetComponentInChildren<UnityEngine.UI.Text>();
             text.fontSize = 20; text.resizeTextForBestFit = true; text.resizeTextMinSize = 12; text.resizeTextMaxSize = 20;

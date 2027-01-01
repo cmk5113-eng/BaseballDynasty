@@ -72,6 +72,7 @@ public static class BaseballDynastyScoutingSmokeTest
         Check(RecentPlayerGames.Find(s.League, p, game.Date, 2).Count == 0, "futures scope");
         Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
         RunUnifiedProfileScouting();
+        RunWatchedRecruitment();
         RunForeignTargetedRefresh();
         RunRetiredPlayerSearch();
         Debug.Log("Baseball Dynasty scouting, retired search and recent games smoke test passed.");
@@ -117,6 +118,53 @@ public static class BaseballDynastyScoutingSmokeTest
             restored.Scouting.ObservationDepth(restored,loadedForeign.Player)==foreignDepth+1,"favorites and observation persist with shared identity");
         Check(data.ToggleWatch(own)&&!data.IsWatched(own),"own player can be unfavorited");
         Debug.Log("Unified profile scouting passed.");
+    }
+
+    [MenuItem("Baseball Dynasty/Tests/Watched Player Recruitment")]
+    public static void RunWatchedRecruitment()
+    {
+        var s=new GameSession();
+        var data=s.Scouting;
+        s.Finance.CashEok=100f;
+        WatchedPlayerAction ActionFor(PlayerData p)=>ScoutingData.WatchAction(s,data.Targets(s,6).FirstOrDefault(t=>t.Player==p));
+        var own=s.Roster.FirstTeam[0];
+        var rival=s.League.Clubs[1].Roster.FirstTeam.First(p=>p.ContractYears>0);
+        Check(data.ToggleWatch(own)&&data.ToggleWatch(rival),"watch registered players");
+        Check(ActionFor(own)==WatchedPlayerAction.None&&ActionFor(rival)==WatchedPlayerAction.Trade,"signed players cannot sign again");
+        own.RenewalPendingSeason=s.Calendar.CurrentDate.Year;
+        Check(ActionFor(own)==WatchedPlayerAction.Renewal,"own unsigned player uses renewal");
+        own.RenewalPendingSeason=0;
+        rival.ContractYears=0;
+        Check(ActionFor(rival)==WatchedPlayerAction.None,"unsigned rival with club rights is not a free agent");
+
+        var released=s.Roster.SecondTeam.First(p=>s.RosterManagement.CanRelease(p,s.Calendar.CurrentDate)==null);
+        Check(s.RosterManagement.Release(released,s.Calendar.CurrentDate)==null,"release fixture");
+        var candidate=s.Tryouts.Candidates.Single(c=>c.Player==released);
+        Check(data.ToggleWatch(released)&&ActionFor(released)==WatchedPlayerAction.TryoutContract,"released player can be signed directly");
+        Check(PlayerRecruitment.SignTryout(s,candidate,out var contract)==null&&contract!=null&&
+            data.IsWatched(released)&&ActionFor(released)==WatchedPlayerAction.None,"signed player stays watched with no signing action");
+        float cash=s.Finance.CashEok;
+        Check(PlayerRecruitment.SignTryout(s,candidate,out _)!=null&&Math.Abs(s.Finance.CashEok-cash)<.001f,"no duplicate signing charge");
+
+        var foreign=s.ForeignMarket.Candidates.First(c=>s.ForeignMarket.CanSign(c,s.Roster,out _));
+        Check(data.ToggleWatch(foreign.Player)&&ActionFor(foreign.Player)==WatchedPlayerAction.ForeignContract,"foreign candidate uses foreign contract");
+        Check(PlayerRecruitment.SignForeign(s,foreign,out _) == null && data.IsWatched(foreign.Player) &&
+            ActionFor(foreign.Player)==WatchedPlayerAction.None,"foreign signing updates action and retains favorite");
+        var expired=s.Tryouts.Candidates.First();
+        Check(data.ToggleWatch(expired.Player)&&ActionFor(expired.Player)==WatchedPlayerAction.TryoutContract,"active tryout");
+        s.Tryouts.Remove(expired);
+        Check(ActionFor(expired.Player)==WatchedPlayerAction.None,"departed candidate cannot sign");
+        s.FreeAgents.Candidates.Add(new FACandidate{Player=expired.Player,Grade="C",Asking=new FAOffer{Years=1,SalaryEok=1f}});
+        Check(ActionFor(expired.Player)==WatchedPlayerAction.FANegotiation,"FA never uses immediate signing");
+
+        var prospect=s.Draft.Prospects.First();
+        Check(data.ToggleWatch(prospect.Player)&&ActionFor(prospect.Player)==WatchedPlayerAction.None,"undrafted prospect has no direct signing rights");
+        var pick=new DraftPick{ClassYear=s.Draft.ClassYear,Prospect=prospect,Status=DraftPickStatus.Pending};
+        s.Draft.History.Add(pick);
+        Check(ActionFor(prospect.Player)==WatchedPlayerAction.DraftContract,"own drafted unsigned player uses contract negotiation");
+        pick.Club=s.Trades.Clubs[0];
+        Check(ActionFor(prospect.Player)==WatchedPlayerAction.None,"cannot bypass another club's draft rights");
+        Debug.Log("Watched player recruitment routing passed.");
     }
 
     [MenuItem("Baseball Dynasty/Tests/Foreign Targeted Refresh")]

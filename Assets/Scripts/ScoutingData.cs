@@ -4,6 +4,8 @@ using System.Linq;
 
 namespace BaseballDynasty
 {
+    public enum WatchedPlayerAction { None, Trade, TryoutContract, ForeignContract, FANegotiation, Renewal, DraftContract }
+
     public sealed class ScoutTarget
     {
         public PlayerData Player;
@@ -120,6 +122,43 @@ namespace BaseballDynasty
             return Watchlist.Where(p => p != null).Select(p => matches.TryGetValue(p, out var target) ? target :
                 new ScoutTarget { Player = p, Source = p.Retired ? "은퇴" : "시장 이탈 / 보관", Market = p.Retired ? RetiredMarket : -1 });
         }
+        // Resolve the action from the authoritative market/registration, not
+        // ContractYears alone: a rival's unsigned reserved player is not a free agent.
+        public static WatchedPlayerAction WatchAction(GameSession s, ScoutTarget target)
+        {
+            var p = target?.Player;
+            if (p == null || p.Retired || target.Overseas != null || target.Market == OverseasMarket)
+                return WatchedPlayerAction.None;
+            switch (target.Market)
+            {
+                case 0:
+                    return p.RenewalPendingSeason > 0 ? WatchedPlayerAction.Renewal : WatchedPlayerAction.None;
+                case 1:
+                    return p.ContractYears > 0 ? WatchedPlayerAction.Trade : WatchedPlayerAction.None;
+                case 2:
+                    return OwnPendingPick(s,p) != null ? WatchedPlayerAction.DraftContract : WatchedPlayerAction.None;
+                case 3:
+                    return s.FreeAgents.Candidates.Any(c=>c.Player==p) ? WatchedPlayerAction.FANegotiation : WatchedPlayerAction.None;
+                case 4:
+                    return s.ForeignMarket.Candidates.Any(c=>c.Player==p) ? WatchedPlayerAction.ForeignContract : WatchedPlayerAction.None;
+                case 5:
+                    return s.Tryouts.Candidates.Any(c=>c.Player==p) ? WatchedPlayerAction.TryoutContract : WatchedPlayerAction.None;
+                default: return WatchedPlayerAction.None;
+            }
+        }
+
+        public static DraftPick OwnPendingPick(GameSession s,PlayerData p)
+        {
+            for(int i=s.Draft.History.Count-1;i>=0;i--)
+            {
+                var pick=s.Draft.History[i];
+                if(pick.ClassYear<s.Draft.ClassYear-1)break;
+                if(pick.IsOwn && pick.Status==DraftPickStatus.Pending && pick.Prospect?.Player==p &&
+                    s.Calendar.CurrentDate.Date<=pick.RightsDeadline.Date)return pick;
+            }
+            return null;
+        }
+
         // The market candidate keeps its original observation progress and pricing.
         // Old unified reports also count toward the two-observation cap, so a save
         // made before the profile integration never charges for already-known info.
