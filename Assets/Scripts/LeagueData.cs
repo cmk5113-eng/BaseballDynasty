@@ -901,7 +901,7 @@ namespace BaseballDynasty
                 var candidate = defense.Bench.Where(p => CanCover(p, line.Position) && HitterValue(p) >= HitterValue(line.Player) - 13f)
                     .OrderByDescending(p => DefenseFit(p)).FirstOrDefault();
                 if (candidate == null || DefenseFit(candidate) - DefenseFit(line.Player) < 8f) continue;
-                float DefenseFit(PlayerData p) => PlateAppearanceModel.IndividualFieldingFit(FieldFit(p, line.Position), p.Athleticism) + PlayerSkillRules.FieldingBonus(p, line.Position) +
+                float DefenseFit(PlayerData p) => PlateAppearanceModel.IndividualFieldingFit(FieldFit(p, line.Position), DefensiveAthleticism(p)) + PlayerSkillRules.FieldingBonus(p, line.Position) +
                     35f * (PlayerSkillRules.LaserAdvance(p, line.Position) + PlayerSkillRules.LaserSteal(p, line.Position) +
                         PlayerSkillRules.LaserDoublePlay(p, line.Position));
                 ReplaceBatter(defense, i, candidate, "대수비", inning, top, 0, lead);
@@ -961,23 +961,36 @@ namespace BaseballDynasty
             if (home.Club.Id == 0) home.MatchPreparation = matchSupport;
             // Capture pre-game context once (not per plate appearance). Unplayed standings
             // cannot manufacture a higher-ranked opponent on opening day.
-            bool TeamHas(TeamGame team, PlayerSpecialSkill skill) =>
-                team.Arms.Any(p => PlayerSkillRules.Has(p, skill)) ||
-                team.Bench.Any(p => PlayerSkillRules.Has(p, skill)) ||
-                team.Order.Any(b => PlayerSkillRules.Has(b.Player, skill));
-            if (TeamHas(away, PlayerSpecialSkill.GiantKiller) || TeamHas(home, PlayerSpecialSkill.GiantKiller))
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Virtual clubs have no SeasonData/RivalryData. Supply explicit context only
+            // for the isolated experiment, instead of reading live league standings.
+            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out var devContext))
             {
-                var ranked = (game.IsFutures ? Futures.Current : Current).Ranked();
-                int a = ranked.FindIndex(x => x.Club.Id == away.Club.Id);
-                int h = ranked.FindIndex(x => x.Club.Id == home.Club.Id);
-                if (a >= 0 && h >= 0 && ranked[a].Games > 0 && ranked[h].Games > 0)
-                {
-                    away.HigherRankOpponent = h < a;
-                    home.HigherRankOpponent = a < h;
-                }
+                away.HigherRankOpponent = devContext.HigherRankOpponentForClub == away.Club.Id;
+                home.HigherRankOpponent = devContext.HigherRankOpponentForClub == home.Club.Id;
+                away.RivalryMatch = home.RivalryMatch = devContext.Rivalry;
             }
-            if (TeamHas(away, PlayerSpecialSkill.RivalrySpirit) || TeamHas(home, PlayerSpecialSkill.RivalrySpirit))
-                away.RivalryMatch = home.RivalryMatch = RivalryData.Summary(this, away.Club.Id, home.Club.Id, game.Date).Intensity >= 45;
+            else
+#endif
+            {
+                bool TeamHas(TeamGame team, PlayerSpecialSkill skill) =>
+                    team.Arms.Any(p => PlayerSkillRules.Has(p, skill)) ||
+                    team.Bench.Any(p => PlayerSkillRules.Has(p, skill)) ||
+                    team.Order.Any(b => PlayerSkillRules.Has(b.Player, skill));
+                if (TeamHas(away, PlayerSpecialSkill.GiantKiller) || TeamHas(home, PlayerSpecialSkill.GiantKiller))
+                {
+                    var ranked = (game.IsFutures ? Futures.Current : Current).Ranked();
+                    int a = ranked.FindIndex(x => x.Club.Id == away.Club.Id);
+                    int h = ranked.FindIndex(x => x.Club.Id == home.Club.Id);
+                    if (a >= 0 && h >= 0 && ranked[a].Games > 0 && ranked[h].Games > 0)
+                    {
+                        away.HigherRankOpponent = h < a;
+                        home.HigherRankOpponent = a < h;
+                    }
+                }
+                if (TeamHas(away, PlayerSpecialSkill.RivalrySpirit) || TeamHas(home, PlayerSpecialSkill.RivalrySpirit))
+                    away.RivalryMatch = home.RivalryMatch = RivalryData.Summary(this, away.Club.Id, home.Club.Id, game.Date).Intensity >= 45;
+            }
             for (int inning = 1; inning <= maxInnings; inning++)
             {
                 int a = away.Runs; PlayHalf(away, home, inning, false, game.Date, game.Environment, game.IsFutures); game.AwayInnings.Add(away.Runs - a);
@@ -1024,10 +1037,18 @@ namespace BaseballDynasty
             return fielders[fielders.Length - 1];
         }
 
+        private int DefensiveAthleticism(PlayerData p)
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out var duel) && duel.FixDefensiveAthleticism)
+                return 70;
+#endif
+            return p.Athleticism;
+        }
         private float IndividualFieldingFit(BattingLine f) =>
-            PlateAppearanceModel.IndividualFieldingFit(FieldFit(f.Player, f.Position), f.Player.Athleticism) + PlayerSkillRules.FieldingBonus(f.Player, f.Position);
+            PlateAppearanceModel.IndividualFieldingFit(FieldFit(f.Player, f.Position), DefensiveAthleticism(f.Player)) + PlayerSkillRules.FieldingBonus(f.Player, f.Position);
         private float ThrowModifier(BattingLine f) =>
-            (FieldFit(f.Player, f.Position) - 20f) * .0025f + (f.Player.Athleticism - 68f) * .002f;
+            (FieldFit(f.Player, f.Position) - 20f) * .0025f + (DefensiveAthleticism(f.Player) - 68f) * .002f;
 
         private static bool ResolveSecondary(BattingLine fielder, GameRandom random, float expected, float actual, float weight)
         {
@@ -1047,7 +1068,8 @@ namespace BaseballDynasty
         {
             var random = futures ? _futuresRandom : _random;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out var duel)) random = duel.Random;
+            DevDuelContext duel = null;
+            if (Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out duel)) random = duel.Random;
 #endif
             var bases = new Runner[3];
             bool top = !home;
@@ -1161,6 +1183,17 @@ namespace BaseballDynasty
                     offense.RivalryMatch, defense.AceStarter && p.Starts > 0, scoringPosition, b.EntryRole == "대타" && b.PA == 1, offense.Postseason);
                 var pitchingBoost = PlayerSkillRules.Pitching(pitcher, batter, inning, -battingLead, defense.HigherRankOpponent,
                     defense.RivalryMatch, defense.ClosingAssignment && p.Starts == 0, scoringPosition, p.Starts == 0 && !defense.ClosingAssignment, defense.Postseason);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                // Count observed PA with nonzero rating boosts, not estimated skill activations.
+                // Direct probability, fatigue and fielding skills have separate box-score metrics.
+                if (duel != null)
+                {
+                    if (battingBoost.Contact != 0 || battingBoost.Power != 0 || battingBoost.Discipline != 0)
+                        duel.BattingBoostPA[offense.Club.Id]++;
+                    if (pitchingBoost.Stuff != 0 || pitchingBoost.Command != 0)
+                        duel.PitchingBoostPA[defense.Club.Id]++;
+                }
+#endif
                 float stuff = PlateAppearanceModel.EffectiveStuff(pitcher.Stuff, pitcher.Velocity) - fatigue - pitcher.TrainingFatigue*.045f + pitchMood + pitchingBoost.Stuff;
                 float contact = batter.Contact - batter.TrainingFatigue * 0.055f + offense.Preparation + batMood + battingBoost.Contact;
                 float discipline = batter.Discipline + offense.Preparation * 0.5f + batMood * .5f + battingBoost.Discipline;

@@ -15,6 +15,9 @@ namespace BaseballDynasty
     {
         public string Position, Slot;
         public int One = 70, Two = 70, Three = 70, Four = 70, FieldingGrade = 5;
+        public PlayerSpecialSkill Skill;
+        public SpecialSkillGrade SkillGrade = SpecialSkillGrade.B;
+        public bool LeftThrow;
         public bool Pitcher => Position == "SP" || Position == "RP" || Position == "CP";
         public float Average => (One + Two + Three + Four) / 4f;
         public void Set(int a, int b, int c, int d, int grade)
@@ -25,7 +28,8 @@ namespace BaseballDynasty
         private static int Rating(int x) => Math.Max(1, Math.Min(99, x));
         internal DevDuelPlayerSpec Copy()
         {
-            var spec = new DevDuelPlayerSpec { Position = Position, Slot = Slot };
+            var spec = new DevDuelPlayerSpec { Position = Position, Slot = Slot, Skill = Skill,
+                SkillGrade = SkillGrade, LeftThrow = LeftThrow };
             spec.Set(One, Two, Three, Four, FieldingGrade);
             return spec;
         }
@@ -53,6 +57,23 @@ namespace BaseballDynasty
         public void SetGroup(bool pitchers, int a, int b, int c, int d, int grade = 5)
         {
             foreach (var p in Players.Where(x => x.Pitcher == pitchers)) p.Set(a,b,c,d,grade);
+        }
+        // One skill per eligible player, so a matrix scenario never mixes multiple skills.
+        public int GiveSkill(PlayerSpecialSkill skill, SpecialSkillGrade grade)
+        {
+            int count = 0;
+            foreach (var spec in Players)
+            {
+                var player = new PlayerData { Type = spec.Pitcher ? PlayerType.Pitcher : PlayerType.Batter,
+                    PrimaryPosition = spec.Position };
+                if (!PlayerSkillRules.CanLearn(player, skill)) continue;
+                spec.Skill = skill; spec.SkillGrade = grade; count++;
+            }
+            return count;
+        }
+        public void PitcherHand(bool left)
+        {
+            foreach (var p in Players.Where(x => x.Pitcher)) p.LeftThrow = left;
         }
         public void Uniform(int rating, int grade = 5)
         {
@@ -89,7 +110,7 @@ namespace BaseballDynasty
                     Name = spec.Slot, JerseyNumber = i + 1, PrimaryPosition = spec.Position,
                     Age = 27, Type = spec.Pitcher ? PlayerType.Pitcher : PlayerType.Batter,
                     ContractYears = 1, SalaryEok = 1f, Nationality = "한국",
-                    ThrowHand = "우", BatSide = spec.Pitcher ? "우" : (i % 2 == 0 ? "좌" : "우"),
+                    ThrowHand = spec.LeftThrow ? "좌" : "우", BatSide = spec.Pitcher ? "우" : (i % 2 == 0 ? "좌" : "우"),
                     MilitaryState = MilitaryDuty.Completed, DraftEntrySeason = 0,
                     Contact = spec.Pitcher ? 70 : spec.One, Power = spec.Pitcher ? 70 : spec.Two,
                     Discipline = spec.Pitcher ? 70 : spec.Three, Athleticism = spec.Pitcher ? 70 : spec.Four,
@@ -102,6 +123,8 @@ namespace BaseballDynasty
                 };
                 if (!spec.Pitcher && spec.Position != "DH")
                     player.PositionSkills.Add(spec.Position + " " + FieldingAptitude.Label(spec.FieldingGrade));
+                if (spec.Skill != PlayerSpecialSkill.None && !PlayerSkillRules.TryLearn(player, spec.Skill, spec.SkillGrade))
+                    throw new InvalidOperationException("Invalid experiment skill: " + spec.Slot + "/" + spec.Skill);
                 roster.FirstTeam.Add(player);
             }
             return roster;
@@ -112,6 +135,10 @@ namespace BaseballDynasty
     {
         public int Games = 1000, Seed = 20270325;
         public bool CarryFatigue, UseForm;
+        // Explicit, deterministic contexts for abilities that require an external season state.
+        // HigherRankOpponentForClub names the lower-ranked club (0=A, 1=B, -1=neither).
+        public bool Rivalry, Postseason, FixDefensiveAthleticism;
+        public int HigherRankOpponentForClub = -1;
         public readonly DevDuelRoster A = new(), B = new();
         public void Preset(int preset)
         {
@@ -128,7 +155,9 @@ namespace BaseballDynasty
         internal DevDuelConfig Copy()
         {
             if (Games < 1 || Games > 10000) throw new ArgumentOutOfRangeException(nameof(Games), "경기 수는 1~10,000입니다.");
-            var config = new DevDuelConfig { Games = Games, Seed = Seed, CarryFatigue = CarryFatigue, UseForm = UseForm };
+            var config = new DevDuelConfig { Games = Games, Seed = Seed, CarryFatigue = CarryFatigue, UseForm = UseForm,
+                Rivalry = Rivalry, Postseason = Postseason, FixDefensiveAthleticism = FixDefensiveAthleticism,
+                HigherRankOpponentForClub = HigherRankOpponentForClub };
             config.A.Players.Clear(); config.A.Players.AddRange(A.Copy().Players);
             config.B.Players.Clear(); config.B.Players.AddRange(B.Copy().Players);
             return config;
@@ -144,15 +173,18 @@ namespace BaseballDynasty
         // and live leagues never acquire an experiment context.
         private sealed class DevDuelContext
         {
-            public bool UseForm;
+            public bool UseForm, Rivalry, FixDefensiveAthleticism;
+            public int HigherRankOpponentForClub;
             public GameRandom Random;
+            public readonly long[] BattingBoostPA = new long[2], PitchingBoostPA = new long[2];
         }
         private static readonly ConditionalWeakTable<LeagueSimulation, DevDuelContext> DevDuelContexts = new();
         private bool IsDevDuel => Seasons.Count == 0 && DevDuelContexts.TryGetValue(this, out _);
 
         private LeagueSimulation(DevDuelConfig config)
         {
-            DevDuelContexts.Add(this, new DevDuelContext { UseForm = config.UseForm });
+            DevDuelContexts.Add(this, new DevDuelContext { UseForm = config.UseForm, Rivalry = config.Rivalry,
+                FixDefensiveAthleticism = config.FixDefensiveAthleticism, HigherRankOpponentForClub = config.HigherRankOpponentForClub });
             _staff = null;
             Futures = null;
             MatchSupport = null;
@@ -164,7 +196,13 @@ namespace BaseballDynasty
 
         internal static LeagueSimulation CreateDevDuel(DevDuelConfig config) => new LeagueSimulation(config);
 
-        internal BallGame PlayDevDuel(int index, int seed, bool carryFatigue)
+        internal long DevBoostPA(int clubId, bool pitching)
+        {
+            if (!DevDuelContexts.TryGetValue(this, out var context)) return 0;
+            return (pitching ? context.PitchingBoostPA : context.BattingBoostPA)[clubId];
+        }
+
+        internal BallGame PlayDevDuel(int index, int seed, bool carryFatigue, bool postseason)
         {
             if (!DevDuelContexts.TryGetValue(this, out var context)) throw new InvalidOperationException("실험 전용 엔진이 아닙니다.");
             // Seed each game independently: a changed result in an earlier game
@@ -177,7 +215,7 @@ namespace BaseballDynasty
             }
             var home = Clubs[index % 2];
             var game = new BallGame { Home = home, Away = Clubs[1 - index % 2],
-                Date = new DateTime(2027,3,25).AddDays(index) };
+                Date = new DateTime(2027,3,25).AddDays(index), PostseasonStage = postseason ? 0 : -1 };
             var manager = new StaffMember { Name = "공통 실험 감독", Style = "균형형", Role = StaffRole.Manager,
                 Tactics = 70, PlayerEvaluation = 70 };
             var neutral = new GameEnvironment { ParkName = "중립 실험구장", City = "가상 도시", Dome = true,
@@ -211,6 +249,11 @@ namespace BaseballDynasty
         public readonly PitchingLine Pitching = new();
         public readonly List<DevDuelPlayerResult> Players = new();
         internal readonly Dictionary<PlayerData, DevDuelPlayerResult> ByPlayer = new();
+        // These are actual positions played, not the player's natural position.
+        public readonly Dictionary<string, FieldingLine> FieldingByPosition = new();
+        public readonly Dictionary<string, int> FieldingOutsByPosition = new();
+        public int PinchHitFirstPA, PitcherAppearances;
+        public long BattingBoostPA, PitchingBoostPA;
         public double WinRate => Ratio(Wins, Wins + Losses);
         public double RunsPerGame => Ratio(Runs, Games);
         public double AllowedPerGame => Ratio(RunsAllowed, Games);
@@ -223,6 +266,11 @@ namespace BaseballDynasty
         internal DevDuelTeamResult(string name, DevDuelRoster config, RosterData roster)
         {
             Name = name;
+            foreach (string position in FieldingAptitude.Positions)
+            {
+                FieldingByPosition.Add(position, new FieldingLine());
+                FieldingOutsByPosition.Add(position, 0);
+            }
             for (int i = 0; i < roster.FirstTeam.Count; i++)
             {
                 var player = roster.FirstTeam[i];
@@ -240,10 +288,17 @@ namespace BaseballDynasty
             foreach (var b in home ? game.HomeBatters : game.AwayBatters)
             {
                 Batting.Add(b); var p = ByPlayer[b.Player]; p.Batting.Add(b); p.BattingGames++;
+                if (b.EntryRole == "대타" && b.PA > 0) PinchHitFirstPA++;
+                if (b.Position != null && FieldingByPosition.TryGetValue(b.Position, out var field))
+                {
+                    field.Add(b.Defense);
+                    FieldingOutsByPosition[b.Position] += b.FieldingOuts;
+                }
             }
             foreach (var arm in home ? game.HomePitchers : game.AwayPitchers)
             {
                 Pitching.Add(arm); var p = ByPlayer[arm.Player]; p.Pitching.Add(arm); p.PitchingGames++;
+                PitcherAppearances++;
             }
         }
     }
@@ -289,11 +344,13 @@ namespace BaseballDynasty
         public void Step()
         {
             if (Finished) return;
-            var game = _engine.PlayDevDuel(Played, Seed, _config.CarryFatigue);
+            var game = _engine.PlayDevDuel(Played, Seed, _config.CarryFatigue, _config.Postseason);
             bool aHome = game.Home.Id == 0;
             var ab = aHome ? game.HomeBatters : game.AwayBatters;
             var bb = aHome ? game.AwayBatters : game.HomeBatters;
             A.Add(game,aHome); B.Add(game,!aHome);
+            A.BattingBoostPA = _engine.DevBoostPA(0,false); A.PitchingBoostPA = _engine.DevBoostPA(0,true);
+            B.BattingBoostPA = _engine.DevBoostPA(1,false); B.PitchingBoostPA = _engine.DevBoostPA(1,true);
             _games?.WriteLine(Row(Played,aHome ? "A" : "B",aHome ? game.HomeRuns : game.AwayRuns,
                 aHome ? game.AwayRuns : game.HomeRuns,ab.Sum(x=>x.H),bb.Sum(x=>x.H),ab.Sum(x=>x.HR),bb.Sum(x=>x.HR),
                 ab.Sum(x=>x.BB),bb.Sum(x=>x.BB),ab.Sum(x=>x.K),bb.Sum(x=>x.K)));
@@ -317,10 +374,15 @@ namespace BaseballDynasty
         private void WriteSettings()
         {
             File.WriteAllLines(Path.Combine(DirectoryName,"settings.csv"),new[] {
-                "key,value",Row("balance_revision",PlateAppearanceModel.BalanceRevision),Row("seed",Seed),Row("requested_games",RequestedGames),
+                "key,value","matrix_schema,2",Row("balance_revision",PlateAppearanceModel.BalanceRevision),Row("seed",Seed),Row("requested_games",RequestedGames),
                 Row("carry_fatigue",_config.CarryFatigue),Row("use_form",_config.UseForm),
                 "fixed_age,27","home_away,alternate","park_factor,1","manager_tactics,70","manager_evaluation,70",
-                "between_game_aging,false","injuries,false","special_skills,false","max_innings,11"
+                "between_game_aging,false","injuries,false",
+                Row("special_skills",_config.A.Players.Concat(_config.B.Players).Any(x => x.Skill != PlayerSpecialSkill.None)),
+                Row("rivalry",_config.Rivalry),Row("postseason",_config.Postseason),
+                Row("higher_rank_opponent_for_club",_config.HigherRankOpponentForClub),
+                Row("fix_defensive_athleticism",_config.FixDefensiveAthleticism),
+                "max_innings,11"
             },new UTF8Encoding(true));
         }
 
@@ -328,7 +390,7 @@ namespace BaseballDynasty
         {
             using (var team = new StreamWriter(Path.Combine(DirectoryName,"teams.csv"),false,new UTF8Encoding(true)))
             {
-                team.WriteLine("team,games,wins,losses,ties,win_pct,runs,runs_allowed,runs_per_game,allowed_per_game,home_games,home_wins,home_ties,one_run_wins,one_run_losses,pa,ab,h,2b,3b,hr,bb,hbp,k,sb,cs,avg,obp,slg,ops,pitch_outs,er,era,whip,k9,bb9,hr9,field_chances,field_outs,field_conversion");
+                team.WriteLine("team,games,wins,losses,ties,win_pct,runs,runs_allowed,runs_per_game,allowed_per_game,home_games,home_wins,home_ties,one_run_wins,one_run_losses,pa,ab,h,2b,3b,hr,bb,hbp,k,sb,cs,avg,obp,slg,ops,pitch_outs,er,era,whip,k9,bb9,hr9,field_chances,field_outs,field_conversion,field_expected_outs,field_range_runs,field_secondary_chances,field_secondary_successes,field_secondary_runs,gidp,pitches,pitcher_appearances,starts,saves,holds,pinch_hit_first_pa,batting_rating_boost_pa,pitching_rating_boost_pa");
                 foreach (var t in new[] { A,B })
                 {
                     var b = t.Batting; var p = t.Pitching;
@@ -336,12 +398,15 @@ namespace BaseballDynasty
                         Num(t.RunsPerGame),Num(t.AllowedPerGame),t.HomeGames,t.HomeWins,t.HomeTies,t.OneRunWins,t.OneRunLosses,
                         b.PA,b.AB,b.H,b.Doubles,b.Triples,b.HR,b.BB,b.HBP,b.K,b.SB,b.CS,Num(b.AVG),Num(b.OBP),Num(b.SLG),Num(b.OPS),
                         p.Outs,p.ER,Num(p.ERA),Num(p.WHIP),Num(t.KPer9),Num(t.BBPer9),Num(t.HRPer9),
-                        b.Defense?.Chances ?? 0,b.Defense?.Converted ?? 0,Num(t.FieldConversion)));
+                        b.Defense?.Chances ?? 0,b.Defense?.Converted ?? 0,Num(t.FieldConversion),
+                        Num(b.Defense?.ExpectedOuts ?? 0),Num(b.Defense?.RangeRuns ?? 0),b.Defense?.SecondaryChances ?? 0,
+                        b.Defense?.SecondarySuccesses ?? 0,Num(b.Defense?.SecondaryRuns ?? 0),b.GIDP,p.Pitches,
+                        t.PitcherAppearances,p.Starts,p.Saves,p.Holds,t.PinchHitFirstPA,t.BattingBoostPA,t.PitchingBoostPA));
                 }
             }
             using (var player = new StreamWriter(Path.Combine(DirectoryName,"players.csv"),false,new UTF8Encoding(true)))
             {
-                player.WriteLine("team,slot,position,contact,power,discipline,athleticism,stuff,control,velocity,stamina,field_grade,batting_games,pitching_games,pa,ab,h,2b,3b,hr,bb,hbp,k,sb,cs,avg,obp,slg,ops,starts,outs,er,pitch_h,pitch_hr,pitch_bb,pitch_k,pitches,era,whip,field_chances,field_outs");
+                player.WriteLine("team,slot,position,contact,power,discipline,athleticism,stuff,control,velocity,stamina,field_grade,batting_games,pitching_games,pa,ab,h,2b,3b,hr,bb,hbp,k,sb,cs,avg,obp,slg,ops,starts,outs,er,pitch_h,pitch_hr,pitch_bb,pitch_k,pitches,era,whip,field_chances,field_outs,special_skill,skill_grade,throw_hand,field_expected_outs,field_range_runs,field_secondary_chances,field_secondary_successes,field_secondary_runs,gidp,saves,holds");
                 foreach (var t in new[] { A,B })
                     foreach (var x in t.Players)
                     {
@@ -351,7 +416,23 @@ namespace BaseballDynasty
                             s.Pitcher ? s.Three : 70,s.Pitcher ? s.Four : 70,s.Pitcher || s.Position == "DH" ? "-" : FieldingAptitude.Label(s.FieldingGrade),
                             x.BattingGames,x.PitchingGames,b.PA,b.AB,b.H,b.Doubles,b.Triples,b.HR,b.BB,b.HBP,b.K,b.SB,b.CS,
                             Num(b.AVG),Num(b.OBP),Num(b.SLG),Num(b.OPS),p.Starts,p.Outs,p.ER,p.H,p.HR,p.BB,p.K,p.Pitches,Num(p.ERA),Num(p.WHIP),
-                            b.Defense?.Chances ?? 0,b.Defense?.Converted ?? 0));
+                            b.Defense?.Chances ?? 0,b.Defense?.Converted ?? 0,s.Skill.ToString(),
+                            s.Skill == PlayerSpecialSkill.None ? "-" : s.SkillGrade.ToString(),s.LeftThrow ? "좌" : "우",
+                            Num(b.Defense?.ExpectedOuts ?? 0),Num(b.Defense?.RangeRuns ?? 0),b.Defense?.SecondaryChances ?? 0,
+                            b.Defense?.SecondarySuccesses ?? 0,Num(b.Defense?.SecondaryRuns ?? 0),b.GIDP,p.Saves,p.Holds));
+                    }
+            }
+            using (var fielding = new StreamWriter(Path.Combine(DirectoryName,"fielding.csv"),false,new UTF8Encoding(true)))
+            {
+                fielding.WriteLine("team,position,defensive_inning_outs,range_chances,range_outs,conversion,expected_outs,outs_above_expected,range_runs,secondary_chances,secondary_successes,secondary_rate,secondary_runs");
+                foreach (var t in new[] { A,B })
+                    foreach (string position in FieldingAptitude.Positions)
+                    {
+                        var f = t.FieldingByPosition[position];
+                        fielding.WriteLine(Row(t.Name,position,t.FieldingOutsByPosition[position],f.Chances,f.Converted,
+                            Num(DevDuelTeamResult.Ratio(f.Converted,f.Chances)),Num(f.ExpectedOuts),Num(f.OutsAboveExpected),
+                            Num(f.RangeRuns),f.SecondaryChances,f.SecondarySuccesses,
+                            Num(DevDuelTeamResult.Ratio(f.SecondarySuccesses,f.SecondaryChances)),Num(f.SecondaryRuns)));
                     }
             }
             File.WriteAllLines(Path.Combine(DirectoryName,"summary.txt"),new[] {
@@ -362,14 +443,16 @@ namespace BaseballDynasty
             },new UTF8Encoding(true));
         }
 
-        // Smoke tests verify that the actual players never age or learn skills.
+        // Smoke tests verify that the actual players never age or change their configured skills.
         public bool FixedRosterIntact()
         {
             foreach (var team in new[] { A,B })
                 foreach (var pair in team.ByPlayer)
                 {
                     var p = pair.Key; var s = pair.Value.Spec;
-                    if (p.Age != 27 || p.Retired || p.TrainingFatigue != 0f || p.ContractYears != 1 || p.SpecialSkills != default) return false;
+                    if (p.Age != 27 || p.Retired || p.TrainingFatigue != 0f || p.ContractYears != 1 ||
+                        p.SpecialSkills != s.Skill || p.ThrowHand != (s.LeftThrow ? "좌" : "우") ||
+                        (s.Skill != PlayerSpecialSkill.None && PlayerSkillRules.Grade(p,s.Skill) != s.SkillGrade)) return false;
                     if (s.Pitcher ? p.Stuff != s.One || p.Control != s.Two || p.Velocity != s.Three || p.Stamina != s.Four :
                         p.Contact != s.One || p.Power != s.Two || p.Discipline != s.Three || p.Athleticism != s.Four) return false;
                     if (!s.Pitcher && s.Position != "DH" && FieldingAptitude.ExplicitGrade(p,s.Position) != s.FieldingGrade) return false;
