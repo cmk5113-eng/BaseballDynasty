@@ -2509,6 +2509,8 @@ namespace BaseballDynasty
                     Add("부상 이력 · "+history.Count+"건",history.Count==0?"기록 없음":
                         string.Join("\n",history.Reverse().Take(12).Select(x=>x.Start.ToString("yyyy.MM.dd")+" · "+x.Diagnosis+" · "+
                             InjuryData.SeverityLabel(x.Severity)+" / "+(x.ActualReturn.HasValue?"복귀 "+x.ActualReturn.Value.ToString("yyyy.MM.dd"):"복귀 예정 "+x.ExpectedReturn.ToString("yyyy.MM.dd")))));
+                    if(own && p.IsPitcher && p.PrimaryPosition!="SP" && !p.Retired)
+                        Add("불펜 경기 체력",_session.League.BullpenConditionLabel(p,date)+"\n연투와 투구 부담에 따라 감소하며 휴식으로 회복합니다. 기본 체력 능력치와 별도입니다.");
                     if(own)Add("특별 회복",_session.RosterManagement.Development.Support.Status(p,date,SupportService.Recovery));
                     break;
                 case 5:

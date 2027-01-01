@@ -314,14 +314,16 @@ namespace BaseballDynasty
         {
             var injured=_owned.Select(p=>_session.Injuries?.Active(p,_date)).Where(e=>e!=null)
                 .OrderByDescending(e=>e.WasFirstTeam).ThenByDescending(e=>e.ExpectedReturn).ToList();
-            var tired=_first.Where(p=>p.TrainingFatigue>=50f||p.IsPitcher&&_session.League.Wear(p,_date)>=65f)
+            var tired=_first.Where(p=>p.TrainingFatigue>=50f||p.IsPitcher&&
+                (_session.League.Wear(p,_date)>=65f||_session.League.BullpenRestRecommended(p,_date)))
                 .OrderByDescending(p=>p.TrainingFatigue+(_session.League.Wear(p,_date)*.25f)).ToList();
             var slumping=_first.Where(p=>_date.Month>=3&&_date.Month<=10&&PlayerForm.Modifier(p,_date)<=-2.5f).OrderBy(p=>PlayerForm.Modifier(p,_date)).ToList();
             if(injured.Count==0&&tired.Count==0&&slumping.Count==0)return "현재 부상, 과도한 피로 또는 뚜렷한 슬럼프에 해당하는 가용 1군 선수가 없습니다. 무리한 사용은 피하겠습니다.";
             return "부상 중 "+injured.Count+"명 / 피로·투구 부담 주의 "+tired.Count+"명 / 경기 감각 저하 "+slumping.Count+"명입니다.\n\n"+
                 "[부상]\n"+(injured.Count==0?"없음":string.Join("\n",injured.Take(6).Select(e=>e.Player.Name+" · "+e.Diagnosis+" · 복귀 예상 "+e.ExpectedReturn.ToString("MM.dd"))))+
                 "\n\n[휴식 검토]\n"+(tired.Count==0?"없음":string.Join("\n",tired.Take(6).Select(p=>p.Name+" · 피로 "+p.TrainingFatigue.ToString("0")+
-                    (p.IsPitcher?" / 투구 부담 "+_session.League.Wear(p,_date).ToString("0"):""))))+
+                    (p.IsPitcher?(p.PrimaryPosition=="SP"?" / 투구 부담 "+_session.League.Wear(p,_date).ToString("0"):
+                        " / "+_session.League.BullpenConditionLabel(p,_date)):""))))+
                 "\n\n[경기 감각 저하]\n"+Names(slumping,6)+"\n\n복귀는 의료진 판단을 따르고, 피로가 큰 선수는 휴식과 백업 기용을 검토하겠습니다.";
         }
         private string Youth()
@@ -358,7 +360,8 @@ namespace BaseballDynasty
             if(p==null||!_owned.Contains(p))return "현재 우리 구단 소속 선수에 대해서만 상담할 수 있습니다.";
             string problem=ReviewProblem(p);
             string header=p.Name+" · "+p.PrimaryPosition+" · "+p.Age+"세\n현재 기량 감독 추정 "+Grade(p)+" / "+
-                RosterManagement.ConditionLabel(p)+"\n\n";
+                RosterManagement.ConditionLabel(p)+(p.IsPitcher&&p.PrimaryPosition!="SP"?
+                    "\n"+_session.League.BullpenConditionLabel(p,_date):"")+"\n\n";
             if(problem!=null)return header+"현재 기용 검토 제한: "+problem+"\n출전이 가능해진 뒤 다시 평가하겠습니다.";
             var slot=Lineup.Batters.FirstOrDefault(b=>b.Player==p);
             string role;

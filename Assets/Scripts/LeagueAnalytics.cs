@@ -340,7 +340,7 @@ namespace BaseballDynasty
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
 
         // Preserve the previous neutral (70 rating) probabilities while redistributing ability effects.
-        public const string BalanceRevision = "ability-balance-v3-workload";
+        public const string BalanceRevision = "ability-balance-v4-bullpen-recovery";
         public static float EffectiveStuff(float stuff, float velocity) => stuff * .60f + velocity * .40f;
         public static float StrikeoutChance(float stuff, float contact, float discipline, PlayerData hitter, PlayerData pitcher) =>
             Clamp(.1966f + (stuff - 70f) * .0030f - (contact - 70f) * .0020f - (discipline - 70f) * .0010f
@@ -356,6 +356,47 @@ namespace BaseballDynasty
         // Stamina represents both in-game endurance and recovery from earlier outings.
         // Store actual pitches as before; only their gameplay impact changes.
         public static float StaminaWearFactor(int stamina) => Clamp(1f - (stamina - 70f) * .011f, .65f, 1.55f);
+        // Short-term bullpen workload includes warm-up and recovery time, even
+        // after a short outing. It is independent of the player's base ratings.
+        public static float ReliefDailyWear(int pitches, int days)
+        {
+            if (pitches <= 0) return 0f;
+            float weight = days switch { 1 => .90f, 2 => .55f, 3 => .30f, 4 => .15f, 5 => .07f, _ => 0f };
+            return (pitches + 8f) * weight;
+        }
+        public static float ReliefRecentWear(IReadOnlyList<PitchWork> log, DateTime date, out int consecutiveDays)
+        {
+            int daysUsed = 0;
+            float wear = 0f;
+            for (int i = 0; i < log.Count; i++)
+            {
+                var work = log[i];
+                int days = (date.Date - work.Date.Date).Days;
+                if (days < 1 || days > 5 || work.Pitches <= 0) continue;
+                wear += ReliefDailyWear(work.Pitches, days);
+                daysUsed |= 1 << (days - 1);
+            }
+            consecutiveDays = 0;
+            while (consecutiveDays < 5 && (daysUsed & (1 << consecutiveDays)) != 0) consecutiveDays++;
+            // Consecutive days increase fatigue nonlinearly; an off day breaks
+            // the streak but residual pitch load decays over the next days.
+            if (consecutiveDays >= 2) wear += 12f + (consecutiveDays - 2) * 16f;
+            return wear;
+        }
+        public static float ReliefRecoveryFactor(int recovery) =>
+            Clamp(1f - (recovery - 70f) * .006f, .80f, 1.25f);
+        public static float ReliefAdjustedWear(float wear, int stamina, int recovery, float skillFatigueMultiplier) =>
+            Clamp(wear * StaminaWearFactor(stamina) * ReliefRecoveryFactor(recovery) * skillFatigueMultiplier, 0f, 125f);
+
+        // Tier 0: preferred; 1: rest if possible; 2: emergency only.
+        // A recovered CP can take a third straight save opportunity, but not
+        // a fourth while a normal relief option remains.
+        public static int BullpenUsageTier(float wear, int consecutiveDays, bool saveSituation, bool closer)
+        {
+            if (consecutiveDays >= 3 || wear > 65f) return 2;
+            return (consecutiveDays < 2 && wear <= 45f) || (saveSituation && closer && wear <= 42f) ? 0 : 1;
+        }
+
         public static float PitchFatiguePenalty(int pitches, bool starter, int stamina, float adjustedWear,
             float skillFatigueMultiplier, float environmentFatigueFactor)
         {
@@ -363,11 +404,11 @@ namespace BaseballDynasty
                 : Clamp(16f + (stamina - 70f) * .28f, 7f, 27f);
             float slope = Clamp(1f - (stamina - 70f) * .012f, .65f, 1.50f);
             return (Math.Max(0f, pitches - threshold) * .11f * slope * skillFatigueMultiplier
-                + Math.Max(0f, adjustedWear) * .025f) * environmentFatigueFactor;
+                + Math.Max(0f, adjustedWear) * (starter ? .025f : .095f)) * environmentFatigueFactor;
         }
         public static float BasePitchLimit(bool starter, int stamina, float adjustedWear, float chronicLoad) =>
             starter ? 87f + (stamina - 70f) * .66f - adjustedWear * .24f - chronicLoad * .24f
-                : 29f + (stamina - 70f) * .28f - adjustedWear * .12f - chronicLoad * .10f;
+                : 29f + (stamina - 70f) * .28f - adjustedWear * .23f - chronicLoad * .10f;
 
         // Bound actual pitches after BOTH manager patience and the InningsEater skill.
         // A plate appearance is completed before changing pitchers; emergency games

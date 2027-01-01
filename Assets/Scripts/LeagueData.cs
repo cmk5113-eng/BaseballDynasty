@@ -519,6 +519,8 @@ namespace BaseballDynasty
                 Seasons.Add(new LeagueSeason(Current.Year + 1, Clubs, Current.FinalSeasonOrder().Select(t => t.Club.Id)));
                 Futures.StartSeason(Current.Year);
                 _lastStart.Clear(); _lastPitch.Clear(); _lastPitches.Clear(); _lastGame.Clear();
+                // Offseason recovery: no short-term workload survives the winter.
+                RecentPitchWorkload.Clear();
             }
             AdvancePopularity(to);
             Injuries?.AdvanceTo(to);
@@ -566,8 +568,28 @@ namespace BaseballDynasty
         private int Rest(Dictionary<PlayerData, DateTime> map, PlayerData p, DateTime date) =>
             map.TryGetValue(p, out var last) ? Math.Max(0, (date - last).Days) : 99;
         // Weighted rolling workload includes consecutive-day reliever usage.
-        public float Wear(PlayerData p, DateTime date)
+        public float Wear(PlayerData p, DateTime date) => Wear(p, date, out _);
+        public float Wear(PlayerData p, DateTime date, out int consecutiveDays)
         {
+            consecutiveDays = 0;
+            if (p == null || !p.IsPitcher) return 0f;
+            if (p.PrimaryPosition != "SP")
+            {
+                float recent;
+                if (RecentPitchWorkload.TryGetValue(p, out var reliefLog))
+                    recent = PlateAppearanceModel.ReliefRecentWear(reliefLog, date, out consecutiveDays);
+                else
+                {
+                    // Legacy save fallback: only the most recent real appearance
+                    // is known, so do not fabricate a consecutive-days streak.
+                    int days = _lastPitch.TryGetValue(p, out var last) ? (date.Date - last.Date).Days : 99;
+                    int pitches = _lastPitches.TryGetValue(p, out var lastPitchCount) ? lastPitchCount : 0;
+                    recent = PlateAppearanceModel.ReliefDailyWear(pitches, days);
+                    consecutiveDays = days == 1 && pitches > 0 ? 1 : 0;
+                }
+                return PlateAppearanceModel.ReliefAdjustedWear(recent, p.Stamina, p.Recovery,
+                    PlayerSkillRules.PitchFatigueMultiplier(p));
+            }
             if (RecentPitchWorkload.TryGetValue(p, out var log))
             {
                 float wear = log.Where(x => x.Date < date).Sum(x =>
@@ -583,8 +605,32 @@ namespace BaseballDynasty
             return rest >= 4 ? 0 : (_lastPitches.TryGetValue(p, out int count) ? count : 0) * (4 - rest) / 4f
                 * PlayerSkillRules.PitchFatigueMultiplier(p) * PlateAppearanceModel.StaminaWearFactor(p.Stamina);
         }
+        public bool BullpenRestRecommended(PlayerData p, DateTime date)
+        {
+            if (p == null || !p.IsPitcher || p.PrimaryPosition == "SP") return false;
+            var asOf = _lastPitch.TryGetValue(p, out var last) && last.Date == date.Date
+                ? date.Date.AddDays(1) : date.Date;
+            float wear = Wear(p, asOf, out int consecutiveDays);
+            return PlateAppearanceModel.BullpenUsageTier(wear, consecutiveDays, false, false) > 0;
+        }
+
+        // UI value is before the next possible appearance; if he has already
+        // pitched today, show tomorrow's projected condition explicitly.
+        public string BullpenConditionLabel(PlayerData p, DateTime date)
+        {
+            bool pitchedToday = _lastPitch.TryGetValue(p, out var last) && last.Date == date.Date;
+            var asOf = pitchedToday ? date.Date.AddDays(1) : date.Date;
+            float wear = Wear(p, asOf, out int consecutiveDays);
+            float condition = Clamp(100f - wear, 0f, 100f);
+            int tier = PlateAppearanceModel.BullpenUsageTier(wear, consecutiveDays, false, false);
+            return (pitchedToday ? "다음 날 예상" : "등판 전") + " 경기 체력 " + condition.ToString("0") +
+                " / 100 · 직전 연속 등판 " + consecutiveDays + "일" +
+                " · " + (tier == 2 ? "비상 상황 외 휴식" : tier == 1 ? "휴식 권장" : "기용 가능");
+        }
+
         private void NotePitchWork(PlayerData p, DateTime date, int pitches)
         {
+            if (pitches <= 0) return;
             if (!RecentPitchWorkload.TryGetValue(p, out var list))
             {
                 list = new List<PitchWork>(); RecentPitchWorkload.Add(p, list);
@@ -830,8 +876,18 @@ namespace BaseballDynasty
             if (candidates.Count == 0) return;
             // Preserve starting arms for their rotation turns. Use SP in relief
             // only when there are no reasonably recovered RP/CP arms left.
-            var bullpen = candidates.Where(p => p.PrimaryPosition != "SP" && Wear(p, date) <= 65f).ToList();
-            if (bullpen.Count > 0) candidates = bullpen;
+            var preferred = new List<PlayerData>();
+            var bullpen = new List<PlayerData>();
+            foreach (var pitcher in candidates)
+            {
+                if (pitcher.PrimaryPosition == "SP") continue;
+                float wear = Wear(pitcher, date, out int consecutiveDays);
+                int tier = PlateAppearanceModel.BullpenUsageTier(wear, consecutiveDays, closer, pitcher.PrimaryPosition == "CP");
+                if (tier == 0) preferred.Add(pitcher);
+                else if (tier == 1) bullpen.Add(pitcher);
+            }
+            if (preferred.Count > 0) candidates = preferred;
+            else if (bullpen.Count > 0) candidates = bullpen;
             else
             {
                 // Emergency relief still avoids pitchers who started in the
@@ -1032,8 +1088,11 @@ namespace BaseballDynasty
                     if (arm.W == 0 && arm.Outs > 0 && arm.SaveOpportunity && !arm.BlownLead && arm.ExitLead > 0) arm.Holds++;
             foreach (var arm in away.Pitchers.Concat(home.Pitchers))
             {
-                _lastPitch[arm.Player] = game.Date; _lastPitches[arm.Player] = arm.Pitches;
-                NotePitchWork(arm.Player, game.Date, arm.Pitches);
+                if (arm.Pitches > 0)
+                {
+                    _lastPitch[arm.Player] = game.Date; _lastPitches[arm.Player] = arm.Pitches;
+                    NotePitchWork(arm.Player, game.Date, arm.Pitches);
+                }
                 if (arm.Starts > 0) _lastStart[arm.Player] = game.Date;
             }
         }

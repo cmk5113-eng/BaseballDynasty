@@ -570,6 +570,52 @@ public static class BaseballDynastyAnalyticsSmokeTest
         Debug.Log("FA contract window, signing deadline, closed-market guards and AI signing passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Bullpen Recovery")]
+    public static void RunBullpenRecovery()
+    {
+        var s = new GameSession();
+        var p = s.Roster.FirstTeam.First(x => x.IsPitcher && x.PrimaryPosition=="RP");
+        p.Stamina=70; p.Recovery=70; p.SpecialSkills=PlayerSpecialSkill.None;
+        var day = new DateTime(s.League.Current.Year,7,1);
+        s.League.RecentPitchWorkload[p] = new System.Collections.Generic.List<PitchWork>
+        {
+            new PitchWork { Date=day, Pitches=20 },
+            new PitchWork { Date=day.AddDays(1), Pitches=20 },
+            new PitchWork { Date=day.AddDays(2), Pitches=20 },
+            new PitchWork { Date=day.AddDays(3), Pitches=0 }
+        };
+        var league=s.League;
+        float fresh=league.Wear(p,day,out int n0);
+        float one=league.Wear(p,day.AddDays(1),out int n1);
+        float two=league.Wear(p,day.AddDays(2),out int n2);
+        float three=league.Wear(p,day.AddDays(3),out int n3);
+        float rested=league.Wear(p,day.AddDays(4),out int restDays);
+        Check(n0==0&&n1==1&&n2==2&&n3==3&&restDays==0&&Near(fresh,0f)&&
+            Near(one,25.2f)&&Near(two,52.6f)&&Near(three,77f)&&rested<two&&
+            Near(league.Wear(p,day.AddDays(8)),0f), "Consecutive workload, zero-pitch exclusion and rest recovery");
+        Check(!league.BullpenRestRecommended(p,day.AddDays(1))&&
+            league.BullpenRestRecommended(p,day.AddDays(2)), "Rest recommendation");
+        int Limit(float wear) => PlateAppearanceModel.PitchChangeLimit(false,70,wear,0,1,1,1);
+        float Penalty(float wear) => PlateAppearanceModel.PitchFatiguePenalty(0,false,70,wear,1,1);
+        Check(Limit(fresh)>Limit(one)&&Limit(one)>Limit(two)&&Limit(two)>Limit(three)&&Limit(rested)>Limit(three)&&
+            Penalty(fresh)<Penalty(one)&&Penalty(one)<Penalty(two)&&Penalty(two)<Penalty(three),
+            "Consecutive games reduce available pitch count and first-pitch ratings");
+        Check(PlateAppearanceModel.BullpenUsageTier(one,1,false,false)==0&&
+            PlateAppearanceModel.BullpenUsageTier(two,2,false,false)==1&&
+            PlateAppearanceModel.BullpenUsageTier(three,3,true,true)==2&&
+            PlateAppearanceModel.BullpenUsageTier(35,2,true,true)==0, "Eligible, rest, emergency and recovered closer tiers");
+        Check(InjuryData.PitcherExposure(p,20,three)>InjuryData.PitcherExposure(p,20,fresh), "Recent workload increases injury exposure");
+        p.Recovery=90;
+        Check(league.Wear(p,day.AddDays(3))<three, "Higher recovery reduces effective wear");
+        p.Recovery=70;
+        Check(p.Stamina==70&&Near(league.Wear(p,day.AddDays(3)),three), "No permanent stamina loss");
+        var restored=GameSaveStore.Decode(GameSaveStore.Encode(s),GameSaveStore.FormatVersion);
+        var arm=restored.Roster.FirstTeam.First(x=>x.JerseyNumber==p.JerseyNumber);
+        Check(Near(restored.League.Wear(arm,day.AddDays(3),out int savedStreak),three)&&savedStreak==3,
+            "Consecutive workload persists through save/load");
+        Debug.Log("Bullpen workload, recovery, usage, injury and save tests passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Advanced Analytics")]
     public static void Run()
     {
@@ -578,6 +624,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
         RunMilitaryAndCompensation();
         RunPlayerHonors();
         RunFAContractWindow();
+        RunBullpenRecovery();
         var b = new BattingLine { PA = 115, AB = 100, H = 30, Doubles = 6, Triples = 1, HR = 3, K = 20, BB = 12, HBP = 1, SF = 2 };
         Check(Near(LeagueAnalytics.Iso(b), .17f), "ISO");
         Check(Near(LeagueAnalytics.Babip(b), 27f / 79f), "BABIP");
@@ -613,7 +660,7 @@ public static class BaseballDynastyAnalyticsSmokeTest
         {
             int pitches = isStarter ? 90 : 28;
             float Fatigue(int stamina, float wear) => PlateAppearanceModel.PitchFatiguePenalty(pitches, isStarter, stamina, wear, 1f, 1f);
-            Check(Near(Fatigue(70,40f),(pitches-(isStarter?58:16))*.11f+1f) &&
+            Check(Near(Fatigue(70,40f),(pitches-(isStarter?58:16))*.11f+40f*(isStarter?.025f:.095f)) &&
                 Fatigue(90,40f*PlateAppearanceModel.StaminaWearFactor(90)) < Fatigue(70,40f) &&
                 Fatigue(50,40f*PlateAppearanceModel.StaminaWearFactor(50)) > Fatigue(70,40f),
                 "neutral fatigue and stamina-dependent pitching performance");
