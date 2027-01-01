@@ -6,14 +6,16 @@ namespace BaseballDynasty
     {
         private void DrawDynastyArchive()
         {
-            var page = CreateWorkspacePage(MainSection.Home, -1, "DynastyArchive", "100년 운영 완료");
+            int years=DynastyEnding.SeasonCount(_session);
+            string period=DynastyEnding.StartYear+"–"+DynastyEnding.LastYearFor(_session);
+            var page = CreateWorkspacePage(MainSection.Home, -1, "DynastyArchive", years+"년 운영 완료");
             var gold = new Color(.94f, .76f, .38f);
-            TradeLabel(page.transform, _session.ClubName + " · 100년의 역사", 48, gold, .06f, .73f, .94f, .91f, true);
-            TradeLabel(page.transform, "2027–2126 시즌 완료\n시간은 더 이상 진행되지 않지만, 우리가 함께 만든 기록은 남아 있습니다.",
+            TradeLabel(page.transform, _session.ClubName + " · "+years+"년의 역사", 48, gold, .06f, .73f, .94f, .91f, true);
+            TradeLabel(page.transform, period+" 시즌 완료"+(_session.IsIronman?" · 철인 도전 완주":"")+"\n시간은 더 이상 진행되지 않지만, 우리가 함께 만든 기록은 남아 있습니다.",
                 31, _white, .06f, .50f, .94f, .73f);
             ProgressButton(page.transform, "엔딩 다시보기", _session.ClubColor, .06f, .30f, .46f, .42f, () => ShowDynastyEnding(), 29);
             ProgressButton(page.transform, "구단 역사 · 기록실", _panel2, .54f, .30f, .94f, .42f, OpenCareerCenter, 28);
-            ProgressButton(page.transform, "저장 / 불러오기", _panel2, .06f, .14f, .46f, .26f, () => ShowSaveCenter(false), 26);
+            ProgressButton(page.transform, _session.IsIronman?"철인 저장 정보":"저장 / 불러오기", _panel2, .06f, .14f, .46f, .26f, () => ShowSaveCenter(false), 26);
             ProgressButton(page.transform, "타이틀 복귀", _panel2, .54f, .14f, .94f, .26f, () => OpenExitDialog(false), 26);
         }
 
@@ -25,18 +27,20 @@ namespace BaseballDynasty
             BeginRetirementMusic();
             var gold = new Color(.94f, .76f, .38f);
             var legacy = DynastyEnding.Summarize(_session);
+            int years=DynastyEnding.SeasonCount(_session);
+            string period=DynastyEnding.StartYear+"–"+DynastyEnding.LastYearFor(_session);
             void Label(string value, int size, Color color, float left, float bottom, float right, float top, bool bold = false)
             {
                 RuntimeUI.Label(dialog.transform, value, size, color, TextAnchor.MiddleCenter,
                     bold ? FontStyle.Bold : FontStyle.Normal, new Vector2(left, bottom), new Vector2(right, top), Vector2.zero, Vector2.zero);
             }
 
-            Label("BASEBALL DYNASTY  ·  100 YEARS", 28, gold, .04f, .925f, .96f, .985f, true);
+            Label("BASEBALL DYNASTY  ·  "+years+" YEARS"+(_session.IsIronman?"  ·  IRONMAN":""), 28, gold, .04f, .925f, .96f, .985f, true);
             Label(_session.ClubName, 56, _white, .04f, .82f, .96f, .925f, true);
-            Label("2027–2126  ·  " + _session.OwnerName + " 구단주  ·  100년의 운영 완료", 26, _muted, .04f, .755f, .96f, .82f);
-            AddMetricCard(dialog.transform, "한국시리즈 우승", legacy.Championships + "회", "정규시즌 1위 " + legacy.RegularFirsts + "회", .04f, .56f, .33f, .74f);
+            Label(period+"  ·  " + _session.OwnerName + " 구단주  ·  "+years+"년의 운영 완료", 26, _muted, .04f, .755f, .96f, .82f);
+            AddMetricCard(dialog.transform, "한국시리즈 우승", legacy.Championships + "회", "정규시즌 1위 " + legacy.RegularFirsts + "회 · WCC "+legacy.WorldCupTitles+"회", .04f, .56f, .33f, .74f);
             AddMetricCard(dialog.transform, "정규시즌 통산", legacy.Wins.ToString("N0") + "승", legacy.Losses.ToString("N0") + "패 / " + legacy.Ties.ToString("N0") + "무", .355f, .56f, .645f, .74f);
-            AddMetricCard(dialog.transform, "누적 홈 관중", legacy.Attendance.ToString("N0") + "명", "100년간의 응원", .67f, .56f, .96f, .74f);
+            AddMetricCard(dialog.transform, "누적 홈 관중", legacy.Attendance.ToString("N0") + "명", years+"년간의 응원", .67f, .56f, .96f, .74f);
             Label("정규시즌 MVP " + legacy.MvpAwards + "회  ·  영구결번 " + legacy.JerseyHonors + "명  ·  구단 출신 명예의 전당 " + legacy.HallOfFamers + "명",
                 23, gold, .04f, .475f, .96f, .55f, true);
             Label("구단 안타왕  " + legacy.HitLeader + "\n구단 홈런왕  " + legacy.HomeRunLeader, 25, _white, .04f, .34f, .49f, .47f);

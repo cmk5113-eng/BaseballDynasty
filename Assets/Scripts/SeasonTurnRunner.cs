@@ -64,7 +64,7 @@ namespace BaseballDynasty
         {
             var date = s.Calendar.CurrentDate;
             if (DynastyEnding.IsComplete(s)) return date;
-            var limit = DynastyEnding.ClampTarget(s.Calendar.GetNextTurn().Date);
+            var limit = DynastyEnding.ClampTarget(s,s.Calendar.GetNextTurn().Date);
             var overseas=s.Overseas.NextBoundary(date);if(overseas.HasValue&&overseas.Value<limit)limit=overseas.Value;
             var season = s.League.Current;
             var next = season.OwnGames.Where(g => !g.Played && g.Date >= date).Select(g => (DateTime?)g.Date).Min();
@@ -86,8 +86,8 @@ namespace BaseballDynasty
         public static SeasonTurnResult Advance(GameSession s, DateTime target)
         {
             if (s == null) throw new ArgumentNullException(nameof(s));
-            if (DynastyEnding.IsComplete(s)) throw new InvalidOperationException("100년의 구단 운영이 종료되었습니다.");
-            target = DynastyEnding.ClampTarget(target);
+            if (DynastyEnding.IsComplete(s)) throw new InvalidOperationException(DynastyEnding.SeasonCount(s)+"년의 구단 운영이 종료되었습니다.");
+            target = DynastyEnding.ClampTarget(s,target);
             if (s.Draft.InProgress) throw new InvalidOperationException("진행 중인 드래프트를 먼저 종료해야 합니다.");
             var previousDate = s.Calendar.CurrentDate;
             if(target.Date<=previousDate)throw new ArgumentOutOfRangeException(nameof(target));
@@ -150,8 +150,8 @@ namespace BaseballDynasty
             string careerSummary = s.Career.ProcessSeasonEnd(s, milestone.Date);
             if(finalTurn)
             {
-                int finalInducted=s.Career.ReviewHallOfFame(s.League,milestone.Date);
-                if(finalInducted>0)careerSummary+="\n100년 최종 명예의 전당 심사 · "+finalInducted+"명 추가 헌액";
+                int finalInducted=s.Career.ReviewHallOfFame(s.League,milestone.Date,true);
+                if(finalInducted>0)careerSummary+="\n"+DynastyEnding.SeasonCount(s)+"년 최종 명예의 전당 심사 · "+finalInducted+"명 추가 헌액";
             }
             string rivalSummary = finalTurn ? "" : s.Rivals.Advance(s, milestone.Date);
             s.RosterManagement.ReviewAll(milestone.Date);
@@ -167,8 +167,8 @@ namespace BaseballDynasty
             if (finalTurn)
             {
                 var legacy = DynastyEnding.Summarize(s);
-                s.Newsroom.Publish(milestone.Date, NewsCategory.Club, s.ClubName + ", 100년의 역사 완성",
-                    DynastyEnding.StartYear + "년부터 " + DynastyEnding.LastYear + "년까지의 구단 운영이 마무리되었습니다. " +
+                s.Newsroom.Publish(milestone.Date, NewsCategory.Club, s.ClubName + ", "+DynastyEnding.SeasonCount(s)+"년의 역사 완성",
+                    DynastyEnding.StartYear + "년부터 " + DynastyEnding.LastYearFor(s) + "년까지의 구단 운영이 마무리되었습니다. " +
                     "한국시리즈 우승 " + legacy.Championships + "회 · 정규시즌 " + legacy.Wins + "승 " + legacy.Losses + "패 " + legacy.Ties + "무. " +
                     "선수는 떠나도 역사는 남는다.", 0, true);
             }

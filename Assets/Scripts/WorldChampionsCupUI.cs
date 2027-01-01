@@ -29,7 +29,7 @@ namespace BaseballDynasty
             WccButton(page.transform,"대진 및 결과",.035f,.19f,()=>{_wccView=0;ShowWorldChampionsCup();},_wccView==0);
             WccButton(page.transform,"리그 랭킹",.20f,.34f,()=>{_wccView=1;ShowWorldChampionsCup();},_wccView==1);
             WccButton(page.transform,"해외 진출 선수",.35f,.53f,()=>{_wccView=2;ShowWorldChampionsCup();},_wccView==2);
-            TradeLabel(page.transform,"다음 대회 "+next+"년 11월 28일  ·  우리 구단 우승 "+titles+"회",20,_white,.55f,.865f,.965f,.93f,true);
+            TradeLabel(page.transform,(next>DynastyEnding.LastYearFor(_session)?"운영 기간 내 추가 대회 없음":"다음 대회 "+next+"년 11월 28일")+"  ·  우리 구단 우승 "+titles+"회",20,_white,.55f,.865f,.965f,.93f,true);
             if(_wccView==1)
             {
                 TradeLabel(page.transform,"다음 대회 출전 방식 · 리그 랭킹",30,_white,.035f,.78f,.965f,.855f,true);

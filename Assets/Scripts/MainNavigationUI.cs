@@ -167,7 +167,8 @@ namespace BaseballDynasty
                 float step = tabs.Length > 5 ? .054f : .067f;
                 float height = tabs.Length > 5 ? .048f : .058f;
                 float y = .441f - height - i * step;
-                var button = RuntimeUI.Button(parent, tabs[i], index == internalIndex ? _panel2 : Color.clear,
+                string labelText=_session.IsIronman&&active==MainSection.Settings&&i==0?"철인 저장 정보":tabs[i];
+                var button = RuntimeUI.Button(parent, labelText, index == internalIndex ? _panel2 : Color.clear,
                     index == internalIndex ? _white : _muted,
                     new Vector2(.105f, y), new Vector2(.94f, y + height), Vector2.zero, Vector2.zero,
                     () => OpenInternalSection(active, index));

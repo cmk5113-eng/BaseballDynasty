@@ -84,7 +84,7 @@ namespace BaseballDynasty
             if (_recruitmentDateLabel == null || _session == null) return;
             _recruitmentDateLabel.text = FormatDate(_session.Calendar.CurrentDate) +
                 (DynastyEnding.IsComplete(_session) ? " · 종료" : _recruitmentDateIsButton ? " ▾" : "") +
-                RecruitmentSaveStatus;
+                (_session.IsIronman?" · 철인":"") + RecruitmentSaveStatus;
         }
 
         private string PendingRecruitmentSaveReport() => HasPendingRecruitmentSave
@@ -102,6 +102,7 @@ namespace BaseballDynasty
         {
             if (_session == null) return "";
             _recruitmentSave.Queue(_session);
+            if(_session.IsIronman)return AutoSaveReport();
             // Preserve immediate roster/psychology/news updates, including each draft pick,
             // but do not serialize, compress or read/write the full save graph yet.
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -136,7 +137,7 @@ namespace BaseballDynasty
         private string QueueNormalProgressAutoSave(bool important)
         {
             if (_session == null) return "";
-            bool due = _normalProgressSave.Queue(_session, _session.Calendar.CurrentDate, important);
+            bool due = _normalProgressSave.Queue(_session, _session.Calendar.CurrentDate, important||_session.IsIronman);
             RefreshRecruitmentSaveStatus();
             return due ? AutoSaveReport() : "\n\n자동 저장 대기 · 일반진행 " +
                 NormalProgressSaveBatch.IntervalDays + "일 간격 또는 주요 일정에서 저장됩니다.";
@@ -147,7 +148,8 @@ namespace BaseballDynasty
         private void FlushPendingOnApplicationExit()
         {
             if (_autoRunning) _cancelQuick = true;
-            if (_session == null || (_progressBusy && !_normalReplayInProgress && !_autoAtCheckpoint) || !HasPendingAutoSave) return;
+            if (_session == null || _ironmanInvalidTurn || (_progressBusy && !_normalReplayInProgress && !_autoAtCheckpoint) ||
+                (!HasPendingAutoSave&&!_session.IsIronman)) return;
             if (!TrySaveCurrent(0, out string error))
                 Debug.LogWarning("Pending autosave failed: " + error);
         }
@@ -156,6 +158,7 @@ namespace BaseballDynasty
 
         private void ResetSessionNavigation()
         {
+            ClearIronmanIssue();
             _recruitmentSave.Reset();
             _normalProgressSave.Reset();
             _normalReplayInProgress = false;
@@ -204,6 +207,9 @@ namespace BaseballDynasty
         private bool TrySaveCurrent(int slot, out string error)
         {
             if (_session == null) { error = "현재 운영 중인 구단이 없습니다."; return false; }
+            bool ironman=_session.IsIronman;
+            if(ironman&&(_ironmanInvalidTurn||slot!=0)){error="철인 모드는 전용 정상 진행만 저장할 수 있습니다.";return false;}
+            int destinationSlot=ironman?GameSaveStore.IronmanSlot:slot;
             try
             {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -213,7 +219,8 @@ namespace BaseballDynasty
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 long prepareMs = clock.ElapsedMilliseconds;
 #endif
-                bool success = GameSaveStore.TrySave(slot, _session, out error);
+                bool success = GameSaveStore.TrySave(destinationSlot, _session, out error);
+                if(ironman){if(success)ClearIronmanIssue();else{_ironmanSaveIssue=error??"자동 저장 실패";_ironmanRecoveryShown=false;}}
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 var io = GameSaveStore.LastSaveTiming;
                 Debug.Log("[Save] slot " + slot + " preparation " + prepareMs + " ms, total store " +
@@ -230,19 +237,20 @@ namespace BaseballDynasty
                 }
                 return success;
             }
-            catch (Exception ex) { error = ex.Message; Debug.LogException(ex); return false; }
+            catch (Exception ex) { error = ex.Message; if(ironman){_ironmanSaveIssue=error;_ironmanRecoveryShown=false;} Debug.LogException(ex); return false; }
         }
 
         private string AutoSaveReport()
         {
             if (_session == null) return "";
             return TrySaveCurrent(0, out string error) ?
-                "\n\n자동 저장 완료" : "\n\n자동 저장 실패: " + error + "\n수동 저장을 다시 시도할 수 있습니다.";
+                "\n\n자동 저장 완료" : "\n\n자동 저장 실패: " + error + (_session.IsIronman?"\n저장될 때까지 진행이 중지됩니다.":"\n수동 저장을 다시 시도할 수 있습니다.");
         }
         private void AutoSaveAfterDraft() => QueueRecruitmentAutoSave();
 
         private void ShowSaveCenter(bool fromTitle)
         {
+            if(_session?.IsIronman==true){ShowIronmanSaveCenter();return;}
             var dialog = fromTitle ? RosterDialog("SaveCenter", 0.09f, 0.06f) : CreateWorkspacePage(MainSection.Settings, 0, "SaveCenter", "설정");
             TradeLabel(dialog.transform, "저장 및 불러오기", 40, _white, 0.045f, 0.91f, 0.70f, 0.98f, true);
             if (!fromTitle)
@@ -304,7 +312,7 @@ namespace BaseballDynasty
         }
         private void ConfirmSlotSave(int slot, SaveSlotInfo info)
         {
-            if (_session == null) return;
+            if (_session == null || _session.IsIronman) return;
             if (slot == 0) { if (HasPendingAutoSave) SaveToSlot(0); return; }
             if (info.Exists)
                 ShowConfirmModal("저장 덮어쓰기", info.Label + "의 기존 기록을 교체합니다. 이전 파일은 백업에 보관됩니다.", "저장", () => SaveToSlot(slot));
@@ -319,6 +327,7 @@ namespace BaseballDynasty
         }
         private void ConfirmSlotLoad(int slot, bool backup, bool fromTitle)
         {
+            if(_session?.IsIronman==true||(slot==GameSaveStore.IronmanSlot&&(!fromTitle||backup||_session!=null)))return;
             var data = GameSaveStore.Inspect(slot, backup);
             if (!data.Valid) { ShowModal("불러오기 불가", data.Error ?? "저장 파일이 없습니다.", "확인"); return; }
             string message = data.Label + (backup ? " (이전 백업)" : "") + "\n" + data.ClubName + " / " + data.GameDate.ToString("yyyy.MM.dd") +
@@ -327,10 +336,11 @@ namespace BaseballDynasty
         }
         private void LoadFromSlot(int slot, bool backup)
         {
+            if(_session?.IsIronman==true||(slot==GameSaveStore.IronmanSlot&&(backup||_session!=null)))return;
             if (!GameSaveStore.TryLoad(slot, backup, out var loaded, out string error))
             {
                 Debug.LogWarning("Baseball Dynasty load failed: " + error);
-                var available = !backup ? GameSaveStore.Inspect(slot, true) : null;
+                var available = !backup&&slot!=GameSaveStore.IronmanSlot ? GameSaveStore.Inspect(slot, true) : null;
                 if (available != null && available.Valid)
                     ShowConfirmModal("이전 백업 복원", "현재 저장을 불러오지 못했습니다. 현재 진행은 유지 중입니다.\n백업: " +
                         available.ClubName + " / " + available.GameDate.ToString("yyyy.MM.dd") +
@@ -346,7 +356,7 @@ namespace BaseballDynasty
             // 모든 검사 후에만 기존 세션을 교체한다.
             _session = loaded;
             ResetSessionNavigation();
-            if (slot == 0 && !backup) _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
+            if ((slot == 0||slot==GameSaveStore.IronmanSlot) && !backup) _normalProgressSave.Acknowledge(_session, _session.Calendar.CurrentDate);
             if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(); return; }
             if (_session.Draft.InProgress) ShowDraftMarket();
             else ShowHome();

@@ -24,7 +24,7 @@ namespace BaseballDynasty
         {
             ClearScreen();
             _existingClubIndex = 0;
-            TradeLabel(_screen.transform, "기존 구단 선택", 50, _white, .065f, .875f, .94f, .97f, true);
+            TradeLabel(_screen.transform, _creatingIronman?"철인 도전 · 구단 선택":"기존 구단 선택", 50, _white, .065f, .875f, .94f, .97f, true);
             TradeLabel(_screen.transform, "2027년 1월 1일 · 10개 가상 구단 중 하나를 인수해 시즌을 시작합니다.",
                 25, _muted, .065f, .815f, .94f, .875f);
 
@@ -90,6 +90,7 @@ namespace BaseballDynasty
         private void CreateExistingClub()
         {
             var identity = StartingClubCatalog.Get(_existingClubIndex);
+            if(_creatingIronman){ConfirmIronmanStart(CreateExistingClubConfirmed);return;}
             if (GameSaveStore.Inspect(0).Exists || GameSaveStore.Inspect(0, true).Exists)
             {
                 ShowConfirmModal("기존 구단 시작", identity.Name + "으로 새 게임을 시작합니다. 현재 자동 저장 슬롯이 교체될 수 있습니다. 수동 저장은 유지됩니다.",
@@ -111,7 +112,18 @@ namespace BaseballDynasty
         {
             ResetSessionNavigation();
             _session.Tutorial.Start();
-            string saveMessage = AutoSaveReport();
+            string saveMessage;
+            if(_creatingIronman)
+            {
+                if(!InitializeIronman(out var error))
+                {
+                    _session=null;ClearIronmanIssue();ShowTitle();
+                    ShowModal("철인 도전 시작 실패",error+"\n전용 시작 저장을 완료하지 못했습니다.","확인");return;
+                }
+                _creatingIronman=false;
+                saveMessage="\n\n50년 철인 도전 · 전용 자동 저장 완료";
+            }
+            else saveMessage = AutoSaveReport();
             ShowHome();
             string result = existing ? "구단 인수 완료" : "구단 창단 완료";
             string introduction = existing ?
@@ -144,6 +156,13 @@ namespace BaseballDynasty
             var root = dialog.transform;
             string target = quit ? "종료" : "타이틀 복귀";
             TradeLabel(root, target, 36, _white, .07f, .77f, .93f, .94f, true);
+            if(_session.IsIronman)
+            {
+                TradeLabel(root,_session.ClubName+" · "+FormatDate(_session.Calendar.CurrentDate)+"\n철인 모드는 전용 자동 저장을 완료한 뒤에만 나갈 수 있습니다.",24,_muted,.07f,.35f,.93f,.76f);
+                SessionButton(root,"저장 후 "+target,_session.ClubColor,.07f,.10f,.55f,.28f,()=>EndCurrentSession(quit,true),23);
+                SessionButton(root,"취소",_panel2,.62f,.10f,.93f,.28f,CloseModal,23);
+                return;
+            }
             TradeLabel(root, _session.ClubName + " · " + FormatDate(_session.Calendar.CurrentDate) +
                 "\n자동 저장 슬롯에 현재 구단을 저장한 뒤 " + (quit ? "게임을 종료할 수 있습니다." : "타이틀로 돌아갈 수 있습니다.") +
                 "\n저장하지 않고 나가면 마지막 저장 이후의 변경사항이 사라집니다.",
@@ -155,7 +174,9 @@ namespace BaseballDynasty
 
         private void EndCurrentSession(bool quit, bool save)
         {
-            if (_progressBusy || _session == null) return;
+            if (_progressBusy || _session == null || IronmanBlocked) return;
+            bool ironman=_session.IsIronman;
+            if(ironman)save=true;
             if (save && !TrySaveCurrent(0, out string error))
             {
                 ShowModal("저장 실패", error + "\n현재 구단과 진행 정보는 유지됩니다. 저장 후 다시 시도하세요.", "확인");
@@ -172,7 +193,7 @@ namespace BaseballDynasty
                 return;
             }
             ShowTitle();
-            if (save) ShowModal("저장 완료", "자동 저장 슬롯에 구단을 기록했습니다. 이어하기 또는 저장 슬롯에서 다시 시작할 수 있습니다.", "확인");
+            if (save) ShowModal("저장 완료",ironman?"다이너스티 모드 > 철인 이어하기에서 재개할 수 있습니다.":"자동 저장 슬롯에 구단을 기록했습니다. 이어하기 또는 저장 슬롯에서 다시 시작할 수 있습니다.", "확인");
         }
 
         private void QuitApplication()

@@ -156,6 +156,11 @@ namespace BaseballDynasty
         public string OwnerName = "구단주";
         public string HomeCity = "서울";
         public string Difficulty = "보통";
+        // Null for ordinary games and all pre-v64 saves. A dedicated run ID and
+        // revision prevent stale in-process checkpoints from replacing the current one.
+        public string IronmanRunId;
+        public int IronmanRevision;
+        public bool IsIronman => !string.IsNullOrEmpty(IronmanRunId);
         public Color ClubColor = new(0.10f, 0.33f, 0.72f);
         public readonly SeasonCalendar Calendar = new(DynastyEnding.StartYear);
         public readonly RosterData Roster;
@@ -510,6 +515,7 @@ namespace BaseballDynasty
             if (Screen.width != _lastScreenWidth || Screen.height != _lastScreenHeight || Screen.safeArea != _lastSafeArea)
                 UpdateSafeArea();
             UpdateTutorialUI();
+            EnforceIronmanCheckpoint();
         }
 
         private void UpdateSafeArea()
@@ -583,6 +589,7 @@ namespace BaseballDynasty
 
         private void ShowTitle()
         {
+            _creatingIronman=false;
             ClearScreen();
 
             RuntimeUI.Panel(_screen.transform, "TopGlow", new Color(0.06f, 0.16f, 0.32f, 1f),
@@ -609,11 +616,13 @@ namespace BaseballDynasty
                 new Vector2(0.20f, 0.265f), new Vector2(0.80f, 0.32f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(_screen.transform, "기존 구단 시작", _panel2, _white,
-                new Vector2(.245f, .18f), new Vector2(.409f, .255f), Vector2.zero, Vector2.zero, ShowExistingClubSelection);
+                new Vector2(.105f, .18f), new Vector2(.295f, .255f), Vector2.zero, Vector2.zero, ShowExistingClubSelection);
             RuntimeUI.Button(_screen.transform, "새 구단 창단", _panel2, _white,
-                new Vector2(.418f, .18f), new Vector2(.582f, .255f), Vector2.zero, Vector2.zero, ShowClubCreation);
+                new Vector2(.305f, .18f), new Vector2(.495f, .255f), Vector2.zero, Vector2.zero, ShowClubCreation);
             RuntimeUI.Button(_screen.transform, "저장 슬롯", _panel2, _white,
-                new Vector2(.591f, .18f), new Vector2(.755f, .255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
+                new Vector2(.505f, .18f), new Vector2(.695f, .255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
+            RuntimeUI.Button(_screen.transform,"다이너스티 모드",new Color(.36f,.27f,.12f),_white,
+                new Vector2(.705f,.18f),new Vector2(.895f,.255f),Vector2.zero,Vector2.zero,ShowIronmanModeMenu);
             RuntimeUI.Button(_screen.transform, "게임 안내", _panel2, _white,
                 new Vector2(.34f, .095f), new Vector2(.495f, .165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
             RuntimeUI.Button(_screen.transform, "게임 종료", _panel2, _white,
@@ -657,7 +666,7 @@ namespace BaseballDynasty
             ClearScreen();
             _colorChoices.Clear();
 
-            RuntimeUI.Label(_screen.transform, "구단 생성", 52, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
+            RuntimeUI.Label(_screen.transform, _creatingIronman?"철인 도전 · 구단 창단":"구단 생성", 52, _white, TextAnchor.MiddleLeft, FontStyle.Bold,
                 new Vector2(0.08f, 0.84f), new Vector2(0.55f, 0.94f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Label(_screen.transform, "새로운 구단의 기본 정보를 설정합니다.", 25, _muted, TextAnchor.MiddleLeft, FontStyle.Normal,
@@ -758,6 +767,7 @@ namespace BaseballDynasty
                 ShowModal("구단명 중복", "이미 리그에 존재하는 이름입니다. 기존 구단 시작에서 해당 팀을 선택하거나 다른 구단명을 사용하세요.", "확인");
                 return;
             }
+            if(_creatingIronman){ConfirmIronmanStart(CreateClubConfirmed);return;}
             if (GameSaveStore.Inspect(0).Exists || GameSaveStore.Inspect(0, true).Exists)
             {
                 ShowConfirmModal("새 구단 창단", "새 구단을 창단하면 자동 저장 슬롯이 교체됩니다. 기존 수동 저장 슬롯은 보존됩니다.", "창단", CreateClubConfirmed);
@@ -1247,6 +1257,7 @@ namespace BaseballDynasty
             }
 
             _session.Tryouts.Refresh(_session.Calendar.CurrentDate.Year);
+            if(_session.IsIronman)AutoSaveReport();
             ShowTryoutMarket();
             ShowModal("새 트라이아웃 개최",
                 "새로운 참가자 명단이 생성되었습니다.\n기존 일반 참가자는 교체되며 실제 미지명·미계약 신인과 구단 방출 선수는 유지됩니다.\n비용: 0.3억",
@@ -1668,6 +1679,7 @@ namespace BaseballDynasty
             }
 
             _session.Staff.RefreshCandidates();
+            if(_session.IsIronman)AutoSaveReport();
             ShowHiringMarket();
             ShowModal("후보 검색 완료", "새로운 직원 후보를 확보했습니다.\n검색 비용 0.2억이 지출되었습니다.", "확인");
         }
@@ -1740,6 +1752,7 @@ namespace BaseballDynasty
 
             string oldName = _session.Staff.GetRoleName(candidate.Role);
             _session.Staff.HireCandidate(candidate, negotiatedSalary);
+            if(_session.IsIronman)AutoSaveReport();
 
             ShowFrontOffice();
             ShowModal("직원 계약 완료",
@@ -1931,6 +1944,7 @@ namespace BaseballDynasty
             string name = staff.Name;
             string role = staff.RoleLabel;
             _session.Staff.Fire(staff);
+            if(_session.IsIronman)AutoSaveReport();
             ShowFrontOffice();
             ShowModal("해고 완료", name + "을(를) 해고했습니다.\n" + role + " 보직은 현재 공석입니다.\n지출: " + FormatMoney(compensation), "확인");
         }
@@ -2146,7 +2160,7 @@ namespace BaseballDynasty
         {
             if (player == null) return;
             var retirement=player.Retired?_session.Career.Retirement(player):null;
-            readOnly=readOnly||player.Retired;
+            readOnly=readOnly||player.Retired||(_session.IsIronman&&DynastyEnding.IsComplete(_session));
             var draftProspect=player.Retired?null:_session.Draft.UncontractedProspect(player);
             if(draftProspect!=null)
             {
@@ -2154,7 +2168,7 @@ namespace BaseballDynasty
                 return;
             }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            tab = Mathf.Clamp(tab, 0, PlayerProfileDevTab);
+            tab = Mathf.Clamp(tab, 0, _session.IsIronman?PlayerProfileTabs.Length-1:PlayerProfileDevTab);
 #else
             tab = Mathf.Clamp(tab, 0, PlayerProfileTabs.Length - 1);
 #endif
@@ -2179,7 +2193,7 @@ namespace BaseballDynasty
                 (retirement?.Age??player.Age) + "세  /  " + player.HandednessLabel + (player.Retired ? "  ·  은퇴" : overseas?.Away==true ? "  ·  "+overseas.SearchClubLabel : ""), 21, _muted,
                 .045f,.845f,.73f,.895f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            RuntimeUI.Button(dialog.transform, tab == PlayerProfileDevTab ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
+            if(!_session.IsIronman)RuntimeUI.Button(dialog.transform, tab == PlayerProfileDevTab ? "DEV 닫기" : "DEV 실제 능력치", new Color(.40f,.23f,.13f), _white,
                 new Vector2(.76f,.875f),new Vector2(.955f,.96f),Vector2.zero,Vector2.zero,
                 () => ShowPlayerDetail(player, returnToList, tab == PlayerProfileDevTab ? 1 : PlayerProfileDevTab, readOnly));
 #endif
@@ -2591,6 +2605,7 @@ namespace BaseballDynasty
                     break;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 case PlayerProfileDevTab:
+                    if(_session.IsIronman)break;
                     var raw=ScoutingStars.CoreValues(p);
                     Add("DEV · 실제 원본 수치","종합(4개 평균) "+raw.Average().ToString("0.00")+" / 잠재 상한 "+(p.PotentialOverall>0?p.PotentialOverall.ToString():"0 (미설정)")+
                         "\n"+string.Join("  /  ",labels.Select((label,i)=>label+" "+raw[i]))+

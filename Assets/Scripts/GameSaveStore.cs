@@ -16,14 +16,15 @@ namespace BaseballDynasty
         public string ClubName, OwnerName, Difficulty, Error;
         public DateTime GameDate, SavedUtc;
         public float CashEok;
-        public string Label => Slot == 0 ? "자동 저장" : "슬롯 " + Slot;
+        public string Label => Slot == GameSaveStore.IronmanSlot ? "다이너스티 철인" : Slot == 0 ? "자동 저장" : "슬롯 " + Slot;
     }
 
     public static class GameSaveStore
     {
         public const int ManualSlots = 3;
-        public const int FormatVersion = 63;
-        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == 58 || version == 59 || version == 60 || version == 61 || version == 62 || version == FormatVersion;
+        public const int IronmanSlot = ManualSlots + 1;
+        public const int FormatVersion = 64;
+        private static bool Supported(int version) => version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || version == 22 || version == 23 || version == 24 || version == 25 || version == 26 || version == 27 || version == 28 || version == 29 || version == 30 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 || version == 36 || version == 37 || version == 38 || version == 39 || version == 40 || version == 41 || version == 42 || version == 43 || version == 44 || version == 45 || version == 46 || version == 47 || version == 48 || version == 49 || version == 50 || version == 51 || version == 52 || version == 53 || version == 54 || version == 55 || version == 56 || version == 57 || version == 58 || version == 59 || version == 60 || version == 61 || version == 62 || version == 63 || version == FormatVersion;
         private const uint Magic = 0x42534431; // BSD1
         private const int EndMarker = 0x19BD2027;
         private const int MaxPayload = 256 * 1024 * 1024;
@@ -49,6 +50,8 @@ namespace BaseballDynasty
             public byte[] Digest;
             public int Length;
             public HistoricalArchiveChunk[] Chunks;
+            public string IronmanRunId;
+            public int IronmanRevision;
         }
         private static readonly Dictionary<string, KnownSave> KnownSaves = new(StringComparer.Ordinal);
 
@@ -57,7 +60,8 @@ namespace BaseballDynasty
             // Bounded cache: only a small fingerprint, never a save graph or a payload.
             if (KnownSaves.Count >= 32 && !KnownSaves.ContainsKey(path)) KnownSaves.Clear();
             KnownSaves[path] = new KnownSave { Header = header, Digest = digest, Length = length,
-                Chunks = split ? HistoricalArchiveStore.Chunks(session) : Array.Empty<HistoricalArchiveChunk>() };
+                Chunks = split ? HistoricalArchiveStore.Chunks(session) : Array.Empty<HistoricalArchiveChunk>(),
+                IronmanRunId=session.IronmanRunId,IronmanRevision=session.IronmanRevision };
         }
 
         private static bool MatchesKnownSave(string path, SaveSlotInfo header, byte[] digest, int length)
@@ -75,8 +79,9 @@ namespace BaseballDynasty
         // 슬롯 번호만 경로에 허용한다. 구단명이나 외부 파일 경로를 사용하지 않는다.
         private static string SlotPath(int slot, bool backup, string directory = null)
         {
-            if (slot < 0 || slot > ManualSlots) throw new ArgumentOutOfRangeException(nameof(slot));
-            string name = slot == 0 ? "auto.bdsv" : "slot" + slot + ".bdsv";
+            if (slot < 0 || slot > IronmanSlot) throw new ArgumentOutOfRangeException(nameof(slot));
+            if(slot==IronmanSlot&&backup)throw new InvalidOperationException("철인 모드는 이전 저장을 불러올 수 없습니다.");
+            string name = slot == IronmanSlot ? "ironman.bdsv" : slot == 0 ? "auto.bdsv" : "slot" + slot + ".bdsv";
             return Path.Combine(directory ?? DirectoryPath, name + (backup ? ".bak" : ""));
         }
 
@@ -90,6 +95,13 @@ namespace BaseballDynasty
                 session.Trades.Clubs.Count != 9 || session.League.Seasons.Count == 0 || session.League.Futures == null ||
                 session.League.Futures.Seasons.Count != session.League.Seasons.Count)
                 throw new InvalidDataException("구단 운영 데이터가 누락되었습니다.");
+            if(session.IsIronman)
+            {
+                if(!Guid.TryParseExact(session.IronmanRunId,"N",out _)||session.IronmanRevision<0||
+                   session.Calendar.CurrentDate>DynastyEnding.EndDateFor(session))
+                    throw new InvalidDataException("철인 모드의 도전 식별자 또는 진행 기간이 유효하지 않습니다.");
+            }
+            else if(session.IronmanRevision!=0)throw new InvalidDataException("일반 모드에 철인 저장 번호가 있습니다.");
             if (session.Facilities.Management == null || session.Facilities.Management.Policies == null || session.Facilities.Management.Rivals == null || session.Facilities.Management.StadiumBusiness == null ||
                 session.Facilities.StadiumBusiness.Portfolios == null || session.Facilities.StadiumBusiness.Memorials == null ||
                 session.Business.Clubs.Count != 10 || session.Business.Clubs.Any(c => c.Community == null))
@@ -203,6 +215,7 @@ namespace BaseballDynasty
         public static byte[] EncodeV60ForTest(GameSession session) => EncodeVersion(session, 60);
         public static byte[] EncodeV61ForTest(GameSession session) => EncodeVersion(session, 61);
         public static byte[] EncodeV62ForTest(GameSession session) => EncodeVersion(session, 62);
+        public static byte[] EncodeV63ForTest(GameSession session) => EncodeVersion(session, 63);
         public static (int Inline, int Disk) HistoricalArchiveStateForTest(GameSession session)
         {
             var games = session.League.Seasons.Concat(session.League.Futures.Seasons)
@@ -460,6 +473,7 @@ namespace BaseballDynasty
             try
             {
                 string path = SlotPath(slot, backup);
+                if(slot==IronmanSlot)RecoverIronmanCommit(path);
                 info.Exists = File.Exists(path);
                 if (!info.Exists) return info;
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -533,25 +547,93 @@ namespace BaseballDynasty
             }
         }
 
+        // Only a temporary replacement file is permitted as crash recovery. It
+        // is never a selectable older checkpoint; restore it only if the destination
+        // is absent because an OS without File.Replace was interrupted mid-commit.
+        private static void RecoverIronmanCommit(string destination)
+        {
+            string pending=destination+".replace-pending";
+            if(!File.Exists(pending))return;
+            if(!File.Exists(destination))File.Move(pending,destination);
+            else File.Delete(pending);
+        }
+        // Recheck the actual current container's header and digest metadata. This
+        // catches a stale process or a replaced local file without decoding the
+        // entire save on every checkpoint. It is not server-backed anti-tampering.
+        private static bool IronmanCheckpointMatches(string path)
+        {
+            using var stream=OpenRead(path);
+            using var reader=new BinaryReader(stream,Encoding,true);
+            var header=new SaveSlotInfo { Slot=IronmanSlot };
+            ReadHeader(reader,header);
+            int length=reader.ReadInt32();
+            byte[] digest=reader.ReadBytes(DigestSize);
+            return length>0&&length<=MaxPayload&&digest.Length==DigestSize&&stream.Length-stream.Position==length&&
+                MatchesKnownSave(path,header,digest,length);
+        }
+
+        private static void CommitIronmanFile(string temporary,string destination)
+        {
+            RecoverIronmanCommit(destination);
+            if(!File.Exists(destination)){File.Move(temporary,destination);return;}
+            try { File.Replace(temporary,destination,null); }
+            catch(PlatformNotSupportedException)
+            {
+                string pending=destination+".replace-pending";
+                File.Move(destination,pending);
+                try { File.Move(temporary,destination); }
+                catch { File.Move(pending,destination);throw; }
+                // On crash, the next inspection deletes pending if current exists.
+                try { File.Delete(pending); } catch(IOException) { } catch(UnauthorizedAccessException) { }
+            }
+        }
         public static bool TrySave(int slot, GameSession session, out string reason) =>
             TrySaveAt(DirectoryPath, slot, session, out reason);
+        public static bool TryStartIronman(GameSession session,out string reason) =>
+            TrySaveAt(DirectoryPath,IronmanSlot,session,out reason,true);
 
-        private static bool TrySaveAt(string directory, int slot, GameSession session, out string reason)
+        private static bool TrySaveAt(string directory, int slot, GameSession session, out string reason,bool startIronman=false)
         {
             reason = "";
             string temp = null;
+            bool ironman=slot==IronmanSlot,committed=false;
+            int previousRevision=session?.IronmanRevision??0;
             var timing = LastSaveTiming = new StorageTiming();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 string destination = SlotPath(slot, false, directory);
+                if(session==null||session.IsIronman!=ironman)throw new InvalidOperationException("철인 도전과 일반 저장 슬롯을 섞을 수 없습니다.");
+                if(ironman)
+                {
+                    RecoverIronmanCommit(destination);
+                    if(startIronman)
+                    {
+                        if(previousRevision!=0)throw new InvalidOperationException("이미 시작한 철인 도전입니다.");
+                    }
+                    else
+                    {
+                        if(!File.Exists(destination))throw new InvalidOperationException("철인 도전의 현재 기록이 없습니다.");
+                        if(!KnownSaves.TryGetValue(destination,out var known))
+                        {
+                            ReadSlot(destination,slot,false,new StorageTiming());
+                            known=KnownSaves[destination];
+                        }
+                        if(known.IronmanRunId!=session.IronmanRunId||known.IronmanRevision!=previousRevision||
+                           session.Calendar.CurrentDate<known.Header.GameDate||!IronmanCheckpointMatches(destination))
+                            throw new InvalidOperationException("이전 철인 도전 또는 이전 시점으로 덮어쓸 수 없습니다.");
+                        // A completed campaign's official final checkpoint is immutable.
+                        if(known.Header.GameDate>=DynastyEnding.EndDateFor(session))return true;
+                    }
+                    session.IronmanRevision=checked(previousRevision+1);
+                }
                 PrepareEncode(session, FormatVersion);
                 timing.PrepareMs = clock.Elapsed.TotalMilliseconds;
                 Directory.CreateDirectory(directory);
                 clock.Restart();
                 // Autosaves are incremental. Manual slots intentionally remain
                 // self-contained, portable backups which can be shared alone.
-                string archiveDirectory = slot == 0 ? directory : null;
+                string archiveDirectory = slot == 0 || ironman ? directory : null;
                 HashSet<string> checkedArchives = null;
                 if (archiveDirectory != null)
                 {
@@ -598,18 +680,33 @@ namespace BaseballDynasty
                 }
                 clock.Restart();
                 // 손상된 현재 파일로 정상 백업을 덮어쓰지 않는다.
-                string backup = SlotPath(slot, true, directory);
-                if (File.Exists(destination) && !PayloadIntact(destination, slot, checkedArchives))
-                    backup = destination + ".damaged-" + Guid.NewGuid().ToString("N");
+                string backup = null;
+                if(!ironman)
+                {
+                    backup=SlotPath(slot,true,directory);
+                    if(File.Exists(destination)&&!PayloadIntact(destination,slot,checkedArchives))
+                        backup=destination+".damaged-"+Guid.NewGuid().ToString("N");
+                }
                 timing.RepairMs = clock.Elapsed.TotalMilliseconds;
                 clock.Restart();
-                CommitFile(temp, destination, backup);
+                if(ironman)
+                {
+                    if(!startIronman&&!IronmanCheckpointMatches(destination))throw new InvalidOperationException("저장 도중 철인 기록이 변경되었습니다.");
+                    CommitIronmanFile(temp,destination);
+                }
+                else CommitFile(temp,destination,backup);
+                committed=true;
                 timing.CommitMs += clock.Elapsed.TotalMilliseconds;
-                RememberSave(destination, writtenHeader, digest, length, session, split: archiveDirectory != null);
-                KnownSaves.Remove(backup);
+                try { RememberSave(destination, writtenHeader, digest, length, session, split: archiveDirectory != null); }
+                catch when(ironman) { KnownSaves.Remove(destination); } // the committed file, not a cache, is authoritative
+                if(backup!=null)KnownSaves.Remove(backup);
                 return true;
             }
-            catch (Exception error) { reason = error.Message; return false; }
+            catch (Exception error)
+            {
+                if(ironman&&session!=null&&!committed)session.IronmanRevision=previousRevision;
+                reason=error.Message;return false;
+            }
             finally
             {
                 if (temp != null)
@@ -654,6 +751,8 @@ namespace BaseballDynasty
             VerifyPayload(stream, slot, backup, out var info, out var digest, out int length);
             timing.HashMs = clock.Elapsed.TotalMilliseconds;
             var loaded = DecodeCheckedPayload(stream, info, timing, Path.GetDirectoryName(path));
+            if(loaded.IsIronman!=(slot==IronmanSlot)||(loaded.IsIronman&&(backup||loaded.IronmanRevision<=0)))
+                throw new InvalidDataException("철인 도전은 전용 최신 저장으로만 불러올 수 있습니다.");
             RememberSave(path, info, digest, length, loaded);
             clock.Restart();
             StartingClubCatalog.RefreshDefaultBranding(loaded);
@@ -670,7 +769,9 @@ namespace BaseballDynasty
             var timing = LastLoadTiming = new StorageTiming();
             try
             {
-                session = ReadSlot(SlotPath(slot, backup, directory), slot, backup, timing);
+                string path=SlotPath(slot,backup,directory);
+                if(slot==IronmanSlot)RecoverIronmanCommit(path);
+                session = ReadSlot(path,slot,backup,timing);
                 return true;
             }
             catch (Exception error) { reason = error.Message; return false; }
@@ -680,6 +781,7 @@ namespace BaseballDynasty
         // Explicit isolated directory for editor fixtures and the DEV benchmark; never redirect the live save directory.
         public static bool TrySaveForTest(string directory, int slot, GameSession session, out string reason) =>
             TrySaveAt(directory, slot, session, out reason);
+        public static bool TryStartIronmanForTest(string directory,GameSession session,out string reason)=>TrySaveAt(directory,IronmanSlot,session,out reason,true);
         public static bool TryLoadForTest(string directory, int slot, bool backup, out GameSession session, out string reason) =>
             TryLoadAt(directory, slot, backup, out session, out reason);
 #endif

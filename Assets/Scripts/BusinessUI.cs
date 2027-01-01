@@ -261,7 +261,7 @@ namespace BaseballDynasty
 
         private void OpenFinanceHistory()
         {
-            int year=Math.Min(_session.Calendar.CurrentDate.Year,DynastyEnding.LastYear);
+            int year=Math.Min(_session.Calendar.CurrentDate.Year,DynastyEnding.LastYearFor(_session));
             ShowIncomeStatementHistory(false,year);
         }
 
@@ -269,7 +269,7 @@ namespace BaseballDynasty
         {
             var finance=_session.Finance;
             var now=_session.Calendar.CurrentDate;
-            int currentYear=Math.Min(now.Year,DynastyEnding.LastYear);
+            int currentYear=Math.Min(now.Year,DynastyEnding.LastYearFor(_session));
             var years=finance.Reports.Select(r=>r.Year).Concat(new[]{currentYear}).Distinct().OrderBy(y=>y).ToList();
             if(!years.Contains(year))year=years.Last();
             int index=years.IndexOf(year);

@@ -419,7 +419,7 @@ namespace BaseballDynasty
                 var r = list[i];
                 var row = LeagueRow(content, i, r.LastClubId == 0, () => ShowCareerPlayer(r.Player, false, parent.IsChildOf(_modalLayer.transform) ? RememberModalScroll(ShowCareerCenter) : null));
                 LeagueColumns(row.transform, new[] { r.Date.ToString("yyyy.MM.dd"), DisplayPlayerName(r.Player) + " " + r.Player.PrimaryPosition, r.Age + "세",
-                    CareerClub(r.LastClubId), r.Reason, _session.Career.HallStatus(r.Player, _session.League, _session.Calendar.CurrentDate,hallContext) }, bounds);
+                    CareerClub(r.LastClubId), r.Reason, _session.Career.HallStatus(r.Player, _session.League, _session.Calendar.CurrentDate,hallContext,DynastyEnding.IsComplete(_session)) }, bounds);
             }
             if (list.Count == 0) TradeLabel(content, "아직 은퇴한 선수가 없습니다.", 24, _muted, 0.02f, 0.83f, 0.98f, 0.99f);
         }
@@ -486,7 +486,7 @@ namespace BaseballDynasty
                 .Concat(CareerData.ActiveHallCandidates(league,inducted).Select(p=>(Player:p,Retired:(RetirementRecord)null)))
                 .Where(x=>!_hallOwnOnly||x.Retired?.LastClubId==0||CareerData.Totals(league,x.Player,0).Played)
                 .Select(x=>(x.Player,x.Retired,Review:context.Evaluate(x.Player,false)))
-                .OrderByDescending(x=>x.Review.Qualified&&CareerData.HallReviewReady(x.Player,x.Retired,date))
+                .OrderByDescending(x=>x.Review.Qualified&&CareerData.HallReviewReady(x.Player,x.Retired,date,DynastyEnding.IsComplete(_session)))
                 .ThenByDescending(x=>x.Review.Qualified).ThenByDescending(x=>x.Review.WarComputed)
                 .ThenByDescending(x=>x.Review.Score).ThenByDescending(x=>x.Retired?.Date??date).ThenBy(x=>x.Player.Name).ToList();
             const int pageSize=40;
@@ -499,7 +499,7 @@ namespace BaseballDynasty
             for(int i=0;i<rows.Count;i++)
             {
                 var x=rows[i];var h=x.Review;var p=x.Player;
-                bool ready=CareerData.HallReviewReady(p,x.Retired,date);
+                bool ready=CareerData.HallReviewReady(p,x.Retired,date,DynastyEnding.IsComplete(_session));
                 string status=!ready&&x.Retired!=null?"대기 · "+x.Retired.Date.AddYears(3).ToString("yyyy.MM"):h.Qualified?"헌액 기준 충족":h.Verdict;
                 var row=LeagueRow(content,i,h.Qualified,()=>ShowHallReviewDetail(p,RememberModalScroll(ShowCareerCenter)));
                 LeagueColumns(row.transform,new[]{DisplayPlayerName(p)+" "+p.PrimaryPosition,x.Retired==null?"현역":x.Retired.Date.ToString("yyyy.MM.dd"),
@@ -517,7 +517,7 @@ namespace BaseballDynasty
         }
 
         private const string HallRulesText =
-            "현역 선수도 매년 시즌 결산에서 동일한 기록 기준으로 헌액합니다. 미헌액 은퇴 선수는 은퇴 3년 후 심사하며, 100년 엔딩 직전에는 대기 기간 없이 마지막 심사를 실시합니다. 국적 제한은 없습니다.\n\n"+
+            "현역 선수도 매년 시즌 결산에서 동일한 기록 기준으로 헌액합니다. 미헌액 은퇴 선수는 은퇴 3년 후 심사하며, 모드 종료 직전에는 대기 기간 없이 마지막 심사를 실시합니다. 국적 제한은 없습니다.\n\n"+
             "[종합 평가 / 100점]\n통산 WAR 40점: 타자·선발 45 WAR / 불펜 25 WAR 만점\n"+
             "전성기 WAR 30점: 최고 5시즌 WAR 합계, 타자·선발 27 / 불펜 15 만점\n"+
             "누적 기록 20점: 각 역할의 다음 목표 중 가장 높은 달성률. 타자 1,800안타 / 300HR / 6,500PA. 선발 150승 / 1,500K / 1,500이닝. 불펜 220SV / 250HLD / SV+HLD 300 / 550등판.\n"+
@@ -541,7 +541,7 @@ namespace BaseballDynasty
             var c=_session.Career;var date=_session.Calendar.CurrentDate;
             var retired=c.Retirement(player);var inducted=c.Induction(player);
             var h=new HallReviewContext(_session.League).Evaluate(player);
-            bool ready=CareerData.HallReviewReady(player,retired,date);
+            bool ready=CareerData.HallReviewReady(player,retired,date,DynastyEnding.IsComplete(_session));
             string status=inducted!=null?(inducted.WhileActive?"현역 헌액 완료":"헌액 완료"):
                 !ready&&retired!=null?"은퇴 후 대기 · "+retired.Date.AddYears(3).ToString("yyyy.MM.dd")+"부터 심사":
                 !ready?"심사 대상 아님":h.Qualified?"헌액 기준 충족 · 시즌 결산 심사":"현재 기준 미달";
@@ -558,7 +558,7 @@ namespace BaseballDynasty
                 "\nMVP "+h.Total.MvpAwards+"회 · 골든글러브 "+h.GoldGloves+"회 · 수비상 "+h.DefenseAwards+"회 · 개인 타이틀 "+h.StatTitles+"회"+
                 "\n\n성적 평가: "+h.Verdict+(h.Achievement==null?"":"\n충족 경로: "+h.Achievement)+
                 (inducted==null?"":"\n역사적 헌액 기록: "+inducted.Date.ToString("yyyy.MM.dd")+" · "+inducted.Achievement)+
-                "\n\n"+(retired==null?"현역도 기록 기준 충족 시 시즌 결산에서 헌액됩니다.":"은퇴일 "+retired.Date.ToString("yyyy.MM.dd")+" · 심사 가능일 "+(retired.Date.AddYears(3)>DynastyEnding.EndDate?DynastyEnding.EndDate:retired.Date.AddYears(3)).ToString("yyyy.MM.dd"))+
+                "\n\n"+(retired==null?"현역도 기록 기준 충족 시 시즌 결산에서 헌액됩니다.":"은퇴일 "+retired.Date.ToString("yyyy.MM.dd")+" · 심사 가능일 "+(retired.Date.AddYears(3)>DynastyEnding.EndDateFor(_session)?DynastyEnding.EndDateFor(_session):retired.Date.AddYears(3)).ToString("yyyy.MM.dd"))+
                 "\n점수는 정규시즌 기록으로 계산한 게임 내 평가이며 실제 투표율이 아닙니다.";
             var scroll=RuntimeUI.ScrollArea(dialog.transform,"HallReviewBody",new Vector2(.035f,.14f),new Vector2(.965f,.67f),Vector2.zero,Vector2.zero,Mathf.Max(380f,body.Split('\n').Sum(line=>Mathf.Max(1,Mathf.CeilToInt(line.Length/45f)))*31f));
             RuntimeUI.Label(scroll,body,23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
@@ -584,7 +584,7 @@ namespace BaseballDynasty
             TradeLabel(dialog.transform, DisplayPlayerName(player) + " · " + player.PrimaryPosition + (player.Retired ? " · 은퇴" : "") + (futures ? " · 일반 2군 ~WAR " : " · 통산 ~WAR ") + careerWar.ToString("0.00") +
                 (player.LegacyFather != null ? " · 부친 " + player.LegacyFather.Name : player.LegacySon != null ? " · 아들 " + player.LegacySon.Name : ""), 36, _white, 0.035f, 0.91f, 0.96f, 0.98f, true);
             TradeLabel(dialog.transform, (retired == null ? player.Age + "세 / " + (away ? overseas.SearchClubLabel : "현역·미계약") : "은퇴 " + retired.Date.ToString("yyyy.MM.dd") + " / " + retired.Age + "세 / " + CareerClub(retired.LastClubId)) +
-                "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate) + "  ·  인기도 " + PlayerPopularity.Score(player).ToString("0.0") + " / 100 (최고 " + PlayerPopularity.Peak(player).ToString("0.0") + ")", 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
+                "  ·  " + _session.Career.HallStatus(player, league, _session.Calendar.CurrentDate,null,DynastyEnding.IsComplete(_session)) + "  ·  인기도 " + PlayerPopularity.Score(player).ToString("0.0") + " / 100 (최고 " + PlayerPopularity.Peak(player).ToString("0.0") + ")", 22, _muted, 0.035f, 0.85f, 0.965f, 0.91f);
             AddMetricCard(dialog.transform, futures ? "2군 통산" : "1군 통산", totals.Seasons + "시즌", totals.Played ? totals.FirstYear + " ~ " + totals.LastYear : "경기 기록 없음", 0.035f, 0.70f, 0.245f, 0.84f);
             AddMetricCard(dialog.transform, "통산 경기", totals.Games + "G", player.IsPitcher ? "이닝 " + totals.Pitching.IP : "타석 " + totals.Batting.PA, 0.26f, 0.70f, 0.46f, 0.84f);
             AddMetricCard(dialog.transform, player.IsPitcher ? "통산 승리 / SV" : "통산 안타 / HR",
@@ -760,7 +760,7 @@ namespace BaseballDynasty
                 "\n기존 누적 기록: 타자 1,200안타 또는 200홈런, 투수 100승 / 180SV / 200HLD / SV+HLD 250 / 1,100K 중 하나.";
             var content=RuntimeUI.ScrollArea(dialog.transform,"JerseyReviewBody",new Vector2(.035f,.13f),new Vector2(.965f,.66f),Vector2.zero,Vector2.zero,Mathf.Max(400f,body.Split('\n').Sum(x=>Mathf.Max(1,Mathf.CeilToInt(x.Length/48f)))*32f));
             RuntimeUI.Label(content,body,23,_white,TextAnchor.UpperLeft,FontStyle.Normal,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
-            if(clubId==0&&error==null)
+            if(clubId==0&&error==null&&!(_session.IsIronman&&DynastyEnding.IsComplete(_session)))
                 RuntimeUI.Button(dialog.transform,"#"+number+" 영구결번 지정",_session.ClubColor,_white,new Vector2(.035f,.025f),new Vector2(.31f,.095f),Vector2.zero,Vector2.zero,()=>
                 {
                     var roster=league.Clubs[clubId].Roster;

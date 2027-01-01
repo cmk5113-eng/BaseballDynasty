@@ -82,7 +82,7 @@ namespace BaseballDynasty
 
         private bool CanAdvance()
         {
-            if (_session == null || _progressBusy || DynastyEnding.IsComplete(_session)) return false;
+            if (_session == null || _progressBusy || IronmanBlocked || DynastyEnding.IsComplete(_session)) return false;
             if (!_session.Draft.InProgress) return true;
             ShowDraftMarket();
             ShowModal("드래프트 진행 중", "남은 지명을 마친 뒤 다음 일정으로 진행할 수 있습니다.", "확인");
@@ -111,6 +111,7 @@ namespace BaseballDynasty
                 // The failed turn may have partially mutated the live graph.
                 _normalProgressSave.Reset();
                 _progressBusy = false;
+                IronmanTurnFailed(ex);
                 Debug.LogException(ex);
                 ShowModal("진행 오류", "일정 처리 중 오류가 발생했습니다. 자동 저장하지 않았습니다. 기존 저장을 다시 불러오세요.\n" + ex.Message, "확인");
                 return;
@@ -128,6 +129,7 @@ namespace BaseballDynasty
             var saveClock = System.Diagnostics.Stopwatch.StartNew();
             string saveMessage = QueueNormalProgressAutoSave(important);
             saveClock.Stop();
+            if(IronmanBlocked){_progressBusy=false;EnforceIronmanCheckpoint();return;}
             saveMessage += "\n\n" + turn.Timing.Describe(saveClock.ElapsedMilliseconds);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             Debug.Log("[NormalProgress] turn " + simulationMs + " ms; new matches " +
@@ -279,12 +281,12 @@ namespace BaseballDynasty
 
         private void OpenAutoProgress()
         {
-            if (_session==null || _progressBusy || DynastyEnding.IsComplete(_session)) return;
+            if (_session==null || _progressBusy || IronmanBlocked || DynastyEnding.IsComplete(_session)) return;
             ShowConfirmModal("완전 자동 진행",
-                "AI가 지명·계약·재계약·영입·트레이드·일반 구단 운영을 결정합니다. 직접 중단하거나 100년 엔딩까지 진행하며, 월마다 자동 저장합니다.",
+                "AI가 지명·계약·재계약·영입·트레이드·일반 구단 운영을 결정합니다. 직접 중단하거나 "+DynastyEnding.SeasonCount(_session)+"년 엔딩까지 진행하며, "+(_session.IsIronman?"완료 턴마다":"월마다")+" 자동 저장합니다.",
                 "시작", () =>
                 {
-                    if (_session==null || _progressBusy || DynastyEnding.IsComplete(_session)) return;
+                    if (_session==null || _progressBusy || IronmanBlocked || DynastyEnding.IsComplete(_session)) return;
                     // Save the current state before delegating irreversible in-game decisions.
                     if (!TrySaveCurrent(0,out string error))
                     {
@@ -300,7 +302,7 @@ namespace BaseballDynasty
         {
             var session=_session;
             var start=session.Calendar.CurrentDate;
-            var target=DynastyEnding.EndDate;
+            var target=DynastyEnding.EndDateFor(_session);
             var owner=new OwnerAutoManagement();
             CloseModal();
             _modalLayer.GetComponent<Image>().raycastTarget=true;
@@ -311,7 +313,7 @@ namespace BaseballDynasty
             TradeLabel(root,"완전 자동 진행 중",35,_white,.06f,.80f,.94f,.96f,true);
             var progress=RuntimeUI.Label(root,"",26,_white,TextAnchor.MiddleCenter,FontStyle.Normal,
                 new Vector2(.06f,.35f),new Vector2(.94f,.79f),Vector2.zero,Vector2.zero);
-            TradeLabel(root,"드래프트·계약·뉴스 대응 자동 처리 / 월간 자동 저장",19,_muted,.06f,.25f,.94f,.34f);
+            TradeLabel(root,"드래프트·계약·뉴스 대응 자동 처리 / "+(session.IsIronman?"턴별":"월간")+" 자동 저장",19,_muted,.06f,.25f,.94f,.34f);
             var stop=ProgressButton(root,"자동진행 중지",_session.ClubColor,.38f,.06f,.94f,.22f,()=>_cancelQuick=true);
             int wins=0,losses=0,ties=0,months=0,turns=0;
             DateTime saved=start;
@@ -336,8 +338,9 @@ namespace BaseballDynasty
                 {
                     owner.Tick(session);
                     _normalProgressSave.Queue(session,session.Calendar.CurrentDate,false);
+                    if(session.IsIronman&&!TrySaveCurrent(0,out saveError))saveError=saveError??"철인 자동 저장 실패";
                 }
-                catch(Exception ex) { error=ex; Debug.LogException(ex); }
+                catch(Exception ex) { error=ex; IronmanTurnFailed(ex); Debug.LogException(ex); }
             }
             var frameBudget=System.Diagnostics.Stopwatch.StartNew();
             while(error==null && saveError==null && !_cancelQuick && ReferenceEquals(session,_session) &&
@@ -358,13 +361,13 @@ namespace BaseballDynasty
                     months+=turn.SettledMonths;
                     _normalProgressSave.Queue(session,session.Calendar.CurrentDate,false);
                     var date=session.Calendar.CurrentDate;
-                    if(date.Year!=saved.Year || date.Month!=saved.Month)
+                    if(session.IsIronman||date.Year!=saved.Year || date.Month!=saved.Month)
                     {
                         if(TrySaveCurrent(0,out string issue)) saved=date;
                         else saveError=issue??"자동 저장 실패";
                     }
                 }
-                catch(Exception ex) { error=ex; Debug.LogException(ex); break; }
+                catch(Exception ex) { error=ex; IronmanTurnFailed(ex); Debug.LogException(ex); break; }
                 if(frameBudget.ElapsedMilliseconds>=12 && saveError==null)
                 {
                     UpdateProgress();
@@ -375,6 +378,7 @@ namespace BaseballDynasty
             }
             _autoAtCheckpoint=false; _autoRunning=false; _progressBusy=false;
             stop.interactable=false;
+            if(IronmanBlocked){EnforceIronmanCheckpoint();yield break;}
             if(error!=null)
             {
                 // Do not checkpoint a possibly partially mutated turn.
@@ -416,7 +420,7 @@ namespace BaseballDynasty
             RuntimeUI.Label(root, month.ToString("yyyy년 M월"), 32, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
                 new Vector2(.19f, .80f), new Vector2(.81f, .89f), Vector2.zero, Vector2.zero);
             ProgressButton(root, "▶", _panel2, .82f, .80f, .95f, .89f,
-                () => DrawQuickCalendar(month.AddMonths(1), selected)).interactable = month < new DateTime(DynastyEnding.EndDate.Year, DynastyEnding.EndDate.Month, 1);
+                () => DrawQuickCalendar(month.AddMonths(1), selected)).interactable = month < new DateTime(DynastyEnding.EndDateFor(_session).Year, DynastyEnding.EndDateFor(_session).Month, 1);
             string[] weekdays = { "일", "월", "화", "수", "목", "금", "토" };
             const float width = .90f / 7f;
             for (int col = 0; col < 7; col++)
@@ -431,8 +435,8 @@ namespace BaseballDynasty
                 DateTime date = month.AddDays(day - 1);
                 int slot = offset + day - 1, col = slot % 7, row = slot / 7;
                 float x = .05f + col * width, top = .74f - row * .082f;
-                string mark = date == today ? "오늘" : date == DynastyEnding.EndDate ? "엔딩" : events.ContainsKey(date) ? "일정" : own.Contains(date) ? "경기" : "";
-                bool enabled = date > today && date <= DynastyEnding.EndDate;
+                string mark = date == today ? "오늘" : date == DynastyEnding.EndDateFor(_session) ? "엔딩" : events.ContainsKey(date) ? "일정" : own.Contains(date) ? "경기" : "";
+                bool enabled = date > today && date <= DynastyEnding.EndDateFor(_session);
                 var b = ProgressButton(root, day + (mark == "" ? "" : "\n" + mark),
                     date == selected ? _session.ClubColor : _panel2, x + .003f, top - .076f, x + width - .003f, top,
                     () => DrawQuickCalendar(month, date), 21);
@@ -453,7 +457,7 @@ namespace BaseballDynasty
 
         private IEnumerator QuickAdvance(DateTime target)
         {
-            target = DynastyEnding.ClampTarget(target);
+            target = DynastyEnding.ClampTarget(_session,target);
             var start = _session.Calendar.CurrentDate;
             int firstSeasonIndex = Math.Max(0, _session.League.Seasons.Count - 1);
             var before = new HashSet<BallGame>(CompletedOwnGames(firstSeasonIndex));
@@ -472,6 +476,7 @@ namespace BaseballDynasty
             int months = 0;
             var timing = new ProgressTiming();
             Exception error = null;
+            string ironmanSaveError=null;
             void UpdateProgress()
             {
                 var date = _session.Calendar.CurrentDate;
@@ -492,8 +497,9 @@ namespace BaseballDynasty
                     var turn = SeasonTurnRunner.Advance(_session, SeasonTurnRunner.NextQuickStep(_session, target));
                     months += turn.SettledMonths;
                     timing.Add(turn.Timing);
+                    if(_session.IsIronman&&!TrySaveCurrent(0,out ironmanSaveError))break;
                 }
-                catch (Exception ex) { error = ex; Debug.LogException(ex); break; }
+                catch (Exception ex) { error = ex; IronmanTurnFailed(ex); Debug.LogException(ex); break; }
                 if (frameBudget.ElapsedMilliseconds >= 12)
                 {
                     UpdateProgress();
@@ -504,6 +510,7 @@ namespace BaseballDynasty
             UpdateProgress();
             _progressBusy = false;
             stop.interactable = false;
+            if(IronmanBlocked){EnforceIronmanCheckpoint();yield break;}
             if (error != null)
             {
                 _normalProgressSave.Reset(); // do not checkpoint a partially failed quick turn on exit
@@ -512,7 +519,7 @@ namespace BaseballDynasty
             }
             var end = _session.Calendar.CurrentDate;
             var saveClock = System.Diagnostics.Stopwatch.StartNew();
-            string saveMessage = end > start ? AutoSaveReport() : "";
+            string saveMessage = end > start ? (_session.IsIronman?"\n\n철인 자동 저장 완료":AutoSaveReport()) : "";
             saveClock.Stop();
             saveMessage += "\n\n" + timing.Describe(saveClock.ElapsedMilliseconds);
             if (DynastyEnding.IsComplete(_session)) { ShowDynastyEnding(saveMessage); yield break; }

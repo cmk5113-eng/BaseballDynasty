@@ -672,8 +672,8 @@ namespace BaseballDynasty
             retired!=null && date.Date>=retired.Date.Date.AddYears(3);
         // At the 100-year ending no further season can be simulated. Review waiting
         // retirees one final time, without lowering the actual performance standards.
-        public static bool HallReviewReady(PlayerData p, RetirementRecord retired, DateTime date)
-            => p!=null && (p.Retired ? retired!=null && (HallWaitComplete(retired,date)||DynastyEnding.IsComplete(date)) : retired==null);
+        public static bool HallReviewReady(PlayerData p, RetirementRecord retired, DateTime date,bool finalReview=false)
+            => p!=null && (p.Retired ? retired!=null && (HallWaitComplete(retired,date)||finalReview||DynastyEnding.IsComplete(date)) : retired==null);
 
         // Count distinct first-team seasons once; shorter active careers cannot pass
         // either the five-season evaluation or the original eight-season milestone rule.
@@ -682,12 +682,12 @@ namespace BaseballDynasty
                 .Where(p=>p!=null&&!p.Retired&&!inducted.Contains(p))
                 .GroupBy(p=>p).Where(g=>g.Count()>=HallReviewContext.MinimumSeasons).Select(g=>g.Key);
 
-        public string HallStatus(PlayerData p, LeagueSimulation league, DateTime date, HallReviewContext context=null)
+        public string HallStatus(PlayerData p, LeagueSimulation league, DateTime date, HallReviewContext context=null,bool finalReview=false)
         {
             var induction=Induction(p);
             if (induction != null) return induction.WhileActive ? "현역 헌액" : "헌액";
             var retired = Retirement(p);
-            if (!HallReviewReady(p,retired,date)) return retired==null ? "은퇴" : "은퇴 후 3년 대기";
+            if (!HallReviewReady(p,retired,date,finalReview)) return retired==null ? "은퇴" : "은퇴 후 3년 대기";
             if(!p.Retired && league.Seasons.Count(s=>s.Record(p)!=null)<HallReviewContext.MinimumSeasons)
                 return "현역";
             bool qualified=(context??new HallReviewContext(league)).Evaluate(p,false).Qualified;
@@ -695,7 +695,7 @@ namespace BaseballDynasty
         }
         // Called at annual career settlement and once more at the campaign ending.
         // An induction is permanent and the same player is never inducted twice.
-        public int ReviewHallOfFame(LeagueSimulation league,DateTime date)
+        public int ReviewHallOfFame(LeagueSimulation league,DateTime date,bool finalReview=false)
         {
             var context=new HallReviewContext(league);
             var inducted=new HashSet<PlayerData>(HallOfFame.Select(h=>h.Player));
@@ -709,7 +709,7 @@ namespace BaseballDynasty
                 inducted.Add(p);count++;
             }
             foreach(var entry in Retirements)
-                if(entry.Player!=null&&entry.Player.Retired&&HallReviewReady(entry.Player,entry,date))
+                if(entry.Player!=null&&entry.Player.Retired&&HallReviewReady(entry.Player,entry,date,finalReview))
                     Review(entry.Player,false);
             // Materialize before the induction set changes during enumeration.
             foreach(var p in ActiveHallCandidates(league,inducted).ToList())
