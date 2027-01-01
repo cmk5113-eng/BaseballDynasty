@@ -649,8 +649,11 @@ namespace BaseballDynasty
             if (pool.Count == 0)
                 pool = arms.Where(p => Rest(_lastStart, p, date) >= 4 && Wear(p, date) <= 55f && p.Stamina >= 56).ToList();
             if (pool.Count == 0) pool = rotation;
-            var starter = pool.OrderByDescending(p => Math.Min(12, Rest(_lastStart, p, date)) * (plan.Rest * 2.2f) +
-                PitchChoice(p, plan, date, futures, readOnly) + p.Stamina * .10f - Wear(p, date) * .45f).FirstOrDefault();
+            // Once eligible, take rotation turns rather than letting the strongest
+            // arm jump the queue after every weekly off day. Ability breaks ties.
+            var starter = pool.OrderByDescending(p => Rest(_lastStart, p, date))
+                .ThenByDescending(p => PitchChoice(p, plan, date, futures, readOnly) +
+                    p.Stamina * .10f - Wear(p, date) * (.35f + plan.Rest * .10f)).FirstOrDefault();
             ace = starter != null && rotation.Take(2).Contains(starter);
             return starter;
         }
@@ -812,19 +815,31 @@ namespace BaseballDynasty
             bool starter = active.Starts > 0;
             var plan = defense.Plan;
             float chronicLoad = Math.Max(0f, active.Player.TrainingFatigue - 45f);
-            float baseLimit = PlateAppearanceModel.BasePitchLimit(starter, active.Player.Stamina,
-                starter ? Wear(active.Player, date) : 0f, chronicLoad);
-            int pitchLimit = (int)Clamp(baseLimit * (starter ? plan.StarterPatience : 1f / (.82f + plan.BullpenAggression * .18f)), starter ? 55 : 18, starter ? 128 : 43);
+            int pitchLimit = PlateAppearanceModel.PitchChangeLimit(starter, active.Player.Stamina,
+                Wear(active.Player, date), chronicLoad, plan.StarterPatience, plan.BullpenAggression,
+                PlayerSkillRules.PitchFatigueMultiplier(active.Player));
             int hook = Math.Max(2, (int)Math.Round((5.0f - (plan.Tactics - 50) / 22f) * plan.StarterPatience));
             bool lateClose = inning >= 7 && Math.Abs(lead) <= 3;
             bool closer = inning >= 9 && lead > 0 && lead <= 3;
-            bool tired = active.Pitches * PlayerSkillRules.PitchFatigueMultiplier(active.Player) >= pitchLimit;
+            bool tired = active.Pitches >= pitchLimit;
             bool poor = starter && active.R >= hook && active.Pitches >= 34;
             bool leverage = lateClose && (runnersOn >= 2 || closer) && active.Pitches >= (starter ? 65 : 18) && plan.BullpenAggression >= .95f;
             bool blowout = Math.Abs(lead) >= 6 && inning >= 5 && starter && active.Pitches >= 68 && plan.StarterPatience <= 1.05f;
             if (!tired && !poor && !leverage && !blowout) return;
             var candidates = defense.Arms.Where(p => defense.Pitchers.All(x => x.Player != p)).ToList();
             if (candidates.Count == 0) return;
+            // Preserve starting arms for their rotation turns. Use SP in relief
+            // only when there are no reasonably recovered RP/CP arms left.
+            var bullpen = candidates.Where(p => p.PrimaryPosition != "SP" && Wear(p, date) <= 65f).ToList();
+            if (bullpen.Count > 0) candidates = bullpen;
+            else
+            {
+                // Emergency relief still avoids pitchers who started in the
+                // previous two days where another unused pitcher is available.
+                var emergency = candidates.Where(p => p.PrimaryPosition != "SP" ||
+                    Rest(_lastStart, p, date) >= 3).ToList();
+                if (emergency.Count > 0) candidates = emergency;
+            }
             float ReliefScore(PlayerData p)
             {
                 float quality = PitchChoice(p, plan, date, futures);

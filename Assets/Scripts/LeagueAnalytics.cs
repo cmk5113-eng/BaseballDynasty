@@ -340,7 +340,7 @@ namespace BaseballDynasty
         private static float Clamp(float value, float min, float max) => Math.Max(min, Math.Min(max, value));
 
         // Preserve the previous neutral (70 rating) probabilities while redistributing ability effects.
-        public const string BalanceRevision = "ability-balance-v2";
+        public const string BalanceRevision = "ability-balance-v3-workload";
         public static float EffectiveStuff(float stuff, float velocity) => stuff * .60f + velocity * .40f;
         public static float StrikeoutChance(float stuff, float contact, float discipline, PlayerData hitter, PlayerData pitcher) =>
             Clamp(.1966f + (stuff - 70f) * .0030f - (contact - 70f) * .0020f - (discipline - 70f) * .0010f
@@ -359,15 +359,27 @@ namespace BaseballDynasty
         public static float PitchFatiguePenalty(int pitches, bool starter, int stamina, float adjustedWear,
             float skillFatigueMultiplier, float environmentFatigueFactor)
         {
-            float threshold = starter ? Clamp(65f + (stamina - 70f) * .90f, 28f, 95f)
-                : Clamp(18f + (stamina - 70f) * .30f, 8f, 29f);
+            float threshold = starter ? Clamp(58f + (stamina - 70f) * .82f, 25f, 88f)
+                : Clamp(16f + (stamina - 70f) * .28f, 7f, 27f);
             float slope = Clamp(1f - (stamina - 70f) * .012f, .65f, 1.50f);
             return (Math.Max(0f, pitches - threshold) * .11f * slope * skillFatigueMultiplier
                 + Math.Max(0f, adjustedWear) * .025f) * environmentFatigueFactor;
         }
         public static float BasePitchLimit(bool starter, int stamina, float adjustedWear, float chronicLoad) =>
-            starter ? 98.7f + (stamina - 70f) * .70f - adjustedWear * .24f - chronicLoad * .24f
-                : 31.4f + (stamina - 70f) * .30f - chronicLoad * .10f;
+            starter ? 87f + (stamina - 70f) * .66f - adjustedWear * .24f - chronicLoad * .24f
+                : 29f + (stamina - 70f) * .28f - adjustedWear * .12f - chronicLoad * .10f;
+
+        // Bound actual pitches after BOTH manager patience and the InningsEater skill.
+        // A plate appearance is completed before changing pitchers; emergency games
+        // with no unused arm may exceed the normal change threshold.
+        public static int PitchChangeLimit(bool starter, int stamina, float adjustedWear, float chronicLoad,
+            float starterPatience, float bullpenAggression, float skillFatigueMultiplier)
+        {
+            float manager = starter ? starterPatience : 1f / (.82f + bullpenAggression * .18f);
+            float limit = BasePitchLimit(starter, stamina, adjustedWear, chronicLoad) * manager /
+                Clamp(skillFatigueMultiplier, .80f, 1f);
+            return (int)Clamp(limit, starter ? 48f : 14f, starter ? 112f : 40f);
+        }
 
         public static bool IsOutfield(string position) => position == "LF" || position == "CF" || position == "RF";
         public static bool IsInfield(string position) => position == "1B" || position == "2B" || position == "3B" || position == "SS";

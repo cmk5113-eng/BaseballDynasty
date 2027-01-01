@@ -613,14 +613,22 @@ public static class BaseballDynastyAnalyticsSmokeTest
         {
             int pitches = isStarter ? 90 : 28;
             float Fatigue(int stamina, float wear) => PlateAppearanceModel.PitchFatiguePenalty(pitches, isStarter, stamina, wear, 1f, 1f);
-            Check(Near(Fatigue(70,40f),(pitches-(isStarter?65:18))*.11f+1f) &&
+            Check(Near(Fatigue(70,40f),(pitches-(isStarter?58:16))*.11f+1f) &&
                 Fatigue(90,40f*PlateAppearanceModel.StaminaWearFactor(90)) < Fatigue(70,40f) &&
                 Fatigue(50,40f*PlateAppearanceModel.StaminaWearFactor(50)) > Fatigue(70,40f),
                 "neutral fatigue and stamina-dependent pitching performance");
-            Check(Near(PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0),isStarter?98.7f:31.4f) &&
+            Check(Near(PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0),isStarter?87f:29f) &&
                 PlateAppearanceModel.BasePitchLimit(isStarter,90,0,0)>PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0) &&
                 PlateAppearanceModel.BasePitchLimit(isStarter,50,0,0)<PlateAppearanceModel.BasePitchLimit(isStarter,70,0,0),
                 "stamina-dependent pitch limit");
+            int Limit(int stamina, float wear, float load, float patience = 1f, float skill = 1f) =>
+                PlateAppearanceModel.PitchChangeLimit(isStarter, stamina, wear, load, patience, 1f, skill);
+            Check(Limit(70,0,0)==(isStarter?87:29) &&
+                Limit(90,0,0)>Limit(70,0,0) && Limit(50,0,0)<Limit(70,0,0), "Actual pitch change threshold follows stamina");
+            Check(Limit(70,40,0)<Limit(70,0,0) && Limit(70,0,40)<Limit(70,0,0),
+                "Previous appearances and chronic load shorten the outing");
+            Check(Limit(70,0,0,1f,.8f)>Limit(70,0,0) &&
+                Limit(99,0,0,1.18f,.8f)<=(isStarter?112:40), "InningsEater remains useful without exceeding actual pitch limit");
         }
         var strong = PlateAppearanceModel.ContactHits(.075f, .035f, .008f, .007f, 99, 30, -18, 99, .012f, true, .085f, .012f);
         Check(strong.Single >= 0 && strong.Double >= 0 && strong.Triple >= 0 &&

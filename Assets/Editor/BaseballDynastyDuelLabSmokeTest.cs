@@ -309,6 +309,27 @@ public static class BaseballDynastyDuelLabSmokeTest
                 Check(rows.Length==item.Item2&&rows.All(x=>x.Split(',').Length==columns),"CSV record count/shape: "+item.Item1);
             }
 
+            // Regression for 300-inning seasons with elite stamina and InningsEater.
+            // The 144-game lab has a healthy five-man rotation and eight relief arms.
+            var workload = new DevDuelConfig { Games=144, Seed=20270325, CarryFatigue=true };
+            workload.A.SetGroup(true, 90, 90, 90, 99);
+            workload.A.GiveSkill(PlayerSpecialSkill.InningsEater, SpecialSkillGrade.S);
+            using var workloadLab = new DevDuelLab(workload);
+            while (!workloadLab.Finished) workloadLab.Step();
+            Check(workloadLab.Status=="COMPLETE", "144-game workload regression completed.");
+            foreach (var team in new[] { workloadLab.A, workloadLab.B })
+            {
+                var starters = team.Players.Where(p => p.Spec.Position=="SP").ToList();
+                Check(starters.All(p => p.Pitching.Starts >= 26 && p.Pitching.Starts <= 30),
+                    "Healthy five-man rotation shares starts.");
+                Check(starters.All(p => p.PitchingGames <= p.Pitching.Starts + 3),
+                    "Healthy bullpen protects the rotation from frequent relief outings.");
+                Check(starters.All(p => p.Pitching.Outs < 235 * 3),
+                    "No extreme full-season starter innings with a healthy roster.");
+                Check(team.Players.Where(p => p.Spec.Position!="SP").Sum(p => p.Pitching.Outs)>0,
+                    "RP/CP still carry relief innings.");
+            }
+
             var extreme=new DevDuelConfig { Games=48,Seed=17,CarryFatigue=true,UseForm=true };
             extreme.Preset(4);
             using var stronger=new DevDuelLab(extreme);
