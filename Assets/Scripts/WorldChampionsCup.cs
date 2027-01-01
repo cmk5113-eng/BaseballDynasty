@@ -12,12 +12,33 @@ namespace BaseballDynasty
         public double Points;
     }
 
+    // Historical display values are detached from the live player and club objects.
+    public sealed class WorldCupOverseasPlayer
+    {
+        public string Name, OriginClubName, Position, Role;
+        public int OriginClubId = -1;
+        public float BattingDelta, FieldingDelta, StarterDelta, BullpenDelta;
+        public string Contribution
+        {
+            get
+            {
+                var parts=new List<string>();
+                if(BattingDelta>.005f)parts.Add("타격 +"+BattingDelta.ToString("0.00"));
+                if(FieldingDelta>.005f)parts.Add("수비 +"+FieldingDelta.ToString("0.00"));
+                if(StarterDelta>.005f)parts.Add("선발 +"+StarterDelta.ToString("0.00"));
+                if(BullpenDelta>.005f)parts.Add("불펜 +"+BullpenDelta.ToString("0.00"));
+                return parts.Count==0?"전력 유지":string.Join(" / ",parts);
+            }
+        }
+    }
+
     public sealed class WorldCupEntry
     {
         public string Code, ClubName;
         public int Rank, DomesticClubId = -1;
         public float Batting, Fielding, Bullpen;
         public List<float> Starters = new();
+        public List<WorldCupOverseasPlayer> OverseasPlayers = new();
         public string Label => WorldChampionsCup.Country(Code) + " " + ClubName;
     }
 
@@ -40,6 +61,12 @@ namespace BaseballDynasty
         public List<WorldCupEntry> Entries = new();
         public List<WorldCupSeries> Series = new();
         public WorldCupEntry Entry(string code) => Entries.First(e => e.Code == code);
+        public WorldCupSeries ReunionSeries(WorldCupEntry entry, WorldCupOverseasPlayer player)
+        {
+            if(entry==null||entry.Code=="KR"||player==null||player.OriginClubId<0||
+                player.OriginClubId!=Entry("KR").DomesticClubId) return null;
+            return Series.FirstOrDefault(x=>(x.A=="KR"&&x.B==entry.Code)||(x.B=="KR"&&x.A==entry.Code));
+        }
         public string Result(string code)
         {
             if (Champion == code) return "우승";
@@ -58,10 +85,10 @@ namespace BaseballDynasty
         private static readonly float[] Strengths = { 80,73,72,77,70,72,71,70,74,63,64,60 };
         private static readonly string[][] Clubs =
         {
-            new[] {"보스턴 하버스", "시카고 아이언스", "로스앤젤레스 코멧츠"},
+            Array.Empty<string>(), // US: shared OverseasData.MajorClubs
             new[] {"몬테레이 콘도르스", "과달라하라 솔스", "푸에블라 재규어스"},
             new[] {"타이베이 제이드스", "타이난 웨이브스", "가오슝 스카이호크스"},
-            new[] {"도쿄 오리온스", "오사카 블레이즈", "후쿠오카 크레인스"},
+            Array.Empty<string>(), // JP: shared OverseasData.JapanClubs
             Array.Empty<string>(),
             new[] {"카라카스 카이만스", "마라카이 오셀롯츠", "발렌시아 스파크스"},
             new[] {"아바나 카퍼스", "산티아고 코럴스", "마탄사스 세이버스"},
@@ -111,7 +138,7 @@ namespace BaseballDynasty
                 return "\n월드 챔피언스 컵 개최 취소 · 한국시리즈 미확정";
             }
             var domestic = Snapshot(s, champion, to);
-            var edition = RunEdition(to.Year, domestic);
+            var edition = RunEdition(to.Year, domestic, s);
             string result = edition.Result("KR");
             bool own = champion.Id == 0;
             var winner = edition.Entry(edition.Champion);
@@ -119,7 +146,35 @@ namespace BaseballDynasty
                 "결승: " + winner.Label + " vs " + edition.Entry(edition.RunnerUp).Label +
                 "\n한국 대표 " + domestic.ClubName + " · " + result + "\n리그 > WCC에서 예선, 본선 및 역대 결과를 확인할 수 있습니다.",
                 champion.Id, own);
+            PublishOverseasNews(s,edition,to);
             return "\n월드 챔피언스 컵 · " + winner.Label + " 우승\n한국 대표 " + domestic.ClubName + " · " + result;
+        }
+
+        private static void PublishOverseasNews(GameSession s,WorldCupEdition edition,DateTime date)
+        {
+            var korean=edition.Entry("KR");
+            foreach(var entry in edition.Entries.Where(e=>e.OverseasPlayers.Count>0))
+            {
+                var reunited=entry.OverseasPlayers.Where(p=>edition.ReunionSeries(entry,p)!=null).ToList();
+                if(reunited.Count>0)
+                {
+                    var series=edition.ReunionSeries(entry,reunited[0]);
+                    string names=string.Join(", ",reunited.Select(p=>p.Name));
+                    string score=string.Join(" / ",series.Games.Select(g=>g.A+":"+g.B));
+                    s.Newsroom.Publish(date,NewsCategory.League,"WCC · "+names+", 친정팀 "+korean.ClubName+"과 재회",
+                        entry.Label+" 소속으로 "+series.Stage+"에서 맞붙었습니다.\n"+
+                        edition.Entry(series.A).ClubName+" "+series.WinsA+"-"+series.WinsB+" "+edition.Entry(series.B).ClubName+" · 경기별 "+score+" · 승자 "+edition.Entry(series.Winner).ClubName+
+                        "\n"+string.Join("\n",reunited.Select(p=>p.Name+" · "+p.Role+" · "+p.Contribution)),
+                        korean.DomesticClubId,korean.DomesticClubId==0);
+                }
+                var other=entry.OverseasPlayers.Except(reunited).ToList();
+                if(other.Count==0)continue;
+                bool own=other.Any(p=>p.OriginClubId==0);
+                int origin=own?0:other[0].OriginClubId;
+                s.Newsroom.Publish(date,NewsCategory.League,"WCC · 국내 리그 출신 선수 "+other.Count+"명, "+entry.ClubName+"에서 활약",
+                    entry.Label+" · "+edition.Result(entry.Code)+"\n"+
+                    string.Join("\n",other.Select(p=>p.Name+" ("+p.OriginClubName+" 출신) · "+p.Role+" · "+p.Contribution)),origin,own);
+            }
         }
 
         private static float Bat(PlayerData p) => .40f*p.Contact + .32f*p.Power + .23f*p.Discipline + .05f*p.Athleticism + (p.Clutch-50)*.035f;
@@ -160,6 +215,147 @@ namespace BaseballDynasty
             return e;
         }
 
+        // Only live contracts that have actually started by the tournament qualify.
+        // A November signing is for next season, and a player waiting for return is not on a foreign roster.
+        private static List<OverseasCase> ActiveTransfers(GameSession session,DateTime date)
+        {
+            if(session==null)return new List<OverseasCase>();
+            return session.Overseas.Cases.Where(c=>c!=null&&c.Player!=null&&c.Status==OverseasStatus.Abroad&&
+                c.Accepted!=null&&c.Offseason<date.Year&&c.Resolved!=default&&c.Resolved<date&&c.ContractEnd>date&&
+                c.OriginClubId>=0&&c.OriginClubId<session.League.Clubs.Count&&
+                !c.Player.Retired&&!MilitaryRules.IsServing(c.Player,date)&&
+                !PlayerLifeEvents.IsSuspended(c.Player,date)&&!session.Injuries.IsUnavailable(c.Player,date))
+                .OrderByDescending(c=>c.Resolved).GroupBy(c=>c.Player).Select(g=>g.First()).ToList();
+        }
+
+        private sealed class OverseasContribution
+        {
+            public OverseasCase Case;
+            public string Role;
+            public float Share, LevelBonus, Ability;
+        }
+
+        // The existing overseas season settles on Dec 1, three days after WCC.
+        // Use only already-recorded performance; a new Major contract gets a provisional role.
+        // Minor contracts without proven MLB reserve/regular status do not enter the WCC roster.
+        private static OverseasContribution Evaluate(OverseasCase c,int year)
+        {
+            var p=c.Player;
+            float ability=p.IsPitcher?Arm(p):Bat(p);
+            if(c.Accepted.League==OverseasLeague.Japan)
+                return new OverseasContribution { Case=c,Ability=ability,
+                    Role=ability>=85?"일본 주축(추정)":ability>=73?"일본 주전(추정)":"일본 백업(추정)",
+                    Share=ability>=85?.95f:ability>=73?.75f:.35f,LevelBonus=ability>=85?3f:0f };
+            var result=c.MajorSeasons?.Where(x=>x.Season<=year).OrderByDescending(x=>x.Season).FirstOrDefault();
+            if(result==null)
+                return c.Accepted.League!=OverseasLeague.Major?null:new OverseasContribution {
+                    Case=c,Ability=ability,Role="MLB 계약(전력 추정)",Share=.60f };
+            switch(result.Outcome)
+            {
+                case MajorSeasonOutcome.Star: return new OverseasContribution { Case=c,Ability=ability,Role="MLB 올스타급",Share=1f,LevelBonus=5f };
+                case MajorSeasonOutcome.Regular: return new OverseasContribution { Case=c,Ability=ability,Role="MLB 주전",Share=.85f,LevelBonus=2f };
+                case MajorSeasonOutcome.Reserve: return new OverseasContribution { Case=c,Ability=ability,Role="MLB 백업·중간계투",Share=.40f,LevelBonus=-2f };
+                default:return null; // short call-up or minor-only season
+            }
+        }
+
+        private static float Gain(float ability,float baseline,float share) =>
+            Math.Max(0f,Math.Min(99f,ability)-baseline)*share;
+
+        private static WorldCupOverseasPlayer PlayerSnapshot(GameSession session,OverseasContribution p)
+        {
+            var c=p.Case;
+            return new WorldCupOverseasPlayer { Name=c.Player.Name,OriginClubId=c.OriginClubId,
+                OriginClubName=session.League.Clubs[c.OriginClubId].Name(session.ClubName),
+                Position=c.Player.PrimaryPosition,Role=p.Role };
+        }
+
+        // Match players to genuine openings: at most one hitter per position, four
+        // starters and six relievers. Replace a synthetic counterpart, not add a whole new team.
+        private static void ApplyOverseas(GameSession session,WorldCupEntry entry,List<OverseasCase> cases,int year)
+        {
+            if(session==null||cases.Count==0)return;
+            var contributions=cases.Select(c=>Evaluate(c,year)).Where(c=>c!=null)
+                .OrderByDescending(c=>(c.Ability+c.LevelBonus)*c.Share).ThenBy(c=>c.Case.Player.Name,StringComparer.Ordinal).ToList();
+            float baseBat=entry.Batting,baseField=entry.Fielding,baseRelief=entry.Bullpen;
+            var hitters=contributions.Where(x=>!x.Case.Player.IsPitcher).ToList();
+            foreach(string pos in new[]{"C","SS","CF","2B","3B","RF","LF","1B","DH"})
+            {
+                var player=hitters.FirstOrDefault(x=>x.Case.Player.PrimaryPosition==pos);
+                if(player==null&&pos!="DH")
+                    player=hitters.Where(x=>FieldingAptitude.CanCover(x.Case.Player,pos))
+                        .OrderByDescending(x=>FieldingAptitude.Grade(x.Case.Player,pos)).ThenByDescending(x=>x.Ability).FirstOrDefault();
+                if(player==null&&pos=="DH")player=hitters.FirstOrDefault();
+                if(player==null)continue;
+                hitters.Remove(player);
+                var snapshot=PlayerSnapshot(session,player);
+                snapshot.Position=pos;
+                snapshot.BattingDelta=Gain(player.Ability+player.LevelBonus,baseBat,player.Share)/9f;
+                if(pos!="DH")
+                {
+                    var p=player.Case.Player;
+                    float field=29+FieldingAptitude.Grade(p,pos)*7+p.Athleticism*.10f;
+                    snapshot.FieldingDelta=Gain(field,baseField,player.Share)/8f;
+                }
+                entry.Batting+=snapshot.BattingDelta;entry.Fielding+=snapshot.FieldingDelta;
+                entry.OverseasPlayers.Add(snapshot);
+            }
+            var arms=contributions.Where(x=>x.Case.Player.IsPitcher).ToList();
+            var rotation=entry.Starters.Select((value,index)=>(value,index)).OrderBy(x=>x.value).Select(x=>x.index).ToList();
+            int slot=0;
+            foreach(var player in arms.Where(x=>x.Case.Player.PrimaryPosition=="SP").Take(4).ToList())
+            {
+                var snapshot=PlayerSnapshot(session,player);
+                int index=rotation[slot++];
+                snapshot.StarterDelta=Gain(player.Ability+player.LevelBonus,entry.Starters[index],player.Share);
+                entry.Starters[index]+=snapshot.StarterDelta;
+                entry.OverseasPlayers.Add(snapshot);arms.Remove(player);
+            }
+            foreach(var player in arms.Take(6))
+            {
+                var snapshot=PlayerSnapshot(session,player);
+                snapshot.BullpenDelta=Gain(player.Ability+player.LevelBonus,baseRelief,player.Share)/6f;
+                entry.Bullpen+=snapshot.BullpenDelta;entry.OverseasPlayers.Add(snapshot);
+            }
+        }
+
+        private static bool SharedLeague(string code)=>code=="US"||code=="JP";
+        private static IReadOnlyList<string> SharedClubs(string code)=>code=="US"?OverseasData.MajorClubs:OverseasData.JapanClubs;
+
+        private static WorldCupEntry LinkedClub(GameSession session,string code,string club,int year,int rank,List<OverseasCase> active)
+        {
+            int i=Array.IndexOf(Codes,code);
+            var rng=new GameRandom(unchecked(year*100003+GameRandom.StableHash(code+"|"+club)));
+            float strength=Strengths[i]+rng.Next(-5,6);
+            var entry=new WorldCupEntry { Code=code,ClubName=club,Rank=rank,
+                Batting=strength+rng.Next(-4,5),Fielding=strength+rng.Next(-5,6),Bullpen=strength+rng.Next(-5,6) };
+            for(int j=0;j<4;j++)entry.Starters.Add(strength+rng.Next(-5,6)+4-j*2);
+            var cases=active.Where(c=>c.Accepted.Club==club&&
+                (code=="JP"?c.Accepted.League==OverseasLeague.Japan:c.Accepted.League!=OverseasLeague.Japan)).ToList();
+            ApplyOverseas(session,entry,cases,year);
+            return entry;
+        }
+
+        // Lightweight per-edition domestic champion selection. It uses the complete
+        // shared club pool, their own seeded seasonal strength, and player contributions.
+        // No foreign games or season records are persisted.
+        private static WorldCupEntry LinkedChampion(GameSession session,string code,int year,int rank,List<OverseasCase> active)
+        {
+            return SharedClubs(code).Select(club=>LinkedClub(session,code,club,year,rank,active))
+                .OrderByDescending(e=>
+                {
+                    var rng=new GameRandom(unchecked(year*34123+GameRandom.StableHash(e.Code+"|"+e.ClubName+"|champion")));
+                    return .44*e.Batting+.12*e.Fielding+.30*e.Starters.Average()+.14*e.Bullpen+(rng.NextDouble()-.5)*20;
+                }).First();
+        }
+
+        // Exposed to the editor checks, using the exact same production model as the champion selection.
+        public static WorldCupEntry PreviewSharedClub(GameSession session,string code,string club,int year)
+        {
+            if(!SharedLeague(code)||!SharedClubs(code).Contains(club))throw new ArgumentException("WCC 해외 구단 정보가 유효하지 않습니다.");
+            return LinkedClub(session,code,club,year,0,ActiveTransfers(session,EventDate(year)));
+        }
+
         // Four same-region pairs where possible; if a ranking change leaves an odd
         // number in a region, leftover clubs play an intercontinental qualifier.
         private static List<(WorldCupEntry A, WorldCupEntry B)> Qualifiers(List<WorldCupEntry> entries)
@@ -189,7 +385,7 @@ namespace BaseballDynasty
 
         // Public for deterministic DEV/editor verification. The domestic champion
         // is supplied by Advance, and only one edition can ever be recorded per year.
-        public WorldCupEdition RunEdition(int year, WorldCupEntry domestic)
+        public WorldCupEdition RunEdition(int year, WorldCupEntry domestic, GameSession session = null)
         {
             var existing = History.FirstOrDefault(e => e.Year==year);
             if (existing != null) return existing;
@@ -197,12 +393,13 @@ namespace BaseballDynasty
                 throw new ArgumentException("WCC 개최 연도 또는 국내 우승 구단 정보가 유효하지 않습니다.");
             var edition = new WorldCupEdition { Year=year };
             var ranked = Ordered();
+            var active=ActiveTransfers(session,EventDate(year));
             for (int i=0;i<ranked.Count;i++)
             {
                 string code = ranked[i].Code;
                 var e = code=="KR" ? new WorldCupEntry { Code=domestic.Code, ClubName=domestic.ClubName, DomesticClubId=domestic.DomesticClubId,
                     Batting=domestic.Batting, Fielding=domestic.Fielding, Bullpen=domestic.Bullpen, Starters=new List<float>(domestic.Starters) }
-                    : Foreign(code,year,i+1);
+                    : SharedLeague(code)?LinkedChampion(session,code,year,i+1,active):Foreign(code,year,i+1);
                 e.Rank=i+1; edition.Entries.Add(e);
             }
             var rng = new GameRandom(unchecked(year*7919 + 0x574343));

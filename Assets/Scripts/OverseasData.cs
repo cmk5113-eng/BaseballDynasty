@@ -188,6 +188,9 @@ namespace BaseballDynasty
         public readonly List<OverseasCase> Cases=new();
         private static readonly string[] US={"뉴욕 메트로스","보스턴 하버스","시카고 릴레이스","로스앤젤레스 스타스","샌프란시스코 골든스","시애틀 노스윈드","텍사스 롱혼스","애틀랜타 피치스","덴버 서밋스","샌디에이고 웨이브스"};
         private static readonly string[] JP={"도쿄 팔콘즈","오사카 웨이브스","나고야 드래곤플라이","후쿠오카 블레이즈","삿포로 스노우캣츠","요코하마 블루웨일즈"};
+        // Shared immutable views: overseas negotiations and WCC use the same club identities.
+        public static IReadOnlyList<string> MajorClubs { get; } = Array.AsReadOnly(US);
+        public static IReadOnlyList<string> JapanClubs { get; } = Array.AsReadOnly(JP);
         public OverseasCase Active(PlayerData player)=>Cases.LastOrDefault(x=>x.Player==player&&(x.Pending||x.Away));
         public bool IsAway(PlayerData player)=>Cases.Any(x=>x.Player==player&&x.Away);
         public float Income(int club,int year)=>Cases.Where(x=>x.OriginClubId==club&&x.Accepted!=null&&x.Resolved.Year==year).Sum(x=>x.FeeEok);

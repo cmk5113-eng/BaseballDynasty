@@ -51,6 +51,7 @@ namespace BaseballDynasty
         // v0.19의 필드 순서와 레이아웃 해시를 그대로 복원한다. 새 필드만 제외한다.
         private static bool LegacyField(Type type, FieldInfo field, int version)
         {
+            if (version < 63 && type == typeof(WorldCupEntry) && field.Name == nameof(WorldCupEntry.OverseasPlayers)) return false;
             if (version < 62 && type == typeof(GameSession) && field.Name == nameof(GameSession.WorldCup)) return false;
             if (type == typeof(BallGame) && field.Name == "_archiveSlice") return false;
             if (version < 61 && ((type == typeof(ClubBusiness) || type == typeof(BusinessMonth)) && field.Name.StartsWith("Rival", StringComparison.Ordinal) ||
@@ -1076,6 +1077,7 @@ namespace BaseballDynasty
                 if (_version < 26 && value is LeagueClub oldClub) oldClub.OriginalIndex = oldClub.Id;
                 if (_version < 26 && value is FacilityData oldStadium) oldStadium.BaseStadiumSeats = 24000;
                 if (_version < 25 && value is FAMarket oldFA) oldFA.PendingCompensations = new List<PendingFACompensation>();
+                if (_version < 63 && value is WorldCupEntry oldCupEntry) oldCupEntry.OverseasPlayers = new List<WorldCupOverseasPlayer>();
                 if (_version < 62 && value is GameSession oldWorldCup) oldWorldCup.WorldCup = new WorldChampionsCup();
                 if(_version<35&&value is GameSession oldInternationalTransfers)oldInternationalTransfers.Overseas=new OverseasData();
                 if(_version<35&&value is PlayerData oldPosting)oldPosting.PostingServiceSeasons=-1;
