@@ -43,7 +43,7 @@ public static class BaseballDynastyRookieSmokeTest
         Check(Signature(s.Draft) == Signature(repeat), "Same-year deterministic generation");
         var strengths = new System.Collections.Generic.HashSet<int>();
         var pitcherCounts = new System.Collections.Generic.HashSet<int>();
-        int elite = 0, total = 0;
+        int elite = 0, total = 0, closers = 0, totalPitchers = 0;
         for (int year = 2027; year < 2047; year++)
         {
             var market = new DraftMarket(s.Roster, s.Trades, s.Finance, new DateTime(year, 1, 1));
@@ -60,10 +60,15 @@ public static class BaseballDynastyRookieSmokeTest
             Check(list.Any(c => c.Player.PotentialOverall >= 78 && Ability(c.Player) < 65), "Raw upside");
             Check(list.Any(c => c.Player.IsCollegeGraduate && c.Player.PotentialOverall < 68), "College depth");
             int stars = list.Count(c => c.Player.PotentialOverall >= 88);
-            strengths.Add(stars); pitcherCounts.Add(list.Count(c => c.Player.IsPitcher));
+            int pitchers = list.Count(c => c.Player.IsPitcher);
+            var classClosers = list.Where(c => c.Player.PrimaryPosition == "CP").Select(c => c.Player).ToList();
+            Check(classClosers.All(p => p.IsPitcher && p.PositionSkills.Contains("CP A")), "Closer prospect position and type");
+            closers += classClosers.Count; totalPitchers += pitchers;
+            strengths.Add(stars); pitcherCounts.Add(pitchers);
             elite += stars; total += list.Count;
         }
         Check(strengths.Count > 1 && pitcherCounts.Count > 1, "Annual class variation");
+        Check(closers >= totalPitchers * .06 && closers <= totalPitchers * .14, "Long-term closer supply (target 10% of pitchers)");
         Check(elite >= total * .015 && elite <= total * .02, "Bounded elite distribution");
         Check(s.Draft.RemainingClassReport(70).Contains("현재 기량 추정") && !s.Draft.RemainingClassReport(70).Contains("잠재력 추정"), "Current-only scouting report");
         var prospect = s.Draft.Prospects[0];

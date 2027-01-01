@@ -305,7 +305,9 @@ namespace BaseballDynasty
                 };
                 if (pitcher)
                 {
-                    p.PrimaryPosition = rng.NextDouble() < 0.6 ? "SP" : "RP";
+                    // Keep the starter share unchanged; reserve a quarter of relief prospects for CP.
+                    double roleRoll = rng.NextDouble();
+                    p.PrimaryPosition = roleRoll < .60 ? "SP" : roleRoll < .90 ? "RP" : "CP";
                     p.Stuff = RookieSkill(rng, baseline, archetype, 0);
                     p.Control = RookieSkill(rng, baseline, archetype, 1);
                     p.Velocity = RookieSkill(rng, baseline, archetype, 2);

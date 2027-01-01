@@ -611,7 +611,9 @@ namespace BaseballDynasty
 
             if (pitcher)
             {
-                p.PrimaryPosition = rng.Next(4) == 0 ? "RP" : "SP";
+                // Preserve the 75% starter share and the existing random-stream draw.
+                int roleRoll = rng.Next(20);
+                p.PrimaryPosition = roleRoll % 4 != 0 ? "SP" : roleRoll == 0 ? "CP" : "RP";
                 p.Stuff = rng.Next(min, max + 1);
                 p.Control = rng.Next(min - 5, max);
                 p.Velocity = rng.Next(min - 3, max + 1);

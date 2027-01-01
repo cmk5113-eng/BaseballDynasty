@@ -1200,7 +1200,7 @@ namespace BaseballDynasty
 
             var player = CreateCommon(rng, serial, jersey, firstTeam);
             player.Type = PlayerType.Pitcher;
-            player.PrimaryPosition = index < (firstTeam ? 5 : 4) ? "SP" : (firstTeam && index == 11 ? "CP" : "RP");
+            player.PrimaryPosition = index < (firstTeam ? 5 : 4) ? "SP" : index == (firstTeam ? 11 : 13) ? "CP" : "RP";
             player.Stuff = Next(rng, floor, ceiling);
             player.Control = Next(rng, floor - 4, ceiling - 2);
             player.Velocity = Next(rng, floor - 2, ceiling);

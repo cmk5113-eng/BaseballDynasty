@@ -11,9 +11,40 @@ public static class BaseballDynastySupplySmokeTest
         if (!value) throw new Exception(message);
     }
 
+    private static void VerifyCloserSupply()
+    {
+        bool ValidCloser(PlayerData p) => p.PrimaryPosition == "CP" && p.IsPitcher &&
+            p.PositionSkills.Contains("CP A") && p.PitchSkills.Count >= 2;
+        var roster = PlayerGenerator.Generate();
+        Check(roster.FirstTeam.Count(ValidCloser) == 1 && roster.SecondTeam.Count(ValidCloser) == 1,
+            "Both initial squads have a closer");
+        var tryouts = new TryoutMarket();
+        Check(tryouts.Candidates.Count(c => ValidCloser(c.Player)) == 1, "Initial tryout closer");
+        tryouts.Refresh();
+        Check(tryouts.Candidates.Count(c => ValidCloser(c.Player)) == 1, "Refreshed tryout closer");
+        var emergency = tryouts.CreateEmergencyPlayer("CP", 1, new DateTime(2027, 1, 1),
+            new System.Collections.Generic.HashSet<string>());
+        Check(ValidCloser(emergency), "Emergency closer is a pitcher");
+        var foreign = new ForeignPlayerMarket(20270101);
+        int pitchers = 0, closers = 0;
+        for (int batch = 0; batch < 40; batch++)
+        {
+            foreach (var candidate in foreign.Candidates)
+            {
+                if (candidate.Player.IsPitcher) pitchers++;
+                if (candidate.Player.PrimaryPosition != "CP") continue;
+                Check(ValidCloser(candidate.Player), "Foreign closer position and type");
+                closers++;
+            }
+            foreign.Refresh();
+        }
+        Check(closers >= pitchers * .015 && closers <= pitchers * .10, "Foreign closer supply (target 5% of pitchers)");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Player Supply")]
     public static void Run()
     {
+        VerifyCloserSupply();
         var s = new GameSession();
         s.Draft.Start(DraftMarket.EventDate(2027));
         s.Draft.DelegateRemaining(70);

@@ -192,7 +192,7 @@ namespace BaseballDynasty
             int seed = unchecked(20270311 + (++_generation * 97) + clubId * 7919 + date.Year * 31 + date.DayOfYear);
             var random = new Random(seed);
             var names = new GameRandom(unchecked(seed * 397 + 11273));
-            bool pitcher = role == "SP" || role == "RP";
+            bool pitcher = role == "SP" || role == "RP" || role == "CP";
             var p = new PlayerData {
                 Name = KoreanNamePool.NextUnique(names, reserved), Age = random.Next(22, 32),
                 Type = pitcher ? PlayerType.Pitcher : PlayerType.Batter, PrimaryPosition = role, Nationality = "한국",
@@ -253,7 +253,7 @@ namespace BaseballDynasty
 
                 if (pitcher)
                 {
-                    p.PrimaryPosition = i < 3 ? "SP" : "RP";
+                    p.PrimaryPosition = i < 3 ? "SP" : i == 6 ? "CP" : "RP";
                     p.Stuff = rng.Next(baseMin, baseMax + 1);
                     p.Control = rng.Next(baseMin - 4, baseMax);
                     p.Velocity = rng.Next(baseMin - 3, baseMax + 1);
