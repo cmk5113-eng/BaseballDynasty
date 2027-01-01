@@ -20,8 +20,8 @@ public static class BaseballDynastyNavigationSmokeTest
         Check(NavigationCatalog.Sections(MainSection.News), new[] { "최근소식", "내소식", "구단별소식", "리그소식" });
         Check(NavigationCatalog.Sections(MainSection.Club), new[] { "구단정보", "프런트", "재정", "시설", "사업" });
         Check(NavigationCatalog.Sections(MainSection.Roster), new[] { "1군", "2군", "훈련", "메디컬", "선수수급", "라인업", "전력분석실" });
-        Check(NavigationCatalog.Sections(MainSection.League), new[] { "일정", "팀순위", "선수순위", "기록실", "명예의 전당" });
-        Check(NavigationCatalog.Sections(MainSection.Settings), new[] { "저장 / 불러오기" });
+        Check(NavigationCatalog.Sections(MainSection.League), new[] { "일정", "팀순위", "선수순위", "기록실", "명예의 전당", "WCC" });
+        Check(NavigationCatalog.Sections(MainSection.Settings), new[] { "저장 / 불러오기", "튜토리얼 및 도움말" });
         Check(NavigationCatalog.Sections(MainSection.Home), Array.Empty<string>());
         Check(NavigationCatalog.Sections(MainSection.Search), Array.Empty<string>());
         var profileTabs=(string[])typeof(BaseballDynastyApp).GetField("PlayerProfileTabs",

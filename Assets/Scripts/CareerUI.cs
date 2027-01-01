@@ -120,7 +120,9 @@ namespace BaseballDynasty
             if (crest != null) ClubEmblems.Add(dialog.transform, crest, .035f, .85f, .115f, .985f);
             float titleLeft = crest == null ? .035f : .13f;
             TradeLabel(dialog.transform,CareerClub(id)+" · 구단 역사",38,_white,titleLeft,.91f,.965f,.985f,true);
-            TradeLabel(dialog.transform,"게임 내 정규시즌 누계 · 한국시리즈 우승 및 준우승",21,_muted,titleLeft,.85f,.965f,.91f);
+            var worldCups=_session.WorldCup.History.Where(e=>e.Entry("KR").DomesticClubId==id).ToList();
+            TradeLabel(dialog.transform,"월드 챔피언스 컵 · 진출 "+worldCups.Count+"회 / 우승 "+worldCups.Count(e=>e.Champion=="KR")+
+                "회 / 준우승 "+worldCups.Count(e=>e.RunnerUp=="KR")+"회",21,_muted,titleLeft,.85f,.965f,.91f);
             for(int i=0;i<league.Clubs.Count;i++)
             {
                 int selected=i;float x=.035f+i*.93f/league.Clubs.Count;

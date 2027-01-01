@@ -139,6 +139,7 @@ namespace BaseballDynasty
             SkillLearningEvents.Advance(s, previousDate, milestone.Date);
             if (!finalTurn) PlayerLifeEvents.Advance(s, previousDate, milestone.Date);
             string internationalSummary = s.International.Advance(s,previousDate,milestone.Date);
+            internationalSummary += s.WorldCup.Advance(s, previousDate, milestone.Date);
             militarySummary += MilitaryRules.Advance(s, milestone.Date, false);
             string faSummary = s.FreeAgents.Advance(milestone.Date, s.ClubName, s.Career, s.League, s.Rivals, s.Tryouts) + compensationSummary;
             faSummary+=s.Overseas.Advance(s,previousDate,milestone.Date,!finalTurn);

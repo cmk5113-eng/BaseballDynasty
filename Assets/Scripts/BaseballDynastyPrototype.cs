@@ -23,7 +23,8 @@ namespace BaseballDynasty
         GameTurn,
         FADeadline,
         International,
-        OverseasPosting
+        OverseasPosting,
+        WorldCup
     }
 
     [Serializable]
@@ -82,6 +83,9 @@ namespace BaseballDynasty
                 else schedule.Add(new SeasonMilestone(SeasonPhase.International, eventDate.Value, InternationalData.Name(kind),
                     "국가대표 선발 및 국제대회 개최. 경기 결과와 FA 포상일수를 확인할 수 있습니다."));
             }
+            if (WorldChampionsCup.IsCupYear(year))
+                schedule.Add(new SeasonMilestone(SeasonPhase.WorldCup, WorldChampionsCup.EventDate(year), "월드 챔피언스 컵",
+                    "12개 리그 우승 구단의 세계 클럽 챔피언 결정전. 리그 > WCC에서 결과를 확인합니다."));
             return schedule.OrderBy(x => x.Date).ToList();
         }
 
@@ -176,6 +180,7 @@ namespace BaseballDynasty
         public ScoutingData Scouting = new();
         public GmDelegation Delegation = new();
         public InternationalData International = new();
+        public WorldChampionsCup WorldCup = new();
         public OverseasData Overseas = new();
         public OwnerProfile Owner = new();
         public TutorialProgress Tutorial = new();
