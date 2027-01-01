@@ -83,7 +83,7 @@ namespace BaseballDynasty
                 cards[index] = button;
             }
             Refresh();
-            SessionButton(_screen.transform, "뒤로", _panel2, .065f, .045f, .23f, .115f, ShowTitle);
+            SessionButton(_screen.transform, "뒤로", _panel2, .065f, .045f, .23f, .115f, ReturnFromClubSetup);
             SessionButton(_screen.transform, "구단 운영 시작", _accent, .715f, .045f, .935f, .115f, CreateExistingClub);
         }
 
@@ -193,7 +193,7 @@ namespace BaseballDynasty
                 return;
             }
             ShowTitle();
-            if (save) ShowModal("저장 완료",ironman?"다이너스티 모드 > 철인 이어하기에서 재개할 수 있습니다.":"자동 저장 슬롯에 구단을 기록했습니다. 이어하기 또는 저장 슬롯에서 다시 시작할 수 있습니다.", "확인");
+            if (save) ShowModal("저장 완료",ironman?"다이너스티 모드 > 철인 이어하기에서 재개할 수 있습니다.":"자동 저장 슬롯에 구단을 기록했습니다. 일반 > 이어하기 또는 저장 슬롯에서 다시 시작할 수 있습니다.", "확인");
         }
 
         private void QuitApplication()

@@ -13,26 +13,26 @@ namespace BaseballDynasty
 
         private void ShowIronmanModeMenu()
         {
-            var dialog=RosterDialog("IronmanMode",.18f,.12f);
-            var gold=new Color(.94f,.76f,.38f);
-            TradeLabel(dialog.transform,"다이너스티 모드 · 철인",40,gold,.06f,.84f,.94f,.97f,true);
-            TradeLabel(dialog.transform,"2027–2076 · 50시즌\n단 하나의 전용 자동 저장 · 이전 기록 불러오기 불가\n경기 진행 및 주요 결정을 완료할 때마다 저장합니다.\nDEV 실제 능력치 보기 금지 · 일반 모드 세이브와 분리",
-                25,_white,.06f,.54f,.94f,.84f);
-            var data=GameSaveStore.Inspect(GameSaveStore.IronmanSlot);
-            string detail=data.Valid?data.ClubName+" · "+data.GameDate.ToString("yyyy.MM.dd")+
-                (data.GameDate>=new DateTime(2077,1,1)?" · 완주":" · 진행 중"):data.Exists?"전용 저장을 읽을 수 없습니다.":"진행 중인 도전이 없습니다.";
-            TradeLabel(dialog.transform,detail,24,_muted,.06f,.445f,.94f,.54f,true);
-            SessionButton(dialog.transform,data.Valid&&data.GameDate>=new DateTime(2077,1,1)?"완주 기록 보기":"철인 이어하기",_accent,.06f,.33f,.94f,.43f,()=>{
-                ConfirmSlotLoad(GameSaveStore.IronmanSlot,false,true);
-            },25).interactable=data.Valid;
-            SessionButton(dialog.transform,"기존 구단으로 새 도전",_panel2,.06f,.17f,.49f,.29f,()=>{
+            _creatingIronman = false;
+            var root = DrawTitleSection("다이너스티","2027–2076 · 50시즌 철인 도전",ShowTitle);
+            var data = GameSaveStore.Inspect(GameSaveStore.IronmanSlot);
+            bool completed = data.Valid && data.GameDate >= new DateTime(2077,1,1);
+            var card = RuntimeUI.Panel(root,"IronmanResume",_panel,new Vector2(.08f,.47f),new Vector2(.92f,.76f),
+                Vector2.zero,Vector2.zero);
+            TradeLabel(card.transform,"전용 저장 기록",27,new Color(.94f,.76f,.38f),.04f,.65f,.64f,.94f,true);
+            string detail = data.Valid ? data.ClubName+" · "+data.OwnerName+" 구단주\n"+data.GameDate.ToString("yyyy.MM.dd")+
+                (completed?" · 완주":" · 진행 중") : data.Exists?"전용 저장을 읽을 수 없습니다.":"진행 중인 도전이 없습니다.";
+            TradeLabel(card.transform,detail,25,_muted,.04f,.13f,.63f,.65f).supportRichText=false;
+            SessionButton(card.transform,completed?"완주 기록 보기":"철인 이어하기",_accent,.68f,.20f,.96f,.80f,
+                ()=>ConfirmSlotLoad(GameSaveStore.IronmanSlot,false,true),29).interactable=data.Valid;
+            SessionButton(root,"기존 구단으로 새 도전",_panel2,.08f,.25f,.49f,.40f,()=>{
                 _creatingIronman=true;ShowExistingClubSelection();
-            },24);
-            SessionButton(dialog.transform,"새 구단으로 도전",_panel2,.51f,.17f,.94f,.29f,()=>{
+            },29);
+            SessionButton(root,"새 구단으로 도전",_panel2,.51f,.25f,.92f,.40f,()=>{
                 _creatingIronman=true;ShowClubCreation();
-            },24);
-            SessionButton(dialog.transform,"닫기",_panel2,.70f,.045f,.94f,.125f,CloseModal,23);
-            TradeLabel(dialog.transform,"새 도전은 이전 철인 기록을 대체합니다. 로컬 모드이며 온라인 검증은 아직 제공하지 않습니다.",18,_muted,.06f,.045f,.64f,.125f);
+            },29);
+            TradeLabel(root,"단일 전용 자동 저장 · 이전 기록 복원 및 DEV 능력치 보기 불가 · 새 도전 시 기존 철인 저장 대체\n현재 로컬 모드이며 온라인 검증은 아직 제공하지 않습니다.",
+                20,_muted,.08f,.145f,.92f,.24f);
         }
 
         private void ConfirmIronmanStart(Action start)

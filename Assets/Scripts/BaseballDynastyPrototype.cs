@@ -590,67 +590,88 @@ namespace BaseballDynasty
 
         private void ShowTitle()
         {
-            _creatingIronman=false;
+            _creatingIronman = false;
             ClearScreen();
 
-            RuntimeUI.Panel(_screen.transform, "TopGlow", new Color(0.06f, 0.16f, 0.32f, 1f),
-                new Vector2(0, 0.72f), Vector2.one, Vector2.zero, Vector2.zero);
+            // The title is a navigation hub, not a save/settings dashboard.
+            RuntimeUI.Panel(_screen.transform, "TitleIdentity", new Color(.045f,.09f,.17f,1f),
+                Vector2.zero, new Vector2(.565f,1f), Vector2.zero, Vector2.zero);
+            RuntimeUI.Panel(_screen.transform, "TitleAccent", new Color(.10f,.26f,.55f,1f),
+                new Vector2(.08f,.66f),new Vector2(.135f,.667f),Vector2.zero,Vector2.zero);
+            TradeLabel(_screen.transform,"BASEBALL",42,new Color(.48f,.66f,1f),.08f,.57f,.53f,.66f,true);
+            TradeLabel(_screen.transform,"DYNASTY",82,_white,.08f,.41f,.55f,.57f,true);
+            TradeLabel(_screen.transform,"구단주가 되어 왕조를 건설하십시오.",24,_muted,.08f,.32f,.53f,.40f);
+            TradeLabel(_screen.transform,GameVersion.Display,20,_muted,.08f,.055f,.53f,.12f);
 
-            RuntimeUI.Label(_screen.transform, "BASEBALL", 36, new Color(0.48f, 0.66f, 1f), TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.25f, 0.63f), new Vector2(0.75f, 0.71f), Vector2.zero, Vector2.zero);
+            var gold = new Color(.36f,.27f,.12f);
+            string[] labels = { "일반", "다이너스티", "명예의전당", "옵션", "종료" };
+            Action[] actions = { ShowNormalModeMenu, ShowIronmanModeMenu, ShowOwnerHallOfFame, ShowTitleOptions, () => OpenExitDialog(true) };
+            Color[] colors = { _accent, gold, _panel2, _panel2, _panel2 };
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float top = .865f - i * .147f;
+                SessionButton(_screen.transform, labels[i], colors[i], .625f, top-.12f, .92f, top, actions[i], 34);
+            }
+        }
 
-            RuntimeUI.Label(_screen.transform, "DYNASTY", 88, _white, TextAnchor.MiddleCenter, FontStyle.Bold,
-                new Vector2(0.18f, 0.49f), new Vector2(0.82f, 0.64f), Vector2.zero, Vector2.zero);
+        // Nested menus use the screen layer so their dialogs close back to the
+        // correct parent rather than revealing the title underneath.
+        private Transform DrawTitleSection(string title, string subtitle, Action back)
+        {
+            ClearScreen();
+            var root = _screen.transform;
+            TradeLabel(root,title,46,_white,.08f,.865f,.92f,.97f,true);
+            if (!string.IsNullOrWhiteSpace(subtitle))
+                TradeLabel(root,subtitle,24,_muted,.08f,.80f,.92f,.865f);
+            SessionButton(root,"뒤로",_panel2,.08f,.045f,.24f,.13f,back,25);
+            return root;
+        }
 
-            RuntimeUI.Label(_screen.transform, "구단주가 되어 재정과 선수단을 운영하고 왕조를 건설하십시오.", 29, _muted,
-                TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.15f, 0.42f), new Vector2(0.85f, 0.49f), Vector2.zero, Vector2.zero);
-
+        private void ShowNormalModeMenu()
+        {
+            _creatingIronman = false;
+            var root = DrawTitleSection("일반","100년 구단 운영",ShowTitle);
             var latest = LatestSaveForResume();
-            var resume = RuntimeUI.Button(_screen.transform, "이어하기", _accent, Color.white,
-                new Vector2(0.34f, 0.32f), new Vector2(0.66f, 0.40f), Vector2.zero, Vector2.zero,
-                () => ResumeLatest(latest));
-            resume.interactable = latest != null;
-            RuntimeUI.Label(_screen.transform, latest == null ? "이어갈 저장 기록이 없습니다." :
-                latest.ClubName + " · " + latest.GameDate.ToString("yyyy.MM.dd") + " · " + latest.Label + (latest.Backup ? " 백업" : ""),
-                20, _muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.20f, 0.265f), new Vector2(0.80f, 0.32f), Vector2.zero, Vector2.zero);
+            var card = RuntimeUI.Panel(root,"NormalResume",_panel,new Vector2(.08f,.47f),new Vector2(.92f,.76f),
+                Vector2.zero,Vector2.zero);
+            TradeLabel(card.transform,"최근 저장 기록",27,_white,.04f,.65f,.64f,.94f,true);
+            var detail = TradeLabel(card.transform,latest == null ? "이어갈 저장 기록이 없습니다." :
+                latest.ClubName+" · "+latest.OwnerName+" 구단주\n"+latest.GameDate.ToString("yyyy.MM.dd")+" · "+latest.Label+(latest.Backup?" 백업":""),
+                25,_muted,.04f,.13f,.63f,.65f);
+            detail.supportRichText=false;
+            SessionButton(card.transform,"이어하기",_accent,.68f,.20f,.96f,.80f,()=>ResumeLatest(latest),31).interactable=latest!=null;
 
-            RuntimeUI.Button(_screen.transform, "기존 구단 시작", _panel2, _white,
-                new Vector2(.105f, .18f), new Vector2(.295f, .255f), Vector2.zero, Vector2.zero, ShowExistingClubSelection);
-            RuntimeUI.Button(_screen.transform, "새 구단 창단", _panel2, _white,
-                new Vector2(.305f, .18f), new Vector2(.495f, .255f), Vector2.zero, Vector2.zero, ShowClubCreation);
-            RuntimeUI.Button(_screen.transform, "저장 슬롯", _panel2, _white,
-                new Vector2(.505f, .18f), new Vector2(.695f, .255f), Vector2.zero, Vector2.zero, () => ShowSaveCenter(true));
-            RuntimeUI.Button(_screen.transform,"다이너스티 모드",new Color(.36f,.27f,.12f),_white,
-                new Vector2(.705f,.18f),new Vector2(.895f,.255f),Vector2.zero,Vector2.zero,ShowIronmanModeMenu);
-            RuntimeUI.Button(_screen.transform, "게임 안내", _panel2, _white,
-                new Vector2(.105f, .095f), new Vector2(.335f, .165f), Vector2.zero, Vector2.zero, ShowAlphaGuide);
-            RuntimeUI.Button(_screen.transform, "구단주 명예의 전당", new Color(.36f,.27f,.12f), _white,
-                new Vector2(.35f,.095f),new Vector2(.65f,.165f),Vector2.zero,Vector2.zero,ShowOwnerHallOfFame);
-            RuntimeUI.Button(_screen.transform, "게임 종료", _panel2, _white,
-                new Vector2(.665f, .095f), new Vector2(.895f, .165f), Vector2.zero, Vector2.zero, () => OpenExitDialog(true));
+            SessionButton(root,"기존 구단 시작",_panel2,.08f,.25f,.35f,.40f,ShowExistingClubSelection,29);
+            SessionButton(root,"새 구단 창단",_panel2,.365f,.25f,.635f,.40f,ShowClubCreation,29);
+            SessionButton(root,"저장 슬롯",_panel2,.65f,.25f,.92f,.40f,()=>ShowSaveCenter(true),29);
+        }
 
-            RuntimeUI.Label(_screen.transform, GameVersion.Display, 20, new Color(0.40f, 0.45f, 0.54f),
-                TextAnchor.MiddleCenter, FontStyle.Normal,
-                new Vector2(0.4f, 0.04f), new Vector2(0.6f, 0.09f), Vector2.zero, Vector2.zero);
-            var license = RuntimeUI.Button(_screen.transform, "폰트 라이선스", _panel2, _muted,
-                new Vector2(0.82f, 0.04f), new Vector2(0.97f, 0.09f), Vector2.zero, Vector2.zero,
-                () => ShowModal("폰트 라이선스 (OFL 1.1)",
-                    Resources.Load<TextAsset>("BaseballDynastyUI-LICENSE")?.text ?? "폰트 라이선스는 프로젝트 Assets/Resources에서 확인할 수 있습니다.", "확인"));
-            license.GetComponentInChildren<Text>().fontSize = 18;
-            var music = RuntimeUI.Button(_screen.transform, "음악 설정", _panel2, _muted,
-                new Vector2(.03f, .04f), new Vector2(.18f, .09f), Vector2.zero, Vector2.zero, ShowBgmSettings);
-            music.GetComponentInChildren<Text>().fontSize = 20;
+        private void ReturnFromClubSetup()
+        {
+            if (_creatingIronman) ShowIronmanModeMenu();
+            else ShowNormalModeMenu();
+        }
+
+        private void ShowTitleOptions()
+        {
+            var root = DrawTitleSection("옵션","",ShowTitle);
+            SessionButton(root,"음악 설정",_panel2,.22f,.63f,.78f,.75f,ShowBgmSettings,30);
+            SessionButton(root,"게임 안내",_panel2,.22f,.48f,.78f,.60f,ShowAlphaGuide,30);
+            SessionButton(root,"폰트 라이선스",_panel2,.22f,.33f,.78f,.45f,()=>ShowModal("폰트 라이선스 (OFL 1.1)",
+                Resources.Load<TextAsset>("BaseballDynastyUI-LICENSE")?.text ?? "폰트 라이선스는 프로젝트 Assets/Resources에서 확인할 수 있습니다.","확인"),30);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            var benchmark = RuntimeUI.Button(_screen.transform, "DEV 장기 검증", _panel2, _white,
-                new Vector2(.19f, .04f), new Vector2(.38f, .09f), Vector2.zero, Vector2.zero, ShowDevLongRunSetup);
-            benchmark.GetComponentInChildren<Text>().fontSize = 20;
-            var duel = RuntimeUI.Button(_screen.transform, "DEV 2구단 실험", _panel2, _white,
-                new Vector2(.62f, .04f), new Vector2(.81f, .09f), Vector2.zero, Vector2.zero, ShowDevDuelSetup);
-            duel.GetComponentInChildren<Text>().fontSize = 20;
+            SessionButton(root,"개발자 도구",_panel2,.22f,.18f,.78f,.30f,ShowTitleDevTools,30);
 #endif
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private void ShowTitleDevTools()
+        {
+            var root = DrawTitleSection("개발자 도구","DEV 빌드 전용",ShowTitleOptions);
+            SessionButton(root,"장기 진행 검증",_panel2,.22f,.58f,.78f,.73f,ShowDevLongRunSetup,30);
+            SessionButton(root,"2구단 가상 실험",_panel2,.22f,.39f,.78f,.54f,ShowDevDuelSetup,30);
+        }
+#endif
 
         private void ShowAlphaGuide()
         {
@@ -717,7 +738,7 @@ namespace BaseballDynasty
                 new Vector2(0.08f, 0.06f), new Vector2(0.58f, 0.20f), Vector2.zero, Vector2.zero);
 
             RuntimeUI.Button(_screen.transform, "뒤로", _panel2, _white,
-                new Vector2(0.08f, 0.05f), new Vector2(0.19f, 0.11f), Vector2.zero, Vector2.zero, ShowTitle);
+                new Vector2(0.08f, 0.05f), new Vector2(0.19f, 0.11f), Vector2.zero, Vector2.zero, ReturnFromClubSetup);
 
             RuntimeUI.Button(_screen.transform, "구단 창단", _accent, Color.white,
                 new Vector2(0.72f, 0.05f), new Vector2(0.92f, 0.11f), Vector2.zero, Vector2.zero, CreateClub);
