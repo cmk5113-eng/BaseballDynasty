@@ -171,7 +171,8 @@ namespace BaseballDynasty
             _newsFilter = _newsPage = _newsClubId = 0;
             ClearNewsFilters();
             _newsTopicCache.Clear();
-            _scoutingMarket = 7; _scoutingPage = _scoutingType = 0; _scoutingSearch = "";
+            _scoutingMarket = 7; _scoutingPage = _scoutingType = 0; _scoutingSearch = ""; _scoutingUnder23Only=false;
+            ResetRosterBatchSelection();
             _rosterSort = _searchSort = _teamSort = 0; _rosterDescending = _searchDescending = _teamDescending = false;
             _careerTableSort = -1; _careerTableDescending = true;
             _leagueStatColumn[0] = 8; _leagueStatColumn[1] = 9; _leagueStatColumn[2] = 9; _leagueStatColumn[3] = 4;

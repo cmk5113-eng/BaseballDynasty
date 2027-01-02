@@ -6,13 +6,10 @@ namespace BaseballDynasty
 {
     public sealed partial class BaseballDynastyApp
     {
-        private int _scoutingMarket, _scoutingPage, _scoutingType;
+        private int _scoutingMarket=7, _scoutingPage, _scoutingType;
+        private bool _scoutingUnder23Only;
         private string _scoutingSearch = "";
-        private void OpenScoutingCenter()
-        {
-            _scoutingMarket = 7; _scoutingPage = 0; _scoutingType = 0; _scoutingSearch = ""; _searchSort = 0; _searchDescending = false;
-            ShowScoutingCenter();
-        }
+        private void OpenScoutingCenter() => ShowScoutingCenter();
         // The foreign-player market already delegates dispatch rules and candidate
         // generation to ForeignPlayerMarket. Keep this screen as a UI entry point.
         private void OpenOverseasScouting() => ShowOverseasScouting();
@@ -100,20 +97,23 @@ namespace BaseballDynasty
                 var marketText = marketButton.GetComponentInChildren<UnityEngine.UI.Text>();
                 marketText.resizeTextForBestFit = true; marketText.resizeTextMinSize = 14; marketText.resizeTextMaxSize = marketText.fontSize;
             }
-            var search = RuntimeUI.Input(dialog.transform, "이름 / 포지션 / 소속", new Vector2(.035f, .69f), new Vector2(.34f, .755f), Vector2.zero, Vector2.zero);
+            var search = RuntimeUI.Input(dialog.transform, "이름 / 포지션 / 소속", new Vector2(.035f, .69f), new Vector2(.255f, .755f), Vector2.zero, Vector2.zero);
             search.text = _scoutingSearch;
-            RuntimeUI.Button(dialog.transform, "검색", _panel2, _white, new Vector2(.35f, .69f), new Vector2(.45f, .755f), Vector2.zero, Vector2.zero,
+            RuntimeUI.Button(dialog.transform, "검색", _panel2, _white, new Vector2(.265f, .69f), new Vector2(.355f, .755f), Vector2.zero, Vector2.zero,
                 () => { _scoutingSearch = search.text.Trim(); _scoutingPage = 0; ShowScoutingCenter(); });
             string[] types = { "전체", "투수", "타자" };
             for (int i = 0; i < types.Length; i++)
             {
-                int type = i; float x = .47f + i * .105f;
+                int type = i; float x = .365f + i * .094f;
                 RuntimeUI.Button(dialog.transform, types[i], type == _scoutingType ? s.ClubColor : _panel2, _white,
-                    new Vector2(x, .69f), new Vector2(x + .098f, .755f), Vector2.zero, Vector2.zero,
-                    () => { _scoutingType = type; _scoutingPage = 0; ShowScoutingCenter(); });
+                    new Vector2(x, .69f), new Vector2(x + .088f, .755f), Vector2.zero, Vector2.zero,
+                    () => { _scoutingSearch=search.text.Trim();_scoutingType = type; _scoutingPage = 0; ShowScoutingCenter(); });
             }
+            SessionButton(dialog.transform,(_scoutingUnder23Only?"☑ ":"☐ ")+"23세 이하",_scoutingUnder23Only?s.ClubColor:_panel2,
+                .65f,.69f,.795f,.755f,()=>{_scoutingSearch=search.text.Trim();_scoutingUnder23Only=!_scoutingUnder23Only;_scoutingPage=0;ShowScoutingCenter();},22);
             var candidates = data.Targets(s, _scoutingMarket)
-                .Where(t => (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) && ScoutingData.Matches(t, _scoutingSearch));
+                .Where(t => ScoutingData.MatchesAge(t,_scoutingUnder23Only) &&
+                    (_scoutingType == 0 || t.Player.IsPitcher == (_scoutingType == 1)) && ScoutingData.Matches(t, _scoutingSearch));
             if(_scoutingMarket==2&&_searchSort==5)_searchSort=4;
             var targets = SortedScoutTargets(candidates);
             const int pageSize = 20;

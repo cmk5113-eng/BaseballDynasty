@@ -57,6 +57,88 @@ public static class BaseballDynastySalarySmokeTest
         Debug.Log("Unsigned bulk release preview, confirmation, zero cost and protection passed.");
     }
 
+    [MenuItem("Baseball Dynasty/Tests/Selected Roster Batch")]
+    public static void RunSelectedRosterBatch()
+    {
+        var s=new GameSession();
+        var date=s.Calendar.CurrentDate;
+        var m=s.RosterManagement;
+        var all=RosterManagement.Players(s.Roster).ToList();
+        foreach(var p in all)
+        {
+            p.ContractYears=1;p.RenewalPendingSeason=0;p.DraftEntrySeason=date.Year;
+            p.PostingNegotiation=false;p.FACompensationReserved=false;p.MilitaryState=MilitaryDuty.Completed;
+            p.MilitaryStart=p.MilitaryReturn=default;p.SalaryEok=4f;
+        }
+        var a=s.Roster.FirstTeam.First(p=>!p.IsForeignPlayer);
+        var b=s.Roster.SecondTeam.First(p=>!p.IsForeignPlayer);
+        var keep=all.First(p=>p!=a&&p!=b);
+        var selected=new[]{a,b};
+        s.Finance.CashEok=5f;
+        var release=m.PreviewSelectedReleases(date,selected);
+        var approved=release.Where(x=>x.BlockReason==null).ToList();
+        Check(approved.Count==1&&approved[0].Player==a&&approved[0].CostEok==4f&&
+            release[1].BlockReason!=null,"selected release considers combined settlement");
+        Check(m.Owns(a)&&m.Owns(b)&&s.Finance.CashEok==5f,"release preview is non-mutating");
+        s.Finance.CashEok=10f;
+        Check(m.ReleaseSelected(date,selected,approved)==0&&m.Owns(a)&&m.Owns(b),"changed preview must not commit");
+        approved=m.PreviewSelectedReleases(date,selected).Where(x=>x.BlockReason==null).ToList();
+        Check(approved.Count==2&&m.ReleaseSelected(date,selected,approved)==2&&m.Owns(keep)&&!m.Owns(a)&&!m.Owns(b),
+            "only approved selected players released");
+        Check(Math.Abs(s.Finance.CashEok-2f)<.001f&&s.Tryouts.Candidates.Any(c=>c.Player==a)&&s.Tryouts.Candidates.Any(c=>c.Player==b),
+            "exact cumulative settlement and tryout registration");
+        Check(m.ReleaseSelected(date,selected,approved)==0,"duplicate batch release denied");
+        foreach(var p in RosterManagement.Players(s.Roster)){p.ContractYears=0;p.RenewalPendingSeason=date.Year;}
+        var remainder=RosterManagement.Players(s.Roster).ToList();
+        var allowed=m.PreviewSelectedReleases(date,remainder).Where(x=>x.BlockReason==null).Select(x=>x.Player).ToList();
+        var retained=remainder.Except(allowed).ToList();
+        Check(retained.Count>=35&&retained.Count(p=>p.IsPitcher)>=15&&retained.Count(p=>!p.IsPitcher)>=15,
+            "selected release preserves cumulative roster limits");
+
+        var n=new GameSession();
+        var renew=n.RosterManagement;
+        var candidates=RosterManagement.Players(n.Roster).Where(p=>!p.IsForeignPlayer&&p.RenewalPendingSeason>0).Take(4).ToList();
+        foreach(var p in candidates){p.ContractYears=0;p.PostingNegotiation=false;p.RenewalPendingSeason=date.Year;}
+        candidates[2].PostingNegotiation=true;
+        var chosen=candidates.Take(3).ToList();
+        int offers=renew.SalaryNegotiations.Offers.Count;
+        var plan=renew.PreviewSelectedRenewals(date,chosen,70);
+        var accepted=plan.Where(x=>x.BlockReason==null).ToList();
+        Check(accepted.Count==2&&plan[2].BlockReason!=null&&renew.SalaryNegotiations.Offers.Count==offers,
+            "renewal preview shows valid and blocked players without offering");
+        Check(renew.RenewSelected(date,chosen,70,accepted.Take(1),out _)==0&&candidates[0].ContractYears==0,
+            "partial confirmation is rejected");
+        Check(renew.RenewSelected(date,chosen,70,accepted,out var failures)==2&&failures.Count==0&&
+            candidates[0].RenewalPendingSeason==0&&candidates[1].RenewalPendingSeason==0&&
+            candidates[2].RenewalPendingSeason>0&&candidates[3].RenewalPendingSeason>0,
+            "renew exactly confirmed eligible selected players");
+        Check(renew.SalaryNegotiations.Offers.Count==offers+2,"batch records each successful individual contract");
+
+        var foreignSession=new GameSession();
+        foreignSession.Finance.CashEok=100f;
+        var foreignManagement=foreignSession.RosterManagement;
+        var foreignPlayers=new System.Collections.Generic.List<PlayerData>();
+        for(int i=0;i<2;i++)
+        {
+            var foreign=foreignSession.ForeignMarket.Candidates.First(c=>!c.IsAsianQuota&&
+                foreignSession.ForeignMarket.CanSign(c,foreignSession.Roster,out _));
+            Check(PlayerRecruitment.SignForeign(foreignSession,foreign,out _)==null,"foreign renewal fixture");
+            foreignPlayers.Add(foreign.Player);
+        }
+        foreach(var p in foreignPlayers){p.ContractYears=0;p.RenewalPendingSeason=date.Year;}
+        var foreignPlan=foreignManagement.PreviewSelectedRenewals(date,foreignPlayers,70);
+        Check(foreignPlan.All(x=>x.BlockReason==null&&x.BonusEok>0f),"foreign contract quote ready");
+        foreignSession.Finance.CashEok=foreignPlan.Max(x=>x.BonusEok);
+        float initialCash=foreignSession.Finance.CashEok;
+        foreignPlan=foreignManagement.PreviewSelectedRenewals(date,foreignPlayers,70);
+        var payable=foreignPlan.Where(x=>x.BlockReason==null).ToList();
+        Check(payable.Count==1&&foreignPlan[1].BlockReason!=null,"foreign renewals respect combined bonus budget");
+        Check(foreignManagement.RenewSelected(date,foreignPlayers,70,payable,out var foreignFailures)==1&&foreignFailures.Count==0&&
+            Math.Abs(foreignSession.Finance.CashEok-(initialCash-payable[0].BonusEok))<.001f,
+            "foreign renewal debits exactly the confirmed bonus");
+        Debug.Log("Selected roster batch release and renewal passed.");
+    }
+
     [MenuItem("Baseball Dynasty/Tests/Annual Foreign Contract Expiry")]
     public static void RunForeignExpiry()
     {
@@ -719,6 +801,7 @@ public static class BaseballDynastySalarySmokeTest
         RunMultiClubFAAuction();
         RunFACapBudgetPricing();
         RunForeignPerformanceQuotes();
+        RunSelectedRosterBatch();
         RunForeignExpiry();
         RunRosterRenewalVisibility();
         Debug.Log("Salary negotiation smoke test passed.");

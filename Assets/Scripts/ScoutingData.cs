@@ -217,6 +217,9 @@ namespace BaseballDynasty
             return report == null ? "-" : (s.Calendar.CurrentDate - report.Date).TotalDays >= RefreshDays ? "갱신 필요" : report.Depth + "/3";
         }
 
+        public static bool MatchesAge(ScoutTarget t,bool under23Only) =>
+            t?.Player!=null && (!under23Only || (t.Retirement?.Age??t.Player.Age)<=23);
+
         public static bool Matches(ScoutTarget t, string query) => string.IsNullOrWhiteSpace(query) ||
             (t.Player.Name + " " + t.Player.PrimaryPosition + " " + t.Source + " " + t.SearchTerms)
                 .IndexOf(query.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;

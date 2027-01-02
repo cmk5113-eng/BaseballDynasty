@@ -56,14 +56,16 @@ namespace BaseballDynasty
                 default:ordered=ByNumber(players,p=>p.JerseyNumber,_thoughtRosterDescending);break;
             }
             players=ordered.ToList();
+            PrepareRosterBatchRows(players,false);
+            DrawRosterBatchHeader(header);
             string[] columns={"#","선수","POS","나이","사기","현재 생각"};
-            float[] bounds={0,.05f,.22f,.29f,.36f,.48f,1f};
+            float[] bounds=RosterBatchBounds(new[]{0f,.05f,.22f,.29f,.36f,.48f,1f});
             SortColumns(header,columns,bounds,_thoughtRosterSort,_thoughtRosterDescending,index=>
             {
                 ChangeSort(ref _thoughtRosterSort,ref _thoughtRosterDescending,index,index>=4);
                 ShowRoster();
             });
-            var content=RuntimeUI.ScrollArea(main,"RosterThoughtScroll",new Vector2(.035f,.06f),new Vector2(.965f,.745f),
+            var content=RuntimeUI.ScrollArea(main,"RosterThoughtScroll",new Vector2(.035f,.125f),new Vector2(.965f,.745f),
                 Vector2.zero,Vector2.zero,Mathf.Max(500f,players.Count*62f));
             for(int i=0;i<players.Count;i++)
             {
@@ -72,6 +74,7 @@ namespace BaseballDynasty
                 float y=-i*62f;
                 var row=RuntimeUI.Button(content,"",i%2==0?_panel:new Color(.055f,.07f,.10f),_white,
                     new Vector2(0,1),new Vector2(1,1),new Vector2(0,y-57f),new Vector2(0,y),()=>ShowPlayerDetail(p));
+                DrawRosterBatchCheckbox(row.transform,p);
                 LeagueColumns(row.transform,new[]{p.JerseyNumber.ToString(),DisplayPlayerName(p),p.PrimaryPosition,p.Age.ToString(),
                     ClubhouseData.MoraleLabel(m.Morale),""},bounds);
                 DrawThoughtBadge(row.transform,thought,bounds[5]+.006f,.09f,.987f,.91f);

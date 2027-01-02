@@ -73,6 +73,12 @@ public static class BaseballDynastyScoutingSmokeTest
         Check(RecentPlayerGames.Find(s.League, p, game.Date.AddDays(-1), 1).Count == 0, "exclude future dates");
         RunUnifiedProfileScouting();
         RunWatchedRecruitment();
+        var youth=new ScoutTarget { Player=new PlayerData{Age=23} };
+        Check(ScoutingData.MatchesAge(youth,true),"age 23 included");
+        youth.Player.Age=24;
+        Check(!ScoutingData.MatchesAge(youth,true)&&ScoutingData.MatchesAge(youth,false),"age 24 excluded only with youth filter");
+        youth.Retirement=new RetirementRecord { Age=22 };
+        Check(ScoutingData.MatchesAge(youth,true),"retired search uses displayed retirement age");
         RunForeignTargetedRefresh();
         RunRetiredPlayerSearch();
         Debug.Log("Baseball Dynasty scouting, retired search and recent games smoke test passed.");

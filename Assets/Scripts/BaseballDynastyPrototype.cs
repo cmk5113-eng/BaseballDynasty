@@ -1440,7 +1440,8 @@ namespace BaseballDynasty
             TradeLabel(root, "계약 구분", 25, _white, .05f, .72f, .95f, .80f, true);
             TradeLabel(root, "선수 유형", 25, _white, .05f, .54f, .95f, .62f, true);
 
-            var selection = ForeignSearchConditions.None;
+            const string preferenceKey = "BaseballDynasty.ForeignRefreshConditions";
+            var selection = (ForeignSearchConditions)(PlayerPrefs.GetInt(preferenceKey,0) & 15);
             var flags = new[] { ForeignSearchConditions.Asian, ForeignSearchConditions.Regular,
                 ForeignSearchConditions.Batter, ForeignSearchConditions.Pitcher };
             string[] labels = { "아시아쿼터", "일반 외국인", "타자", "투수" };
@@ -1486,6 +1487,8 @@ namespace BaseballDynasty
                 float cost = ForeignPlayerMarket.RefreshCost(selection);
                 string error = _session.ForeignMarket.RefreshPaid(_session, selection, out int found);
                 if (error != null) { notice.text = error; return; }
+                try { PlayerPrefs.SetInt(preferenceKey,(int)selection);PlayerPrefs.Save(); }
+                catch (Exception ex) { Debug.LogWarning("외국인 검색 조건 저장 실패: "+ex.Message); }
                 string saved = QueueRecruitmentAutoSave(false);
                 ShowForeignPlayerMarket();
                 ShowModal("해외 후보 풀 갱신",
@@ -1993,6 +1996,7 @@ namespace BaseballDynasty
 
         private void SetRosterLevel(RosterLevel level)
         {
+            if (_rosterLevel != level) ResetRosterBatchSelection();
             _rosterLevel = level;
             ShowRoster();
         }
@@ -2041,6 +2045,8 @@ namespace BaseballDynasty
 
             var rosterPlayers = _session.Roster.GetRosterDisplayPlayers(_rosterLevel);
             var players = _rosterThoughtView?rosterPlayers.ToList():SortedRoster(rosterPlayers);
+            PrepareRosterBatchRows(players,true);
+            DrawRosterBatchToolbar(main.transform);
             int registered = _session.Roster.GetPlayers(_rosterLevel).Count;
             int pendingRenewals = _session.Roster.UnsignedRenewals().Count;
             if (!RosterManagement.Players(_session.Roster).Any()) RecordTutorial(TutorialAction.PotentialSort | TutorialAction.PlayerDetail | TutorialAction.RecentGames | TutorialAction.Career);
@@ -2091,7 +2097,8 @@ namespace BaseballDynasty
                 return;
             }
             string[] columns = { "#", "선수", "POS", "나이", "투타", "연봉", "종합", "잠재", "경기", "인기도" };
-            float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
+            float[] bounds = RosterBatchBounds(new[] { 0f, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f });
+            DrawRosterBatchHeader(header.transform);
             SortColumns(header.transform, columns, bounds, _rosterSort, _rosterDescending, index =>
             {
                 ChangeSort(ref _rosterSort, ref _rosterDescending, index, index >= 5);
@@ -2100,13 +2107,13 @@ namespace BaseballDynasty
             });
             float contentHeight = Mathf.Max(500f, players.Count * 62f);
             var content = RuntimeUI.ScrollArea(main.transform, "RosterScroll",
-                new Vector2(0.035f, 0.06f), new Vector2(0.965f, 0.745f), Vector2.zero, Vector2.zero, contentHeight);
+                new Vector2(0.035f, 0.125f), new Vector2(0.965f, 0.745f), Vector2.zero, Vector2.zero, contentHeight);
 
             for (int i = 0; i < players.Count; i++)
-                AddRosterRow(content, players[i], i);
+                AddRosterRow(content, players[i], i,bounds);
         }
 
-        private void AddRosterRow(RectTransform content, PlayerData player, int index)
+        private void AddRosterRow(RectTransform content, PlayerData player, int index,float[] bounds)
         {
             float yTop = -index * 62f;
             var injury = _session.Injuries.Active(player, _session.Calendar.CurrentDate);
@@ -2120,13 +2127,13 @@ namespace BaseballDynasty
             if (blank != null)
                 blank.text = "";
 
-            float[] bounds = { 0, .045f, .195f, .26f, .325f, .395f, .50f, .65f, .80f, .88f, 1f };
+            DrawRosterBatchCheckbox(row.transform,player);
             bool unsigned = player.ContractYears <= 0 && player.RenewalPendingSeason > 0;
             LeagueColumns(row.transform, new[] { player.JerseyNumber.ToString(), (unsigned ? "[미계약] " : MilitaryRules.IsServing(player) ? "[군] " : player.MilitaryState == MilitaryDuty.Notice ? "[입영] " : injury == null ? "" : "[부상] ") + DisplayPlayerName(player),
                 player.PrimaryPosition, player.Age.ToString(), player.HandednessLabel, unsigned ? "미계약" : player.SalaryLabel, "", "", RosterGames(player).ToString(), PlayerPopularity.Score(player).ToString("0.0") }, bounds);
             var rating = ScoutingStars.Get(_session, player);
-            DrawScoutStars(row.transform, rating.Current, .505f, .14f, .645f, .86f);
-            DrawScoutStars(row.transform, rating.Potential, .655f, .14f, .795f, .86f);
+            DrawScoutStars(row.transform, rating.Current, bounds[6]+.005f, .14f, bounds[7]-.005f, .86f);
+            DrawScoutStars(row.transform, rating.Potential, bounds[7]+.005f, .14f, bounds[8]-.005f, .86f);
 
         }
 

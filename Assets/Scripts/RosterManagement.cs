@@ -558,14 +558,17 @@ namespace BaseballDynasty
         }
 
         public string Renew(PlayerData p, float salary, int negotiation, DateTime date) => Renew(p, salary, 0f, negotiation, date);
-        public string Renew(PlayerData p, float salary, float bonus, int negotiation, DateTime date, ContractTerms terms = null)
+        public string Renew(PlayerData p, float salary, float bonus, int negotiation, DateTime date, ContractTerms terms = null) =>
+            RenewCore(p,salary,bonus,negotiation,date,terms,new Dictionary<LeagueSeason,LeagueAnalytics>(),true);
+
+        private string RenewCore(PlayerData p,float salary,float bonus,int negotiation,DateTime date,ContractTerms terms,
+            Dictionary<LeagueSeason,LeagueAnalytics> batch,bool reviewRoster)
         {
             string invalid = RenewalInputProblem(p, salary, bonus, date);
             if (invalid != null) return invalid;
             invalid = ContractRules.Validate(p,terms,salary,0f,1,p.RenewalPendingSeason);
             if (invalid != null) return invalid;
             int season = p.RenewalPendingSeason;
-            var batch = new Dictionary<LeagueSeason, LeagueAnalytics>();
             var quote = RenewalQuote(p, negotiation, batch);
             if (!MeetsRenewalQuote(p, salary, bonus, quote, terms))
             {
@@ -579,8 +582,55 @@ namespace BaseballDynasty
             FinishRenewal(p, salary, date, bonus);
             if(terms!=null) { ContractRules.Apply(p,terms,season,1,0f); History.Last().Detail += " · " + ContractRules.TermsText(terms); }
             // Domestic renewals restore eligibility just like foreign renewals.
-            if (wasUnsigned || p.IsForeignPlayer) ReviewOwn(date);
+            if (reviewRoster && (wasUnsigned || p.IsForeignPlayer)) ReviewOwn(date);
             return null;
+        }
+
+        // Selected batch contracts use the same individual offer/eligibility rules.
+        // A preview does not submit an offer or spend money; bonuses are checked
+        // cumulatively across the selection.
+        public List<(PlayerData Player,float SalaryEok,float BonusEok,string BlockReason)> PreviewSelectedRenewals(
+            DateTime date,IEnumerable<PlayerData> selected,int negotiation)
+        {
+            var plan=new List<(PlayerData Player,float SalaryEok,float BonusEok,string BlockReason)>();
+            var batch=new Dictionary<LeagueSeason,LeagueAnalytics>();
+            float remainingCash=_finance.CashEok;
+            foreach(var p in (selected??Enumerable.Empty<PlayerData>()).Where(p=>p!=null).Distinct())
+            {
+                if(!Owns(p)||p.Retired||p.RenewalPendingSeason<=0)
+                { plan.Add((p,0f,0f,"현재 재계약 대상이 아닙니다."));continue; }
+                var quote=RenewalQuote(p,negotiation,batch);
+                float salary=quote.Rejections>0?quote.CounterEok:quote.AskingEok;
+                float bonus=p.IsForeignPlayer?(quote.Rejections>0?quote.CounterBonusEok:quote.AskingBonusEok):0f;
+                string reason=RenewalInputProblem(p,salary,bonus,date) ??
+                    ContractRules.Validate(p,null,salary,0f,1,p.RenewalPendingSeason);
+                if(reason==null&&!MeetsRenewalQuote(p,salary,bonus,quote,null))reason=CounterOffer(p,quote);
+                if(reason==null&&bonus>0f&&(float.IsNaN(remainingCash)||float.IsInfinity(remainingCash)||remainingCash+.0001f<bonus))
+                    reason="선택한 선수의 계약금 합계에 필요한 현금이 부족합니다.";
+                plan.Add((p,salary,bonus,reason));
+                if(reason==null)remainingCash-=bonus;
+            }
+            return plan;
+        }
+
+        public int RenewSelected(DateTime date,IEnumerable<PlayerData> selected,int negotiation,
+            IEnumerable<(PlayerData Player,float SalaryEok,float BonusEok,string BlockReason)> confirmed,out List<string> failures)
+        {
+            failures=new List<string>();
+            var approved=PreviewSelectedRenewals(date,selected,negotiation).Where(x=>x.BlockReason==null).ToList();
+            if(confirmed==null||!approved.SequenceEqual(confirmed))
+            { failures.Add("계약 대상 또는 금액이 변경되었습니다. 다시 확인해 주세요.");return 0; }
+            var batch=new Dictionary<LeagueSeason,LeagueAnalytics>();
+            int count=0;bool review=false;
+            foreach(var x in approved)
+            {
+                bool restore=x.Player.ContractYears<=0||x.Player.IsForeignPlayer;
+                string error=RenewCore(x.Player,x.SalaryEok,x.BonusEok,negotiation,date,null,batch,false);
+                if(error!=null){failures.Add(x.Player.Name+" · "+error);continue;}
+                count++;review|=restore;
+            }
+            if(review)ReviewOwn(date);
+            return count;
         }
 
         public int AutoRenewAll(DateTime date)
@@ -687,6 +737,39 @@ namespace BaseballDynasty
             if (confirmed == null || !new HashSet<PlayerData>(confirmed).SetEquals(approved)) return 0;
             foreach (var p in approved) ReleaseCore(p, date);
             if (approved.Count > 0) ReviewOwn(date);
+            return approved.Count;
+        }
+
+        // Unlike the existing unsigned-only shortcut, an explicit selection can
+        // include active contracts. Enforce the same cumulative roster floor and
+        // the combined remaining guaranteed salary before any release is made.
+        public List<(PlayerData Player,float CostEok,string BlockReason)> PreviewSelectedReleases(
+            DateTime date,IEnumerable<PlayerData> selected)
+        {
+            var remaining=Players(_own).Distinct().ToList();
+            float remainingCash=_finance.CashEok;
+            var plan=new List<(PlayerData Player,float CostEok,string BlockReason)>();
+            foreach(var p in (selected??Enumerable.Empty<PlayerData>()).Where(p=>p!=null).Distinct())
+            {
+                float cost=Owns(p)?ReleaseCost(p,date):0f;
+                string reason=p.Retired?"은퇴 선수입니다.":CanReleaseFrom(p,date,remaining,true);
+                if(reason==null&&(float.IsNaN(cost)||float.IsInfinity(cost)||cost<0f))
+                    reason="정산 금액이 유효하지 않습니다.";
+                if(reason==null&&cost>0f&&(float.IsNaN(remainingCash)||float.IsInfinity(remainingCash)||remainingCash+.0001f<cost))
+                    reason="선택한 선수의 정산금 합계에 필요한 현금이 부족합니다.";
+                plan.Add((p,cost,reason));
+                if(reason==null){remaining.Remove(p);remainingCash-=cost;}
+            }
+            return plan;
+        }
+
+        public int ReleaseSelected(DateTime date,IEnumerable<PlayerData> selected,
+            IEnumerable<(PlayerData Player,float CostEok,string BlockReason)> confirmed)
+        {
+            var approved=PreviewSelectedReleases(date,selected).Where(x=>x.BlockReason==null).ToList();
+            if(confirmed==null||!approved.SequenceEqual(confirmed))return 0;
+            foreach(var x in approved)ReleaseCore(x.Player,date);
+            if(approved.Count>0)ReviewOwn(date);
             return approved.Count;
         }
 
